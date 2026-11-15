@@ -17,11 +17,15 @@ public final class FoundationGameTest {
         helper.assertTrue(dispatcher.execute("aul help", console) == 1, "Console help must succeed");
         helper.assertTrue(dispatcher.execute("aul version", console) == 1, "Console version must succeed");
         helper.assertTrue(dispatcher.execute("aul status", console) == 1, "Console status must succeed");
+        helper.assertTrue(dispatcher.execute("aul villages", console) == 1, "Empty village registry must be readable");
+        helper.assertTrue(dispatcher.execute("aul villages here", console) == 1, "Console position query must succeed");
         var unprivileged = console.withPermission(PermissionSet.NO_PERMISSIONS);
         helper.assertTrue(dispatcher.execute("aul help", unprivileged) == 1, "Help must be public");
         helper.assertTrue(dispatcher.execute("aul version", unprivileged) == 1, "Version must be public");
         helper.assertTrue(!dispatcher.getRoot().getChild("aul").getChild("status").canUse(unprivileged),
                 "Status must require moderator permission");
+        helper.assertTrue(!dispatcher.getRoot().getChild("aul").getChild("villages").canUse(unprivileged),
+                "Village registry must require moderator permission");
         helper.succeed();
     }
 }

@@ -6,11 +6,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.ArrayList;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 
 /** Реестр одной серверной сессии. Доступ из серверного потока; сохранение пока не подключено. */
 public final class VillageManager {
     private final Map<VillageId, Village> villages = new LinkedHashMap<>();
     private final Map<VillageLocation, VillageId> centers = new HashMap<>();
+    private final Map<String, DimensionIndex> spatial = new HashMap<>();
 
     public void register(Village village) {
         Objects.requireNonNull(village, "village");
@@ -22,6 +26,9 @@ public final class VillageManager {
         }
         villages.put(village.id(), village);
         centers.put(village.center(), village.id());
+        var index = spatial.computeIfAbsent(village.center().dimension(), dimension -> new DimensionIndex());
+        index.byX.computeIfAbsent(village.center().x(), x -> new ArrayList<>()).add(village.id());
+        index.maxRadius = Math.max(index.maxRadius, village.radius());
     }
 
     public Optional<Village> find(VillageId id) {
@@ -30,6 +37,40 @@ public final class VillageManager {
 
     public List<Village> villages() {
         return List.copyOf(villages.values());
+    }
+
+    /** Горизонтальная круглая территория; ближайший центр, затем UUID при равных расстояниях. */
+    public Optional<Village> findContaining(VillageLocation point) {
+        Objects.requireNonNull(point, "point");
+        var index = spatial.get(point.dimension());
+        if (index == null) return Optional.empty();
+        int minX = (int) Math.max(Integer.MIN_VALUE, (long) point.x() - index.maxRadius);
+        int maxX = (int) Math.min(Integer.MAX_VALUE, (long) point.x() + index.maxRadius);
+        Village closest = null;
+        long closestDistance = Long.MAX_VALUE;
+        for (var ids : index.byX.subMap(minX, true, maxX, true).values()) {
+            for (var id : ids) {
+                var village = villages.get(id);
+                long dx = (long) village.center().x() - point.x();
+                long dz = (long) village.center().z() - point.z();
+                long radius = village.radius();
+                // Сначала ограничиваем разности: квадраты и их сумма тогда помещаются в long.
+                if (Math.abs(dx) > radius || Math.abs(dz) > radius) continue;
+                long distance = dx * dx + dz * dz;
+                if (distance > radius * radius) continue;
+                if (closest == null || distance < closestDistance || (distance == closestDistance
+                        && village.id().value().compareTo(closest.id().value()) < 0)) {
+                    closest = village;
+                    closestDistance = distance;
+                }
+            }
+        }
+        return Optional.ofNullable(closest);
+    }
+
+    private static final class DimensionIndex {
+        private final NavigableMap<Integer, List<VillageId>> byX = new TreeMap<>();
+        private int maxRadius;
     }
 
     public void changeState(VillageId id, VillageState state) {

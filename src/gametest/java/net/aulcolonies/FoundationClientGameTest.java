@@ -67,6 +67,8 @@ public final class FoundationClientGameTest implements FabricClientGameTest {
                 require(dispatcher.execute("aul version", player) == 1, "Player version must succeed");
                 var operator = player.withPermission(PermissionSet.ALL_PERMISSIONS);
                 require(dispatcher.execute("aul status", operator) == 1, "Operator status must succeed");
+                require(dispatcher.execute("aul villages", operator) == 1, "Player registry command must succeed");
+                require(dispatcher.execute("aul villages here", operator) == 1, "Player position query must succeed");
                 var unprivileged = player.withPermission(PermissionSet.NO_PERMISSIONS);
                 require(dispatcher.execute("aul help", unprivileged) == 1, "Public help must succeed");
                 require(dispatcher.execute("aul version", unprivileged) == 1, "Public version must succeed");
@@ -77,6 +79,13 @@ public final class FoundationClientGameTest implements FabricClientGameTest {
                     denied = true;
                 }
                 require(denied, "Unprivileged status execution must be denied");
+                denied = false;
+                try {
+                    dispatcher.execute("aul villages here", unprivileged);
+                } catch (com.mojang.brigadier.exceptions.CommandSyntaxException expected) {
+                    denied = true;
+                }
+                require(denied, "Unprivileged village query must be denied");
                 return session;
             });
         } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
