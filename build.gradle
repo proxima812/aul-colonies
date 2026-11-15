@@ -35,8 +35,9 @@ test {
 }
 
 processResources {
-    inputs.property 'version', project.version
-    filesMatching('fabric.mod.json') { expand version: project.version }
+    def resourceVersion = project.version.toString()
+    inputs.property 'version', resourceVersion
+    filesMatching('fabric.mod.json') { expand version: resourceVersion }
 }
 
 tasks.withType(AbstractArchiveTask).configureEach {
@@ -52,8 +53,11 @@ fabricApi {
     configureTests {
         createSourceSet = true
         modId = 'aul_colonies_test'
-        enableGameTests = true
+        enableGameTests = providers.gradleProperty('gameTests').map { it.toBoolean() }.getOrElse(false)
         enableClientGameTests = false
         eula = false
     }
 }
+
+// Компилируем интеграционные тесты, но Minecraft запускается только с -PgameTests=true.
+check.dependsOn tasks.named('compileGametestJava')
