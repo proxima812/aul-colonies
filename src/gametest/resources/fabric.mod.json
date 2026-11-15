@@ -6,11 +6,12 @@
   "environment": "*",
   "license": "MIT",
   "entrypoints": {
-    "main": ["net.aulcolonies.PersistenceProcessProbe"],
+    "main": ["net.aulcolonies.PersistenceProcessProbe", "net.aulcolonies.NaturalVillageProbe"],
     "fabric-gametest": [
       "net.aulcolonies.FoundationGameTest",
       "net.aulcolonies.VillageRegistryGameTest",
-      "net.aulcolonies.VillagePersistenceGameTest"
+      "net.aulcolonies.VillagePersistenceGameTest",
+      "net.aulcolonies.VillageDiscoveryGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest"

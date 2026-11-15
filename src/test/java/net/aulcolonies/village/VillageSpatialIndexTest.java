@@ -10,6 +10,17 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VillageSpatialIndexTest {
+    @Test void centerChunkIndexUsesFloorDivisionAndDimensionCounts() {
+        var manager = new VillageManager();
+        var negative = village(1, "minecraft:overworld", -1, -17, 5);
+        manager.register(negative);
+        manager.register(village(2, "minecraft:the_nether", -1, -17, 5));
+        assertEquals(java.util.List.of(negative), manager.withCentersInChunk("minecraft:overworld", -1, -2));
+        assertTrue(manager.withCentersInChunk("minecraft:overworld", 0, -1).isEmpty());
+        assertEquals(1, manager.count("minecraft:the_nether"));
+        assertEquals(0, manager.count("test:missing"));
+        assertTrue(manager.withCentersInChunk("minecraft:overworld", Integer.MAX_VALUE, 0).isEmpty());
+    }
     private Village village(long id, String dimension, int x, int z, int radius) {
         return new Village(new VillageId(new UUID(0, id)), new VillageLocation(dimension, x, 64, z),
                 radius, Set.of(), VillageState.ACTIVE, 0);

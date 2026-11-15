@@ -11,7 +11,7 @@ public final class FoundationGameTest {
     public void initializationAndConsoleCommands(GameTestHelper helper) throws CommandSyntaxException {
         var server = helper.getLevel().getServer();
         var session = AulColoniesMod.bootstrap().session(server).orElseThrow();
-        helper.assertTrue(session.villages().villages().isEmpty(), "Foundation must not inject test villages");
+        helper.assertTrue(session.persistenceAvailable(), "Server must load its own registry before commands");
         var dispatcher = server.getCommands().getDispatcher();
         var console = server.createCommandSourceStack();
         helper.assertTrue(dispatcher.execute("aul help", console) == 1, "Console help must succeed");

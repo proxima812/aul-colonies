@@ -78,3 +78,20 @@ if (persistenceProbePhase.isPresent()) {
         }
     }
 }
+
+def naturalProbePhase = providers.gradleProperty('naturalProbe')
+if (naturalProbePhase.isPresent()) {
+    def phase = naturalProbePhase.get()
+    if (!(phase in ['discover', 'reload'])) throw new GradleException('Unknown naturalProbe phase')
+    loom.runs {
+        naturalVillageProbe {
+            server()
+            source sourceSets.gametest
+            runDir 'build/run/naturalVillageProbe'
+            vmArg "-Daul.naturalProbe=${phase}"
+            if (providers.gradleProperty('expectedVillage').isPresent()) {
+                vmArg "-Daul.expectedVillage=${providers.gradleProperty('expectedVillage').get()}"
+            }
+        }
+    }
+}

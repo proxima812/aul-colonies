@@ -69,7 +69,7 @@ public final class AulCommands {
         source.sendSuccess(() -> Component.literal("AUL Colonies: поселений: " + entries.size()
                 + " | страница " + page + "/" + pages
                 + " | сохранение=" + (session.orElseThrow().persistenceAvailable() ? "ready" : "protected")
-                + " | автообнаружение ещё не реализовано."), false);
+                + " | обнаружение=" + (session.orElseThrow().discovery().enabled() ? "enabled" : "disabled")), false);
         int start = (page - 1) * PAGE_SIZE;
         for (var village : entries.subList(start, Math.min(start + PAGE_SIZE, entries.size()))) {
             source.sendSuccess(() -> describeVillage(village), false);
@@ -93,7 +93,7 @@ public final class AulCommands {
         var village = session.orElseThrow().villages().findContaining(point);
         source.sendSuccess(() -> village.map(AulCommands::describeVillage)
                 .orElseGet(() -> Component.literal("AUL Colonies: в этой точке нет зарегистрированного поселения; "
-                        + "автообнаружение ещё не реализовано.")), false);
+                        + "обнаружение=" + (session.orElseThrow().discovery().enabled() ? "enabled" : "disabled"))), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -117,7 +117,11 @@ public final class AulCommands {
                 + " | поселений: " + (active.villages().writable() ? active.villages().villages().size() : "недоступно")
                 + " | сохранение=" + (active.persistenceAvailable() ? "ready" : "protected")
                 + (active.persistenceAvailable() ? "" : " (" + active.diagnostic() + ")")
-                + " | обнаружение, AI, экономика, строительство: не реализованы."), false);
+                + " | обнаружение=" + (active.discovery().enabled() ? "enabled" : "disabled")
+                + " | очередь чанков=" + active.discovery().queuedChunks()
+                + " | пропуски/рестарты=" + active.discovery().rejectedChunks() + "/" + active.discovery().scanRestarts()
+                + "/" + active.discovery().rejectedCandidates()
+                + " | AI, экономика, строительство: не реализованы."), false);
         return Command.SINGLE_SUCCESS;
     }
 }

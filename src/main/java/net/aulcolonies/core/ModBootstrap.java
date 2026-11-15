@@ -2,6 +2,10 @@ package net.aulcolonies.core;
 
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.persistence.VillageSavedData;
+import net.aulcolonies.integration.fabric.VillageDiscovery;
+import net.aulcolonies.village.DiscoveryQueue;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.IdentityHashMap;
@@ -17,6 +21,7 @@ public final class ModBootstrap {
     private final String minecraftVersion;
     private final Map<MinecraftServer, ServerSession> sessions = new IdentityHashMap<>();
     private final Function<MinecraftServer, ServerSession> sessionFactory;
+    private final Map<MinecraftServer, DiscoveryQueue<VillageDiscovery.ChunkRef>> pendingChunks = new IdentityHashMap<>();
 
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
         this(config, version, minecraftVersion, server -> {
@@ -41,11 +46,18 @@ public final class ModBootstrap {
         }
         var session = sessionFactory.apply(server);
         sessions.put(server, session);
+        var pending = pendingChunks.remove(server);
+        if (pending != null) pending.snapshot().forEach(session.discovery()::loaded);
+        if (pending != null && pending.rejected() > 0) {
+            ModConstants.LOGGER.warn("[AUL Colonies] Startup discovery queue overflow: {}; skipped chunks require reload", pending.rejected());
+        }
+        session.discovery().restoreAvailability(server);
         ModConstants.LOGGER.info("[AUL Colonies] Server session started; enabled={}; persistence={}; villages={}",
                 config.general().enabled(), session.persistenceAvailable() ? "ready" : "protected", session.villages().villages().size());
     }
 
     public void stop(MinecraftServer server) {
+        pendingChunks.remove(server);
         if (sessions.remove(server) != null) {
             ModConstants.LOGGER.info("[AUL Colonies] Server session released");
         }
@@ -53,6 +65,28 @@ public final class ModBootstrap {
 
     public Optional<ServerSession> session(MinecraftServer server) {
         return Optional.ofNullable(sessions.get(server));
+    }
+
+    public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
+        var reference = VillageDiscovery.ChunkRef.of(level, chunk);
+        var session = sessions.get(level.getServer());
+        if (session != null) session.discovery().loaded(reference);
+        else pendingChunks.computeIfAbsent(level.getServer(), ignored -> new DiscoveryQueue<>(VillageDiscovery.CHUNK_CAPACITY)).add(reference);
+    }
+
+    public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
+        var reference = VillageDiscovery.ChunkRef.of(level, chunk);
+        var session = sessions.get(level.getServer());
+        if (session != null) session.discovery().unloaded(reference);
+        else {
+            var pending = pendingChunks.get(level.getServer());
+            if (pending != null) pending.remove(reference);
+        }
+    }
+
+    public void tick(MinecraftServer server) {
+        var session = sessions.get(server);
+        if (session != null) session.discovery().tick(server);
     }
 
     public String version() { return version; }

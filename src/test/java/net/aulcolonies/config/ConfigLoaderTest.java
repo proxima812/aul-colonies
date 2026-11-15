@@ -15,6 +15,19 @@ class ConfigLoaderTest {
     @TempDir Path directory;
     private final List<String> warnings = new ArrayList<>();
 
+    @Test void discoveryThresholdsAreAdditiveValidatedAndRespectBoundaries() throws Exception {
+        var config = load("{\"villages\":{\"discoveryRadius\":8,\"minimumVillagers\":1,\"minimumBeds\":16}}");
+        assertEquals(8, config.villages().discoveryRadius());
+        assertEquals(1, config.villages().minimumVillagers());
+        assertEquals(16, config.villages().minimumBeds());
+        config = load("{\"villages\":{\"discoveryRadius\":65,\"minimumVillagers\":0,\"minimumBeds\":1.5}}");
+        assertEquals(32, config.villages().discoveryRadius());
+        assertEquals(2, config.villages().minimumVillagers());
+        assertEquals(2, config.villages().minimumBeds());
+        assertEquals(3, warnings.size());
+        assertThrows(IllegalArgumentException.class, () -> new AulConfig.Villages(true, 100, 200, 7, 2, 2));
+    }
+
     private AulConfig load(String content) throws Exception {
         Path file = directory.resolve("aul_colonies.json");
         Files.writeString(file, content);

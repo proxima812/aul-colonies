@@ -27,6 +27,7 @@ public final class VillageRegistryGameTest {
     @GameTest
     public void paginatedRegistryAndSpatialQuery(GameTestHelper helper) throws CommandSyntaxException {
         var server = helper.getLevel().getServer();
+        var initialRealRegistry = AulColoniesMod.bootstrap().session(server).orElseThrow().villages().villages();
         var bootstrap = new ModBootstrap(AulConfig.defaults(), "1.0", "1.21.11",
                 ignored -> new net.aulcolonies.core.ServerSession(AulConfig.defaults()));
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
@@ -74,7 +75,7 @@ public final class VillageRegistryGameTest {
                 denied = true;
             }
             helper.assertTrue(denied, "Page arguments must not bypass permission checks");
-            helper.assertTrue(AulColoniesMod.bootstrap().session(server).orElseThrow().villages().villages().isEmpty(),
+            helper.assertTrue(AulColoniesMod.bootstrap().session(server).orElseThrow().villages().villages().equals(initialRealRegistry),
                     "Fixtures must not pollute the real mod session");
         } finally {
             bootstrap.stop(server);

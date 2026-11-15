@@ -38,7 +38,12 @@ Game Test запускается только явно, после разреш�
 
 ## Что проверяют unit-тесты
 
-Актуальный итог после SavedData — **29 unit-тестов** (11 config + 7 model + 5 spatial + 6 snapshot/dirty).
+Актуальный итог после обнаружения — **33 unit-теста** (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue).
+Серверный runner сообщил `All 5 required tests passed` (четыре метода проекта); клиентский тест прошёл.
+Естественная деревня seed12345 и её UUID проверены при restart и фактической недоступности/reload чанков.
+Логи, границы охвата и команды воспроизведения — в [DISCOVERY.md](DISCOVERY.md).
+
+На шаге SavedData было 29 unit-тестов (11 config + 7 model + 5 spatial + 6 snapshot/dirty).
 Защита NBT/файлов и реальные отдельные процессы сервера описаны в [PERSISTENCE.md](PERSISTENCE.md).
 Серверный runner этого шага сообщил `All 4 required tests passed` (три метода проекта).
 Логи сохранены в `build/validation/persistence/`; обычный build не запускает Minecraft.

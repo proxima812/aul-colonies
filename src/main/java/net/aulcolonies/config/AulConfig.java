@@ -32,10 +32,17 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     public record General(boolean enabled, boolean debugLogging) {}
 
-    public record Villages(boolean autoDiscovery, int maxVillagesPerDimension, int discoveryIntervalTicks) {
+    public record Villages(boolean autoDiscovery, int maxVillagesPerDimension, int discoveryIntervalTicks,
+                           int discoveryRadius, int minimumVillagers, int minimumBeds) {
+        public Villages(boolean autoDiscovery, int maxVillagesPerDimension, int discoveryIntervalTicks) {
+            this(autoDiscovery, maxVillagesPerDimension, discoveryIntervalTicks, 32, 2, 2);
+        }
         public Villages {
             requireRange(maxVillagesPerDimension, 1, 1000, "maxVillagesPerDimension");
             requireRange(discoveryIntervalTicks, 20, 72000, "discoveryIntervalTicks");
+            requireRange(discoveryRadius, 8, 64, "discoveryRadius");
+            requireRange(minimumVillagers, 1, 16, "minimumVillagers");
+            requireRange(minimumBeds, 1, 16, "minimumBeds");
         }
     }
 

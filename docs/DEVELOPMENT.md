@@ -42,7 +42,10 @@ CI настроен для Ubuntu/Windows, устанавливает Temurin 21
   "villages": {
     "autoDiscovery": true,
     "maxVillagesPerDimension": 100,
-    "discoveryIntervalTicks": 200
+    "discoveryIntervalTicks": 200,
+    "discoveryRadius": 32,
+    "minimumVillagers": 2,
+    "minimumBeds": 2
   },
   "citizens": {"aiEnabled": true, "maxUpdatesPerTick": 20},
   "economy": {"enabled": true},
@@ -50,7 +53,7 @@ CI настроен для Ubuntu/Windows, устанавливает Temurin 21
 }
 ```
 
-Наличие флага не означает реализованную систему. В Foundation все будущие подсистемы отображаются как не реализованные независимо от флагов. `general.enabled=false` отключает симуляцию; команды остаются доступны. `debugLogging` сохранён в схеме, но расширенных AI-логов в Foundation нет.
+Наличие флага не означает реализованную систему. Сейчас работают сохранения реестра и ограниченное обнаружение, описанное в [DISCOVERY.md](DISCOVERY.md). Профессии/AI, экономика, стройка и генерация складов пока отсутствуют независимо от флагов. `general.enabled=false` отключает симуляцию; команды и загрузка данных остаются доступны. `autoDiscovery=false` отключает только обнаружение. `debugLogging` сохранён в схеме, но расширенных AI-логов нет.
 
 Версия схемы строго поддерживаемая; отсутствующие поля получают defaults; типы должны совпадать. Границы: `maxVillagesPerDimension` 1–1000, `discoveryIntervalTicks` 20–72000, `maxUpdatesPerTick` 1–200. Некорректное поле заменяется default с предупреждением. Неизвестные поля игнорируются в памяти без переписывания файла.
 

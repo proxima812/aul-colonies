@@ -41,6 +41,7 @@ public final class VillageManager {
         var index = spatial.computeIfAbsent(village.center().dimension(), dimension -> new DimensionIndex());
         index.byX.computeIfAbsent(village.center().x(), x -> new ArrayList<>()).add(village.id());
         index.maxRadius = Math.max(index.maxRadius, village.radius());
+        index.count++;
         onChange.run();
     }
 
@@ -50,6 +51,19 @@ public final class VillageManager {
 
     public List<Village> villages() {
         return List.copyOf(villages.values());
+    }
+
+    public int count(String dimension) {
+        var index = spatial.get(Objects.requireNonNull(dimension, "dimension"));
+        return index == null ? 0 : index.count;
+    }
+
+    public List<Village> withCentersInChunk(String dimension, int chunkX, int chunkZ) {
+        var index = spatial.get(Objects.requireNonNull(dimension, "dimension"));
+        long minX = (long) chunkX * 16;
+        if (index == null || minX < Integer.MIN_VALUE || minX > Integer.MAX_VALUE - 15) return List.of();
+        return index.byX.subMap((int) minX, true, (int) minX + 15, true).values().stream()
+                .flatMap(List::stream).map(villages::get).filter(village -> Math.floorDiv(village.center().z(), 16) == chunkZ).toList();
     }
 
     /** Горизонтальная круглая территория; ближайший центр, затем UUID при равных расстояниях. */
@@ -84,6 +98,7 @@ public final class VillageManager {
     private static final class DimensionIndex {
         private final NavigableMap<Integer, List<VillageId>> byX = new TreeMap<>();
         private int maxRadius;
+        private int count;
     }
 
     public void changeState(VillageId id, VillageState state) {
