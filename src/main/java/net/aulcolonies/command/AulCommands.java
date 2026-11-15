@@ -52,6 +52,10 @@ public final class AulCommands {
             source.sendFailure(Component.literal("AUL Colonies: серверная сессия ещё не запущена."));
             return 0;
         }
+        if (!session.orElseThrow().villages().writable()) {
+            source.sendFailure(Component.literal("AUL Colonies: реестр недоступен — защитный режим сохранений; см. /aul status."));
+            return 0;
+        }
         var entries = session.orElseThrow().villages().villages().stream()
                 .sorted(Comparator.comparing((Village village) -> village.center().dimension())
                         .thenComparingInt(village -> village.center().x())
@@ -64,7 +68,8 @@ public final class AulCommands {
         }
         source.sendSuccess(() -> Component.literal("AUL Colonies: поселений: " + entries.size()
                 + " | страница " + page + "/" + pages
-                + " | обнаружение и сохранение ещё не реализованы."), false);
+                + " | сохранение=" + (session.orElseThrow().persistenceAvailable() ? "ready" : "protected")
+                + " | автообнаружение ещё не реализовано."), false);
         int start = (page - 1) * PAGE_SIZE;
         for (var village : entries.subList(start, Math.min(start + PAGE_SIZE, entries.size()))) {
             source.sendSuccess(() -> describeVillage(village), false);
@@ -76,6 +81,10 @@ public final class AulCommands {
         var session = bootstrap.session(source.getServer());
         if (session.isEmpty()) {
             source.sendFailure(Component.literal("AUL Colonies: серверная сессия ещё не запущена."));
+            return 0;
+        }
+        if (!session.orElseThrow().villages().writable()) {
+            source.sendFailure(Component.literal("AUL Colonies: реестр недоступен — защитный режим сохранений; см. /aul status."));
             return 0;
         }
         var position = source.getPosition();
@@ -105,8 +114,10 @@ public final class AulCommands {
         var active = session.orElseThrow();
         source.sendSuccess(() -> Component.literal("AUL Colonies " + bootstrap.version()
                 + " | Foundation | enabled=" + active.config().general().enabled()
-                + " | поселений: " + active.villages().villages().size()
-                + " | обнаружение, сохранение поселений, AI, экономика, строительство: не реализованы."), false);
+                + " | поселений: " + (active.villages().writable() ? active.villages().villages().size() : "недоступно")
+                + " | сохранение=" + (active.persistenceAvailable() ? "ready" : "protected")
+                + (active.persistenceAvailable() ? "" : " (" + active.diagnostic() + ")")
+                + " | обнаружение, AI, экономика, строительство: не реализованы."), false);
         return Command.SINGLE_SUCCESS;
     }
 }

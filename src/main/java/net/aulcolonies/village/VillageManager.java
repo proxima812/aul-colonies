@@ -15,8 +15,20 @@ public final class VillageManager {
     private final Map<VillageId, Village> villages = new LinkedHashMap<>();
     private final Map<VillageLocation, VillageId> centers = new HashMap<>();
     private final Map<String, DimensionIndex> spatial = new HashMap<>();
+    private final Runnable onChange;
+    private final boolean writable;
+
+    public VillageManager() { this(() -> {}, true); }
+
+    public VillageManager(Runnable onChange, boolean writable) {
+        this.onChange = Objects.requireNonNull(onChange, "onChange");
+        this.writable = writable;
+    }
+
+    public boolean writable() { return writable; }
 
     public void register(Village village) {
+        requireWritable();
         Objects.requireNonNull(village, "village");
         if (villages.containsKey(village.id())) {
             throw new IllegalArgumentException("Duplicate village ID: " + village.id().value());
@@ -29,6 +41,7 @@ public final class VillageManager {
         var index = spatial.computeIfAbsent(village.center().dimension(), dimension -> new DimensionIndex());
         index.byX.computeIfAbsent(village.center().x(), x -> new ArrayList<>()).add(village.id());
         index.maxRadius = Math.max(index.maxRadius, village.radius());
+        onChange.run();
     }
 
     public Optional<Village> find(VillageId id) {
@@ -74,7 +87,14 @@ public final class VillageManager {
     }
 
     public void changeState(VillageId id, VillageState state) {
+        requireWritable();
         Village existing = find(id).orElseThrow(() -> new IllegalArgumentException("Unknown village: " + id));
+        if (existing.state() == Objects.requireNonNull(state, "state")) return;
         villages.put(id, existing.withState(state));
+        onChange.run();
+    }
+
+    private void requireWritable() {
+        if (!writable) throw new IllegalStateException("Village registry is in protected read-only mode");
     }
 }

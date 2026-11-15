@@ -27,7 +27,8 @@ public final class VillageRegistryGameTest {
     @GameTest
     public void paginatedRegistryAndSpatialQuery(GameTestHelper helper) throws CommandSyntaxException {
         var server = helper.getLevel().getServer();
-        var bootstrap = new ModBootstrap(AulConfig.defaults(), "1.0", "1.21.11");
+        var bootstrap = new ModBootstrap(AulConfig.defaults(), "1.0", "1.21.11",
+                ignored -> new net.aulcolonies.core.ServerSession(AulConfig.defaults()));
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         AulCommands.register(dispatcher, bootstrap);
         var output = new CapturedOutput();
@@ -77,6 +78,21 @@ public final class VillageRegistryGameTest {
                     "Fixtures must not pollute the real mod session");
         } finally {
             bootstrap.stop(server);
+        }
+        var protectedBootstrap = new ModBootstrap(AulConfig.defaults(), "1.0", "1.21.11", ignored ->
+                new net.aulcolonies.core.ServerSession(AulConfig.defaults(),
+                        new net.aulcolonies.village.VillageManager(() -> {}, false), false, "test corruption"));
+        var protectedCommands = new CommandDispatcher<CommandSourceStack>();
+        AulCommands.register(protectedCommands, protectedBootstrap);
+        protectedBootstrap.start(server);
+        try {
+            output.messages.clear();
+            helper.assertTrue(protectedCommands.execute("aul status", console) == 1, "Protected status must remain available");
+            helper.assertTrue(output.messages.getFirst().contains("недоступно"), "Protected state must not be reported as an empty world");
+            helper.assertTrue(protectedCommands.execute("aul villages", console) == 0, "Protected registry must not list false empty results");
+            helper.assertTrue(protectedCommands.execute("aul villages here", console) == 0, "Protected spatial query must fail diagnostically");
+        } finally {
+            protectedBootstrap.stop(server);
         }
         helper.succeed();
     }

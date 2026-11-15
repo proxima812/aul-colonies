@@ -23,12 +23,13 @@ public final class FoundationClientGameTest implements FabricClientGameTest {
         MinecraftServer firstServer;
         ServerSession firstSession;
         TestWorldSave firstSave;
+        var fixtureId = new VillageId(UUID.randomUUID());
         try (var first = context.worldBuilder().create()) {
             firstServer = first.getServer().computeOnServer(server -> server);
             firstSession = verifyWorld(first);
             firstSave = first.getWorldSave();
             first.getServer().runOnServer(server -> {
-                firstSession.villages().register(new Village(new VillageId(UUID.randomUUID()),
+                firstSession.villages().register(new Village(fixtureId,
                         new VillageLocation("minecraft:overworld", 0, 64, 0), 16, Set.of(), VillageState.ACTIVE, 0));
                 require(firstSession.villages().villages().size() == 1, "Test fixture must be registered");
             });
@@ -47,7 +48,9 @@ public final class FoundationClientGameTest implements FabricClientGameTest {
         MinecraftServer reopenedServer;
         try (var reopened = firstSave.open()) {
             reopenedServer = reopened.getServer().computeOnServer(server -> server);
-            require(verifyWorld(reopened) != firstSession, "Reopening must create a new session");
+            require(verifyWorld(reopened, 1) != firstSession, "Reopening must create a new session");
+            reopened.getServer().runOnServer(server -> require(AulColoniesMod.bootstrap().session(server)
+                    .orElseThrow().villages().find(fixtureId).isPresent(), "Saved village UUID must survive reopening"));
             reopened.getClientWorld().waitForChunksRender();
             context.takeScreenshot("foundation-reopened-world");
         }
@@ -55,10 +58,15 @@ public final class FoundationClientGameTest implements FabricClientGameTest {
     }
 
     private static ServerSession verifyWorld(TestSingleplayerContext world) {
+        return verifyWorld(world, 0);
+    }
+
+    private static ServerSession verifyWorld(TestSingleplayerContext world, int expectedVillages) {
         try {
             return world.getServer().computeOnServer(server -> {
                 var session = AulColoniesMod.bootstrap().session(server).orElseThrow();
-                require(session.villages().villages().isEmpty(), "No villages may leak into a fresh session");
+                require(session.persistenceAvailable(), "Persistence must be available");
+                require(session.villages().villages().size() == expectedVillages, "World must load only its own saved villages");
                 var players = server.getPlayerList().getPlayers();
                 require(players.size() == 1, "A real singleplayer player must be connected");
                 var player = players.getFirst().createCommandSourceStack();

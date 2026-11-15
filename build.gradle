@@ -61,3 +61,20 @@ fabricApi {
 
 // Компилируем интеграционные тесты; запуск — только с gameTests/clientGameTests=true.
 check.dependsOn tasks.named('compileGametestJava')
+
+// Отдельные процессы сервера для проверки сохранения между запусками; только явный opt-in.
+def persistenceProbePhase = providers.gradleProperty('persistenceProbe')
+if (persistenceProbePhase.isPresent()) {
+    def phase = persistenceProbePhase.get()
+    if (!(phase in ['write', 'read', 'mutate', 'read-mutated', 'protected'])) {
+        throw new GradleException('Unknown persistenceProbe phase')
+    }
+    loom.runs {
+        persistenceProbe {
+            server()
+            source sourceSets.gametest
+            runDir 'build/run/persistenceProbe'
+            vmArg "-Daul.persistenceProbe=${phase}"
+        }
+    }
+}

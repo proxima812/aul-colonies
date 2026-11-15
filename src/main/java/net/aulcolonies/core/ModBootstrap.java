@@ -1,12 +1,14 @@
 package net.aulcolonies.core;
 
 import net.aulcolonies.config.AulConfig;
+import net.aulcolonies.persistence.VillageSavedData;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 /** Серверные обработчики и команды обращаются сюда только из серверного потока. */
 public final class ModBootstrap {
@@ -14,11 +16,21 @@ public final class ModBootstrap {
     private final String version;
     private final String minecraftVersion;
     private final Map<MinecraftServer, ServerSession> sessions = new IdentityHashMap<>();
+    private final Function<MinecraftServer, ServerSession> sessionFactory;
 
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
+        this(config, version, minecraftVersion, server -> {
+            var loaded = VillageSavedData.open(server);
+            return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic());
+        });
+    }
+
+    public ModBootstrap(AulConfig config, String version, String minecraftVersion,
+                        Function<MinecraftServer, ServerSession> sessionFactory) {
         this.config = Objects.requireNonNull(config, "config");
         this.version = Objects.requireNonNull(version, "version");
         this.minecraftVersion = Objects.requireNonNull(minecraftVersion, "minecraftVersion");
+        this.sessionFactory = Objects.requireNonNull(sessionFactory, "sessionFactory");
     }
 
     public void start(MinecraftServer server) {
@@ -27,9 +39,10 @@ public final class ModBootstrap {
             ModConstants.LOGGER.warn("[AUL Colonies] Server session already initialized");
             return;
         }
-        sessions.put(server, new ServerSession(config));
-        ModConstants.LOGGER.info("[AUL Colonies] Server session started; enabled={}; persistence not implemented",
-                config.general().enabled());
+        var session = sessionFactory.apply(server);
+        sessions.put(server, session);
+        ModConstants.LOGGER.info("[AUL Colonies] Server session started; enabled={}; persistence={}; villages={}",
+                config.general().enabled(), session.persistenceAvailable() ? "ready" : "protected", session.villages().villages().size());
     }
 
     public void stop(MinecraftServer server) {
