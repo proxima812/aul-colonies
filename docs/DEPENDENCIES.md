@@ -1,6 +1,6 @@
 # Зависимости и совместимость
 
-Проверено по официальным публикациям 2026-11-15. Это фиксация кандидатов для будущей реализации; разрешение зависимостей и сборка проекта ещё не выполнены. Наличие артефакта и совместимость всей комбинации — разные проверки.
+Проверено по официальным публикациям 2026-11-15. Версии закреплены в gradle.properties и Wrapper. Разрешение зависимостей, clean build, 18 unit-тестов и compileGametestJava успешны на macOS aarch64. Игровая загрузка и CI Linux/Windows ещё не проверены.
 
 | Компонент | Выбор | Основание |
 | --- | --- | --- |
@@ -10,7 +10,7 @@
 | Fabric API | 0.141.6+1.21.11 | последняя опубликованная версия именно с суффиксом +1.21.11; POM доступен |
 | Fabric Loom | 1.19.4 | последняя числовая стабильная версия в Maven; remap plugin |
 | Gradle Wrapper | 9.9.1 | текущий стабильный Gradle из официального versions API |
-| JVM Gradle | JDK 25 | metadata Loom требует JVM 25, Gradle plugin API 9.8.0 |
+| JVM Gradle | JDK 25+ (локально 26.0.1, CI 25) | metadata Loom требует минимум JVM 25, Gradle plugin API 9.8.0 |
 | Mappings | Official Mojang, для 1.21.11 | `loom.officialMojangMappings()` |
 | JUnit Jupiter | 6.1.3 | последняя числовая стабильная версия Maven Central; только для тестов |
 
@@ -20,7 +20,7 @@ Loom 1.19.4 требует JVM 25 для процесса Gradle. Это не м
 
 Выбран plugin ID `net.fabricmc.fabric-loom-remap`. Для обфусцированного Minecraft 1.21.11 обычный `net.fabricmc.fabric-loom` не подходит: он предназначен для 26.1+. Официальная ветка example-mod 1.21.11 подтверждает remap plugin, Mojang Mappings и release 21, но использует SNAPSHOT Loom; его не копируем.
 
-Планируемая фиксация в `gradle.properties`:
+Зафиксировано в `gradle.properties`:
 
 ```properties
 minecraft_version=1.21.11
@@ -33,7 +33,7 @@ archives_base_name=aul_colonies
 junit_version=6.1.3
 ```
 
-Wrapper должен закреплять Gradle 9.9.1 и `distributionSha256Sum=d8a18a7a841dd5df825d35a685fad6f2d7f12ac0c280e57b67c27b4a520ba228`. Это контрольная сумма ZIP из официального endpoint; wrapper пока не создан. Перед коммитом wrapper проверить и его JAR.
+Wrapper закрепляет Gradle 9.9.1 и `distributionSha256Sum=d8a18a7a841dd5df825d35a685fad6f2d7f12ac0c280e57b67c27b4a520ba228`. SHA-256 wrapper JAR проверен: `621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8`. Apache-2.0 сохранена внутри JAR в META-INF/LICENSE.
 
 ## Источники
 
@@ -48,4 +48,6 @@ Wrapper должен закреплять Gradle 9.9.1 и `distributionSha256Sum
 
 ## Сторонние компоненты
 
-Fabric Loader/API/Loom — Apache-2.0; Gradle — Apache-2.0; JUnit — EPL-2.0. Minecraft и Mojang Mappings распространяются на условиях Mojang; MIT проекта на них не распространяется. Перед упаковкой проверить лицензии фактически разрешённых зависимостей; Minecraft, mappings и тестовые библиотеки не включать в мод. JSON обрабатывать Gson из окружения Minecraft после проверки доступности в compile/runtime classpath; отдельную JSON-библиотеку пока не добавлять.
+Fabric Loader/API — Apache-2.0; Fabric Loom — MIT; Gradle — Apache-2.0; JUnit — EPL-2.0. Minecraft и Mojang Mappings распространяются на условиях Mojang; MIT проекта на них не распространяется. Minecraft, mappings и тестовые библиотеки в мод не включены. JSON обрабатывается Gson 2.13.2 (Apache-2.0) из окружения Minecraft; compileClasspath проверен через dependencyInsight. Отдельной JSON-зависимости нет. Unit-тесты используют обычный JUnit для чистой логики; Game Tests вынесены в отдельный test mod.
+
+CI использует официальные actions, закреплённые commit SHA: checkout v7.0.1, setup-java v6.3.0, upload-artifact v7.0.2, gradle/actions v6.4.1. Их теги и SHA проверены через GitHub releases и git ls-remote. CI удалённо ещё не выполнялся.
