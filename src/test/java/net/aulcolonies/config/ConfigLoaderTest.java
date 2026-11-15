@@ -126,4 +126,15 @@ class ConfigLoaderTest {
         assertTrue(Files.isDirectory(directory));
         assertFalse(warnings.isEmpty());
     }
+
+    @Test void firstWriteCannotReplaceAConfigCreatedAfterTheExistenceCheck() throws Exception {
+        Path file = directory.resolve("aul_colonies.json");
+        var loader = new ConfigLoader(file, warnings::add);
+        // Моделируем появление пользовательского файла непосредственно перед записью defaults.
+        String original = "{\"general\":{\"enabled\":false}}";
+        Files.writeString(file, original);
+        assertFalse(loader.writeDefaultsIfAbsent(AulConfig.defaults()));
+        assertEquals(original, Files.readString(file));
+        assertFalse(loader.load().general().enabled());
+    }
 }

@@ -8,10 +8,10 @@ import com.google.gson.JsonParseException;
 import com.google.gson.Strictness;
 
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -30,8 +30,7 @@ public final class ConfigLoader {
         try {
             if (Files.notExists(file)) {
                 AulConfig defaults = AulConfig.defaults();
-                writeDefaults(defaults);
-                return defaults;
+                if (writeDefaultsIfAbsent(defaults)) return defaults;
             }
             JsonElement json = GSON.fromJson(Files.readString(file), JsonElement.class);
             if (json == null || !json.isJsonObject()) {
@@ -45,18 +44,15 @@ public final class ConfigLoader {
         }
     }
 
-    private void writeDefaults(AulConfig defaults) throws IOException {
+    boolean writeDefaultsIfAbsent(AulConfig defaults) throws IOException {
         Files.createDirectories(file.getParent());
-        Path temporary = Files.createTempFile(file.getParent(), "aul_colonies-", ".tmp");
         try {
-            Files.writeString(temporary, GSON.toJson(defaults) + System.lineSeparator());
-            try {
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temporary, file);
-            }
-        } finally {
-            Files.deleteIfExists(temporary);
+            Files.writeString(file, GSON.toJson(defaults) + System.lineSeparator(),
+                    StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            return true;
+        } catch (FileAlreadyExistsException e) {
+            // Другой процесс успел создать конфиг: вызывающий load прочитает его вместо перезаписи.
+            return false;
         }
     }
 
