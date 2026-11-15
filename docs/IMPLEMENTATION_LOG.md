@@ -1,5 +1,7 @@
 # Реализация Foundation — журнал
 
+- 2026-11-16: пользователь разрешил игровые проверки на текущем Windows-ПК и явно принял EULA для тестовых запусков. Добавлен opt-in `clientGameTests` и клиентский тест двух миров/повторного открытия, реальных серверных сессий и команд игрока. Первый прогон выявил ошибку подготовки теста: стандартный мир Fabric без cheats не даёт status; тест теперь явно проверяет источники с ALL_PERMISSIONS и NO_PERMISSIONS. Производственный код не менялся. Клиентский прогон прошёл, три снимка просмотрены; обычный build не содержит игровых задач. Официальная документация: https://github.com/FabricMC/fabric-docs/blob/main/versions/1.21.11/develop/automatic-testing.md.
+
 План: [FOUNDATION_PLAN.md](FOUNDATION_PLAN.md). Спецификация: [ARCHITECTURE.md](ARCHITECTURE.md) и исходный MASTER DEVELOPMENT PROMPT пользователя.
 
 - 2026-11-15: пользователь запросил реализацию; работаем в ветке `foundation-1.0`, без push и без запуска игры.

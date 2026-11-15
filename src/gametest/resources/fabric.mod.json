@@ -5,6 +5,16 @@
   "name": "AUL Colonies Foundation Tests",
   "environment": "*",
   "license": "MIT",
-  "entrypoints": {"fabric-gametest": ["net.aulcolonies.FoundationGameTest"]},
-  "depends": {"aul_colonies": "*", "fabric-gametest-api-v1": "*"}
+  "entrypoints": {
+    "fabric-gametest": [
+      "net.aulcolonies.FoundationGameTest"
+    ],
+    "fabric-client-gametest": [
+      "net.aulcolonies.FoundationClientGameTest"
+    ]
+  },
+  "depends": {
+    "aul_colonies": "*",
+    "fabric-gametest-api-v1": "*"
+  }
 }

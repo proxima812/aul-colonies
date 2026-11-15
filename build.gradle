@@ -54,10 +54,10 @@ fabricApi {
         createSourceSet = true
         modId = 'aul_colonies_test'
         enableGameTests = providers.gradleProperty('gameTests').map { it.toBoolean() }.getOrElse(false)
-        enableClientGameTests = false
+        enableClientGameTests = providers.gradleProperty('clientGameTests').map { it.toBoolean() }.getOrElse(false)
         eula = false
     }
 }
 
-// Компилируем интеграционные тесты, но Minecraft запускается только с -PgameTests=true.
+// Компилируем интеграционные тесты; запуск — только с gameTests/clientGameTests=true.
 check.dependsOn tasks.named('compileGametestJava')
