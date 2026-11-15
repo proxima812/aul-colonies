@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "aul_colonies",
+  "version": "${version}",
+  "name": "AUL Colonies",
+  "description": "Автономное развитие поселений Minecraft. Этап Foundation.",
+  "authors": ["proxima812", "const_proxima"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {"main": ["net.aulcolonies.AulColoniesMod"]},
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "=1.21.11",
+    "java": ">=21",
+    "fabric-api": ">=0.141.6+1.21.11"
+  }
+}
