@@ -47,3 +47,13 @@ tasks.withType(AbstractArchiveTask).configureEach {
 jar {
     from('LICENSE') { rename { 'LICENSE_aul_colonies' } }
 }
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'aul_colonies_test'
+        enableGameTests = true
+        enableClientGameTests = false
+        eula = false
+    }
+}

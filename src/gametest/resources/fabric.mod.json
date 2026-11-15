@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "aul_colonies_test",
+  "version": "1.0",
+  "name": "AUL Colonies Foundation Tests",
+  "environment": "*",
+  "license": "MIT",
+  "entrypoints": {"fabric-gametest": ["net.aulcolonies.FoundationGameTest"]},
+  "depends": {"aul_colonies": "*", "fabric-gametest-api-v1": "*"}
+}

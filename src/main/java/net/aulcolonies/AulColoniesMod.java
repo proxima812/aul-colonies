@@ -1,11 +1,35 @@
 package net.aulcolonies;
 
+import net.aulcolonies.config.ConfigLoader;
+import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.integration.fabric.FabricEventHandlers;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.SharedConstants;
+
+import java.util.Objects;
 
 public final class AulColoniesMod implements ModInitializer {
+    private static ModBootstrap bootstrap;
+
     @Override
     public void onInitialize() {
         ModConstants.LOGGER.info("[AUL Colonies] Initializing mod...");
+        var loader = FabricLoader.getInstance();
+        String version = loader.getModContainer(ModConstants.MOD_ID).orElseThrow()
+                .getMetadata().getVersion().getFriendlyString();
+        String minecraftVersion = SharedConstants.getCurrentVersion().name();
+        var config = new ConfigLoader(loader.getConfigDir().resolve(ModConstants.MOD_ID + ".json"),
+                message -> ModConstants.LOGGER.warn("[AUL Colonies] {}", message)).load();
+        bootstrap = new ModBootstrap(config, version, minecraftVersion);
+        FabricEventHandlers.register(bootstrap);
+        ModConstants.LOGGER.info("[AUL Colonies] Minecraft: {}", minecraftVersion);
+        ModConstants.LOGGER.info("[AUL Colonies] Version: {}", version);
+        ModConstants.LOGGER.info("[AUL Colonies] Initialization completed.");
+    }
+
+    public static ModBootstrap bootstrap() {
+        return Objects.requireNonNull(bootstrap, "AUL Colonies is not initialized");
     }
 }
