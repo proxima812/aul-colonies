@@ -1,0 +1,129 @@
+package net.aulcolonies.config;
+
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ConfigLoaderTest {
+    @TempDir Path directory;
+    private final List<String> warnings = new ArrayList<>();
+
+    private AulConfig load(String content) throws Exception {
+        Path file = directory.resolve("aul_colonies.json");
+        Files.writeString(file, content);
+        return new ConfigLoader(file, warnings::add).load();
+    }
+
+    @Test void createsDefaultFileOnFirstLoadAndReadsItAgain() throws Exception {
+        Path file = directory.resolve("nested/aul_colonies.json");
+        var loader = new ConfigLoader(file, warnings::add);
+        AulConfig config = loader.load();
+        assertTrue(config.general().enabled());
+        assertEquals(100, config.villages().maxVillagesPerDimension());
+        assertEquals(200, config.villages().discoveryIntervalTicks());
+        assertEquals(20, config.citizens().maxUpdatesPerTick());
+        assertFalse(config.construction().enabled());
+        assertEquals(1, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("schemaVersion").getAsInt());
+        assertEquals(config, loader.load());
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test void missingFieldsUseDefaultsWhileKnownValuesAreRespected() throws Exception {
+        var config = load("""
+                {"general":{"enabled":false,"debugLogging":true},
+                 "villages":{"maxVillagesPerDimension":12},
+                 "citizens":{"maxUpdatesPerTick":7},"economy":{"enabled":false}}
+                """);
+        assertFalse(config.general().enabled());
+        assertTrue(config.general().debugLogging());
+        assertEquals(12, config.villages().maxVillagesPerDimension());
+        assertEquals(200, config.villages().discoveryIntervalTicks());
+        assertEquals(7, config.citizens().maxUpdatesPerTick());
+        assertFalse(config.economy().enabled());
+    }
+
+    @Test void invalidNumbersAndBooleanTypesFallBackWithWarnings() throws Exception {
+        var config = load("""
+                {"general":{"enabled":"false"},
+                 "villages":{"maxVillagesPerDimension":0,"discoveryIntervalTicks":72001},
+                 "citizens":{"maxUpdatesPerTick":1.5}}
+                """);
+        assertTrue(config.general().enabled());
+        assertEquals(100, config.villages().maxVillagesPerDimension());
+        assertEquals(200, config.villages().discoveryIntervalTicks());
+        assertEquals(20, config.citizens().maxUpdatesPerTick());
+        assertEquals(4, warnings.size());
+    }
+
+    @Test void numericStringsAndHugeIntegersCannotBypassValidation() throws Exception {
+        var config = load("""
+                {"villages":{"maxVillagesPerDimension":"12","discoveryIntervalTicks":4294967496},
+                 "citizens":{"maxUpdatesPerTick":1e100}}
+                """);
+        assertEquals(100, config.villages().maxVillagesPerDimension());
+        assertEquals(200, config.villages().discoveryIntervalTicks());
+        assertEquals(20, config.citizens().maxUpdatesPerTick());
+        assertEquals(3, warnings.size());
+    }
+
+    @Test void supportedBoundaryValuesAreKept() throws Exception {
+        var config = load("""
+                {"villages":{"maxVillagesPerDimension":1000,"discoveryIntervalTicks":20},
+                 "citizens":{"maxUpdatesPerTick":200}}
+                """);
+        assertEquals(1000, config.villages().maxVillagesPerDimension());
+        assertEquals(20, config.villages().discoveryIntervalTicks());
+        assertEquals(200, config.citizens().maxUpdatesPerTick());
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test void malformedRootAndFutureSchemasDisableSimulationWithoutOverwriting() throws Exception {
+        for (String content : List.of("{broken", "null", "[]", "{} trailing", "{unquoted:1}",
+                "{\"schemaVersion\":2}", "{\"schemaVersion\":null}", "{\"schemaVersion\":\"1\"}")) {
+            warnings.clear();
+            var config = load(content);
+            assertFalse(config.general().enabled(), content);
+            assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")));
+            assertFalse(warnings.isEmpty(), content);
+        }
+    }
+
+    @Test void invalidSectionUsesDefaultAndPreservesOriginalFile() throws Exception {
+        String content = "{\"general\":null,\"citizens\":[],\"extension\":{\"future\":1}}";
+        var config = load(content);
+        assertTrue(config.general().enabled());
+        assertEquals(20, config.citizens().maxUpdatesPerTick());
+        assertEquals(2, warnings.size());
+        assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")));
+    }
+
+    @Test void unknownFieldsAreIgnoredWithoutRewriting() throws Exception {
+        String content = "{\"general\":{\"enabled\":false},\"custom\":123}";
+        assertFalse(load(content).general().enabled());
+        assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")));
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test void inaccessibleConfigPathDisablesSimulationInsteadOfCrashing() throws Exception {
+        Path parentFile = directory.resolve("not-a-directory");
+        Files.writeString(parentFile, "preserve");
+        var config = new ConfigLoader(parentFile.resolve("config.json"), warnings::add).load();
+        assertFalse(config.general().enabled());
+        assertEquals("preserve", Files.readString(parentFile));
+        assertFalse(warnings.isEmpty());
+    }
+
+    @Test void configDirectoryIsNotTreatedAsMissingFile() throws Exception {
+        var config = new ConfigLoader(directory, warnings::add).load();
+        assertFalse(config.general().enabled());
+        assertTrue(Files.isDirectory(directory));
+        assertFalse(warnings.isEmpty());
+    }
+}
