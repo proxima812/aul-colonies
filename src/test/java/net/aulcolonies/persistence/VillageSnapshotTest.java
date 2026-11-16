@@ -21,13 +21,13 @@ class VillageSnapshotTest {
 
     private JsonObject encoded() {
         return VillageSnapshot.CODEC.encodeStart(JsonOps.INSTANCE,
-                new VillageSnapshot(1, List.of(fixture()))).getOrThrow().getAsJsonObject();
+                new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of(fixture()))).getOrThrow().getAsJsonObject();
     }
 
     @Test void codecRoundTripsEveryFieldAndEmptyRegistry() {
-        var expected = new VillageSnapshot(1, List.of(fixture()));
+        var expected = new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of(fixture()));
         assertEquals(expected, VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, encoded()).getOrThrow());
-        var empty = new VillageSnapshot(1, List.of());
+        var empty = new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of());
         assertEquals(empty, VillageSnapshot.CODEC.parse(JsonOps.INSTANCE,
                 VillageSnapshot.CODEC.encodeStart(JsonOps.INSTANCE, empty).getOrThrow()).getOrThrow());
     }

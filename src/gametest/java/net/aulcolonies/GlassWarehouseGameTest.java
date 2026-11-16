@@ -22,6 +22,47 @@ import java.util.HashMap;
 import java.util.List;
 
 public final class GlassWarehouseGameTest {
+    @GameTest(maxTicks = 240)
+    public void villagerWalksThroughSingleSnowLayerOnWarehousePorch(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = helper.absolutePos(new BlockPos(1024, 2, 0));
+        var piece = new GlassWarehousePiece(origin, 0, 0, GlassWarehousePiece.Palette.PLAINS);
+        var forced = new java.util.HashSet<ChunkPos>();
+        for (int x = 0; x <= 6; x++) for (int z = -4; z <= 6; z++) {
+            var pos = origin.offset(x, 0, z);
+            var chunk = new ChunkPos(pos);
+            if (forced.add(chunk)) level.setChunkForced(chunk.x, chunk.z, true);
+            level.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            level.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+            for (int y = 1; y <= 4; y++) level.setBlock(pos.above(y), Blocks.AIR.defaultBlockState(), 2);
+        }
+        for (var chunk : piece.getBoundingBox().intersectingChunks().toList()) place(helper, piece, clip(helper, chunk), chunk);
+        for (int x = 2; x <= 4; x++) {
+            var snow = piece.worldPosition(x, 1, -1);
+            level.setBlock(snow, Blocks.SNOW.defaultBlockState(), 3);
+            helper.assertTrue(level.getBlockState(snow).getCollisionShape(level, snow).isEmpty(), "One snow layer must have empty collision, independently of monitor logic");
+        }
+        var villager = net.minecraft.world.entity.EntityType.VILLAGER.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
+        helper.assertTrue(villager != null, "Villager must be created");
+        var start = piece.worldPosition(3, 1, -3);
+        villager.snapTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5, 0, 0);
+        villager.setPersistenceRequired();
+        level.addFreshEntity(villager);
+        var target = piece.worldPosition(3, 1, 2);
+        helper.assertTrue(villager.distanceToSqr(target.getX() + 0.5, target.getY(), target.getZ() + 0.5) > 16, "Movement fixture must start outside the warehouse");
+        helper.onEachTick(() -> villager.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 1.0));
+        helper.runAtTickTime(200, () -> net.aulcolonies.core.ModConstants.LOGGER.info("AUL_SNOW_NAV_DIAG pos={} target={} noAi={} alive={} path={} chunk={}",
+                villager.position(), target, villager.isNoAi(), villager.isAlive(), villager.getNavigation().getPath(), level.getChunkAt(villager.blockPosition()).getFullStatus()));
+        helper.runAtTickTime(235, () -> forced.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false)));
+        helper.succeedWhen(() -> {
+            helper.assertTrue(villager.distanceToSqr(target.getX() + 0.5, target.getY(), target.getZ() + 0.5) < 1,
+                    "Villager must actually cross snowy porch and enter warehouse using native navigation");
+            net.aulcolonies.core.ModConstants.LOGGER.info("AUL_SNOW_NAV_PASS start={} reached={} target={}", start, villager.position(), target);
+            forced.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false));
+        });
+    }
+
     @GameTest(maxTicks = 40)
     public void doubleChestsAllRotationsClippingAndPiecePersistence(GameTestHelper helper) {
         var level = helper.getLevel();

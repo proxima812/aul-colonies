@@ -100,13 +100,13 @@ if (naturalProbePhase.isPresent()) {
 def warehouseProbePhase = providers.gradleProperty('warehouseProbe')
 if (warehouseProbePhase.isPresent()) {
     def phase = warehouseProbePhase.get()
-    if (!(phase in ['generate', 'reload', 'old'])) throw new GradleException('Unknown warehouseProbe phase')
+    if (!(phase in ['generate', 'reload', 'old', 'journal', 'journal-reload'])) throw new GradleException('Unknown warehouseProbe phase')
     loom.runs {
         warehouseProbe {
             server()
             source sourceSets.gametest
             runDir phase == 'old' ? 'build/run/naturalVillageProbe' : 'build/run/warehouseProbe'
-            vmArg "-Daul.warehouseProbe=${phase}"
+            vmArg phase.startsWith('journal') ? "-Daul.warehouseJournalProbe=${phase}" : "-Daul.warehouseProbe=${phase}"
         }
     }
 }

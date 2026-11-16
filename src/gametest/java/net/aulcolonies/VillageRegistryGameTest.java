@@ -35,6 +35,7 @@ public final class VillageRegistryGameTest {
         var output = new CapturedOutput();
         var console = server.createCommandSourceStack().withSource(output).withPosition(new Vec3(0, 64, 0));
         helper.assertTrue(dispatcher.execute("aul villages", console) == 0, "Missing session must fail safely");
+        helper.assertTrue(dispatcher.execute("aul warehouses", console) == 0, "Warehouse command without session must fail safely");
         bootstrap.start(server);
         try {
             output.messages.clear();
@@ -42,6 +43,22 @@ public final class VillageRegistryGameTest {
             helper.assertTrue(output.messages.size() == 1 && output.messages.getFirst().contains("поселений: 0"),
                     "Empty registry must report its actual size");
             var manager = bootstrap.session(server).orElseThrow().villages();
+            var journal = bootstrap.session(server).orElseThrow().warehouses();
+            output.messages.clear();
+            helper.assertTrue(dispatcher.execute("aul warehouses", console) == 1 && output.messages.getFirst().contains("планов складов: 0"), "Empty warehouse journal must report zero");
+            for (int i = 10; i >= 0; i--) {
+                int chunkX = i * 32;
+                journal.importPlan(new net.aulcolonies.warehouse.WarehousePlan(
+                        net.aulcolonies.warehouse.WarehousePlan.keyId("minecraft:overworld", "minecraft:village_plains", chunkX, 0),
+                        "minecraft:overworld", "minecraft:village_plains", chunkX, 0, 1, chunkX * 16, 64, 0,
+                        new net.aulcolonies.worldgen.WarehousePlanner.Result(List.of(), net.aulcolonies.worldgen.WarehousePlanner.Reason.NO_SPACE, java.util.Map.of(), 0, 0, 0),
+                        List.of(), java.util.Optional.empty()));
+            }
+            output.messages.clear();
+            helper.assertTrue(dispatcher.execute("aul warehouses", console) == 1 && output.messages.size() == 11 && output.messages.getFirst().contains("1/2"), "Warehouse page one must contain ten entries");
+            output.messages.clear();
+            helper.assertTrue(dispatcher.execute("aul warehouses 2", console) == 1 && output.messages.size() == 2, "Warehouse page two must contain one entry");
+            helper.assertTrue(dispatcher.execute("aul warehouses 2147483647", console) == 0, "Warehouse huge page must fail before offset overflow");
             for (int i = 10; i >= 0; i--) {
                 manager.register(new Village(new VillageId(new UUID(0, i + 1)),
                         new VillageLocation("minecraft:overworld", i * 100, 64, 0),
@@ -75,6 +92,10 @@ public final class VillageRegistryGameTest {
                 denied = true;
             }
             helper.assertTrue(denied, "Page arguments must not bypass permission checks");
+            denied = false;
+            try { dispatcher.execute("aul warehouses detail bad-id", unprivileged); }
+            catch (CommandSyntaxException expected) { denied = true; }
+            helper.assertTrue(denied, "Warehouse detail must not bypass permission checks");
             helper.assertTrue(AulColoniesMod.bootstrap().session(server).orElseThrow().villages().villages().equals(initialRealRegistry),
                     "Fixtures must not pollute the real mod session");
         } finally {
@@ -92,6 +113,7 @@ public final class VillageRegistryGameTest {
             helper.assertTrue(output.messages.getFirst().contains("недоступно"), "Protected state must not be reported as an empty world");
             helper.assertTrue(protectedCommands.execute("aul villages", console) == 0, "Protected registry must not list false empty results");
             helper.assertTrue(protectedCommands.execute("aul villages here", console) == 0, "Protected spatial query must fail diagnostically");
+            helper.assertTrue(protectedCommands.execute("aul warehouses", console) == 0, "Protected warehouse journal must not report false empty results");
         } finally {
             protectedBootstrap.stop(server);
         }

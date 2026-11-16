@@ -3,6 +3,7 @@ package net.aulcolonies.command;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageLocation;
@@ -13,6 +14,7 @@ import net.minecraft.server.permissions.Permissions;
 import net.minecraft.util.Mth;
 
 import java.util.Comparator;
+import java.util.UUID;
 
 public final class AulCommands {
     private static final int PAGE_SIZE = 10;
@@ -37,12 +39,19 @@ public final class AulCommands {
                                 .executes(context -> villages(context.getSource(), bootstrap,
                                         IntegerArgumentType.getInteger(context, "page"))))
                         .then(Commands.literal("here")
-                                .executes(context -> villageHere(context.getSource(), bootstrap)))));
+                                .executes(context -> villageHere(context.getSource(), bootstrap))))
+                .then(Commands.literal("warehouses")
+                        .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
+                        .executes(context -> warehouses(context.getSource(), bootstrap, 1))
+                        .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                .executes(context -> warehouses(context.getSource(), bootstrap, IntegerArgumentType.getInteger(context, "page"))))
+                        .then(Commands.literal("detail").then(Commands.argument("id", StringArgumentType.word())
+                                .executes(context -> warehouseDetail(context.getSource(), bootstrap, StringArgumentType.getString(context, "id")))))));
     }
 
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
-                + "/aul status, /aul villages [страница|here] — для операторов. Авторы: proxima812 и const_proxima."), false);
+                + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID] — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -121,7 +130,57 @@ public final class AulCommands {
                 + " | очередь чанков=" + active.discovery().queuedChunks()
                 + " | пропуски/рестарты=" + active.discovery().rejectedChunks() + "/" + active.discovery().scanRestarts()
                 + "/" + active.discovery().rejectedCandidates()
+                + " | планов складов=" + (active.warehouses().writable() ? active.warehouses().plans().size() : "недоступно")
+                + " | очередь журнала=" + active.warehouseMonitor().queuedChunks()
+                + " | пропуски/рестарты журнала=" + active.warehouseMonitor().rejectedChunks() + "/" + active.warehouseMonitor().scanRestarts()
+                + " | отказов импорта планов=" + active.warehouseMonitor().rejectedPlans()
                 + " | AI, экономика, строительство: не реализованы."), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static net.aulcolonies.core.ServerSession warehouseSession(CommandSourceStack source, ModBootstrap bootstrap) {
+        var session = bootstrap.session(source.getServer());
+        if (session.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: серверная сессия ещё не запущена.")); return null; }
+        if (!session.orElseThrow().warehouses().writable()) {
+            source.sendFailure(Component.literal("AUL Colonies: журнал складов недоступен — защитный режим сохранений; см. /aul status.")); return null;
+        }
+        return session.orElseThrow();
+    }
+    private static int warehouses(CommandSourceStack source, ModBootstrap bootstrap, int page) {
+        var session = warehouseSession(source, bootstrap);
+        if (session == null) return 0;
+        var plans = session.warehouses().plans().stream().sorted(Comparator.comparing(net.aulcolonies.warehouse.WarehousePlan::dimension)
+                .thenComparingInt(net.aulcolonies.warehouse.WarehousePlan::startChunkX)
+                .thenComparingInt(net.aulcolonies.warehouse.WarehousePlan::startChunkZ)
+                .thenComparing(net.aulcolonies.warehouse.WarehousePlan::id)).toList();
+        int pages = Math.max(1, (plans.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (page > pages) { source.sendFailure(Component.literal("AUL Colonies: нет страницы " + page + "; всего страниц: " + pages)); return 0; }
+        source.sendSuccess(() -> Component.literal("AUL Colonies: планов складов: " + plans.size() + " | страница " + page + "/" + pages
+                + " | новая генерация=" + (session.config().general().enabled() && session.config().worldGeneration().glassWarehouses())), false);
+        for (var plan : plans.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, plans.size()))) {
+            source.sendSuccess(() -> Component.literal(plan.id() + " | " + plan.dimension() + " | chunk=" + plan.startChunkX() + "," + plan.startChunkZ()
+                    + " | " + session.warehouseMonitor().status(source.getServer(), plan)), false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+    private static int warehouseDetail(CommandSourceStack source, ModBootstrap bootstrap, String value) {
+        var session = warehouseSession(source, bootstrap);
+        if (session == null) return 0;
+        UUID id;
+        try { id = UUID.fromString(value); }
+        catch (IllegalArgumentException e) { source.sendFailure(Component.literal("AUL Colonies: неверный UUID плана.")); return 0; }
+        var found = session.warehouses().find(id);
+        if (found.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: неизвестный план складов.")); return 0; }
+        var plan = found.orElseThrow();
+        source.sendSuccess(() -> Component.literal(plan.id() + " | " + plan.structure() + " | " + plan.dimension()
+                + " | " + session.warehouseMonitor().status(source.getServer(), plan) + " | алгоритм=" + plan.algorithmVersion()
+                + " | поселение=" + plan.villageId().map(UUID::toString).orElse("ещё не связано")
+                + " | причина плана=" + plan.layout().reason() + " | candidates/heights/columns=" + plan.layout().candidates()
+                + "/" + plan.layout().heightQueries() + "/" + plan.layout().columnQueries()), false);
+        for (var site : plan.layout().sites()) source.sendSuccess(() -> Component.literal("Склад " + site.slot() + " | "
+                + site.x() + " " + site.floorY() + " " + site.z() + " | поворот=" + site.turns()
+                + " | " + session.warehouseMonitor().slotStatus(source.getServer(), plan, site.slot())
+                + " | последняя сохранённая проверка=" + plan.inspections().get(site.slot())), false);
         return Command.SINGLE_SUCCESS;
     }
 }

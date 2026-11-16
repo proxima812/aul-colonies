@@ -10,6 +10,8 @@ import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageManager;
 import net.aulcolonies.village.VillageState;
+import net.aulcolonies.warehouse.WarehouseJournal;
+import net.aulcolonies.warehouse.WarehousePlan;
 
 import java.math.BigDecimal;
 import java.util.HashSet;
@@ -17,10 +19,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** Единственный поддерживаемый формат; отсутствующие/будущие схемы не угадываются. */
-public record VillageSnapshot(int schemaVersion, List<Village> villages) {
-    public static final int SCHEMA_VERSION = 1;
-    private static final Codec<Integer> INTEGER = new PrimitiveCodec<>() {
+/** Текущий формат 2; формат 1 читается только через явную миграцию. */
+public record VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans) {
+    public static final int SCHEMA_VERSION = 2;
+    public VillageSnapshot(int schemaVersion, List<Village> villages) { this(schemaVersion, villages, List.of()); }
+    static final Codec<Integer> INTEGER = new PrimitiveCodec<>() {
         @Override public <T> DataResult<Integer> read(DynamicOps<T> ops, T input) {
             return ops.getNumberValue(input).flatMap(number -> {
                 try { return DataResult.success(new BigDecimal(number.toString()).intValueExact()); }
@@ -38,7 +41,7 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages) {
         }
         @Override public <T> T write(DynamicOps<T> ops, Long value) { return ops.createLong(value); }
     };
-    private static final Codec<UUID> UUID_CODEC = Codec.STRING.comapFlatMap(value -> {
+    static final Codec<UUID> UUID_CODEC = Codec.STRING.comapFlatMap(value -> {
         try {
             var uuid = UUID.fromString(value);
             if (!uuid.toString().equalsIgnoreCase(value)) return DataResult.error(() -> "Non-canonical UUID");
@@ -73,20 +76,36 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages) {
     ).apply(instance, Village::new));
     private static final Codec<VillageSnapshot> RAW_CODEC = RecordCodecBuilder.create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
-            VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages)
+            VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages),
+            WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans)
     ).apply(instance, VillageSnapshot::new));
-    public static final Codec<VillageSnapshot> CODEC = RAW_CODEC.validate(snapshot -> {
-        if (snapshot.schemaVersion != SCHEMA_VERSION) return DataResult.error(() -> "Unsupported village schema: " + snapshot.schemaVersion);
+    public static final Codec<VillageSnapshot> CODEC = RAW_CODEC.validate(snapshot -> validate(snapshot, SCHEMA_VERSION));
+    public static final Codec<VillageSnapshot> LEGACY_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
+            INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
+            VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages)
+    ).apply(instance, VillageSnapshot::new)).validate(snapshot -> validate(snapshot, 1));
+
+    private static DataResult<VillageSnapshot> validate(VillageSnapshot snapshot, int version) {
+        if (snapshot.schemaVersion != version) return DataResult.error(() -> "Unsupported village schema: " + snapshot.schemaVersion);
+        if (version == 1 && !snapshot.warehousePlans.isEmpty()) return DataResult.error(() -> "Schema 1 cannot contain warehouse plans");
         var validator = new VillageManager();
         try {
             for (var village : snapshot.villages) validator.register(village);
         } catch (IllegalArgumentException e) { return DataResult.error(e::getMessage); }
+        var ids = new HashSet<UUID>();
+        var villages = snapshot.villages.stream().map(v -> v.id().value()).collect(java.util.stream.Collectors.toSet());
+        var byId = snapshot.villages.stream().collect(java.util.stream.Collectors.toMap(v -> v.id().value(), v -> v));
+        for (var plan : snapshot.warehousePlans) {
+            if (!ids.add(plan.id())) return DataResult.error(() -> "Duplicate warehouse plan");
+            if (plan.villageId().isPresent() && !villages.contains(plan.villageId().orElseThrow())) return DataResult.error(() -> "Unknown linked warehouse village");
+            if (plan.villageId().isPresent() && !byId.get(plan.villageId().orElseThrow()).center().dimension().equals(plan.dimension())) return DataResult.error(() -> "Warehouse village dimension mismatch");
+        }
         return DataResult.success(snapshot);
-    });
+    }
 
-    public VillageSnapshot { villages = List.copyOf(villages); }
+    public VillageSnapshot { villages = List.copyOf(villages); warehousePlans = List.copyOf(warehousePlans); }
 
-    public static VillageSnapshot of(VillageManager manager) {
-        return new VillageSnapshot(SCHEMA_VERSION, manager.villages());
+    public static VillageSnapshot of(VillageManager manager, WarehouseJournal journal) {
+        return new VillageSnapshot(SCHEMA_VERSION, manager.villages(), journal.plans());
     }
 }

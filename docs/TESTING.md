@@ -38,7 +38,12 @@ Game Test запускается только явно, после разреш�
 
 ## Что проверяют unit-тесты
 
-Актуальный итог после подключения генерации — **44 unit-теста** (13 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry + 8 planner).
+Актуальный итог после журнала складов — **50 unit-тестов** (13 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry + 8 planner + 6 journal).
+Серверный runner: `All 9 required tests passed` (восемь методов проекта), лог `build/validation/warehouses/journal-server-final.log`.
+Проверены реальные файлы миграции/backup, команды/права/пагинация, движение жителя через слой снега,
+а отдельные JVM подтвердили состояние склада/предметы/связь с Village и no-op v2. [Отчёт журнала](WAREHOUSE_JOURNAL.md).
+
+После подключения генерации было **44 unit-теста** (13 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry + 8 planner).
 Дополнительный config-тест проверяет явное boolean-включение складов, безопасное значение по умолчанию и отсутствие перезаписи файла.
 Серверный runner после mixin: `All 7 required tests passed` (шесть методов проекта), лог `build/validation/warehouses/hook-server.log`.
 Естественная деревня seed12345 с тремя складами, отдельная JVM/reverse chunk order/семь палок и старая деревня без ретрофита описаны в [проверке hook](WAREHOUSE_IMPLEMENTATION_PLAN.md#фактическая-проверка-подключения-к-генерации).

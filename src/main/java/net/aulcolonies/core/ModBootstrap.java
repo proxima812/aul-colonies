@@ -26,7 +26,7 @@ public final class ModBootstrap {
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
         this(config, version, minecraftVersion, server -> {
             var loaded = VillageSavedData.open(server);
-            return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic());
+            return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic(), loaded.warehouses());
         });
     }
 
@@ -47,7 +47,9 @@ public final class ModBootstrap {
         var session = sessionFactory.apply(server);
         sessions.put(server, session);
         var pending = pendingChunks.remove(server);
-        if (pending != null) pending.snapshot().forEach(session.discovery()::loaded);
+        if (pending != null) pending.snapshot().forEach(ref -> {
+            session.discovery().loaded(ref); session.warehouseMonitor().loaded(ref);
+        });
         if (pending != null && pending.rejected() > 0) {
             ModConstants.LOGGER.warn("[AUL Colonies] Startup discovery queue overflow: {}; skipped chunks require reload", pending.rejected());
         }
@@ -70,14 +72,14 @@ public final class ModBootstrap {
     public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
         var reference = VillageDiscovery.ChunkRef.of(level, chunk);
         var session = sessions.get(level.getServer());
-        if (session != null) session.discovery().loaded(reference);
+        if (session != null) { session.discovery().loaded(reference); session.warehouseMonitor().loaded(reference); }
         else pendingChunks.computeIfAbsent(level.getServer(), ignored -> new DiscoveryQueue<>(VillageDiscovery.CHUNK_CAPACITY)).add(reference);
     }
 
     public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
         var reference = VillageDiscovery.ChunkRef.of(level, chunk);
         var session = sessions.get(level.getServer());
-        if (session != null) session.discovery().unloaded(reference);
+        if (session != null) { session.discovery().unloaded(reference); session.warehouseMonitor().unloaded(reference); }
         else {
             var pending = pendingChunks.get(level.getServer());
             if (pending != null) pending.remove(reference);
@@ -86,7 +88,7 @@ public final class ModBootstrap {
 
     public void tick(MinecraftServer server) {
         var session = sessions.get(server);
-        if (session != null) session.discovery().tick(server);
+        if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); }
     }
 
     public String version() { return version; }

@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 
-/** Реестр одной серверной сессии. Доступ из серверного потока; сохранение пока не подключено. */
+/** Реестр одной серверной сессии. Доступ из серверного потока; сохранение использует неизменяемые снимки. */
 public final class VillageManager {
     private final Map<VillageId, Village> villages = new LinkedHashMap<>();
     private final Map<VillageLocation, VillageId> centers = new HashMap<>();

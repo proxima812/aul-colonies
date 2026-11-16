@@ -45,6 +45,13 @@ public final class PersistenceProcessProbe implements ModInitializer {
                 }
                 server.getCommands().getDispatcher().execute("aul status", server.createCommandSourceStack());
                 server.saveEverything(false, true, true);
+                if (!phase.equals("protected")) {
+                    var file = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data")
+                            .resolve(net.aulcolonies.persistence.VillageSavedData.ID + ".dat");
+                    var root = net.minecraft.nbt.NbtIo.readCompressed(file, net.minecraft.nbt.NbtAccounter.create(1_048_576));
+                    var payload = root.getCompound("data").orElseThrow();
+                    require(payload.getIntOr("schemaVersion", -1) == 2 && payload.getList("warehousePlans").isPresent(), "Real saved file must use schema 2 with warehouse plans");
+                }
                 ModConstants.LOGGER.info("AUL_PERSISTENCE_PROBE_PASS {}", phase);
             } catch (Exception | AssertionError e) {
                 ModConstants.LOGGER.error("AUL_PERSISTENCE_PROBE_FAILED " + phase, e);

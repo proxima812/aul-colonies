@@ -3,20 +3,27 @@ package net.aulcolonies.core;
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.village.VillageManager;
 import net.aulcolonies.integration.fabric.VillageDiscovery;
+import net.aulcolonies.integration.fabric.WarehouseMonitor;
+import net.aulcolonies.warehouse.WarehouseJournal;
 
 import java.util.Objects;
 
 /** Состояние конкретного сервера; не хранит ссылок на клиент или другие миры. */
 public record ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic,
-                            VillageDiscovery discovery) {
+                            VillageDiscovery discovery, WarehouseJournal warehouses, WarehouseMonitor warehouseMonitor) {
     public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic) {
-        this(config, villages, persistenceAvailable, diagnostic, new VillageDiscovery(config, villages));
+        this(config, villages, persistenceAvailable, diagnostic, new WarehouseJournal(() -> {}, villages.writable()));
+    }
+    public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic, WarehouseJournal warehouses) {
+        this(config, villages, persistenceAvailable, diagnostic, new VillageDiscovery(config, villages), warehouses, new WarehouseMonitor(config, villages, warehouses));
     }
     public ServerSession {
         Objects.requireNonNull(config, "config");
         Objects.requireNonNull(villages, "villages");
         Objects.requireNonNull(diagnostic, "diagnostic");
         Objects.requireNonNull(discovery, "discovery");
+        Objects.requireNonNull(warehouses, "warehouses");
+        Objects.requireNonNull(warehouseMonitor, "warehouseMonitor");
     }
 
     /** Изолированная непостоянная сессия для тестов прикладных компонентов. */
