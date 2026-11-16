@@ -80,7 +80,8 @@ public final class ConfigLoader {
                         integer(villages, "minimumVillagers", 1, 16, defaults.villages().minimumVillagers()),
                         integer(villages, "minimumBeds", 1, 16, defaults.villages().minimumBeds())),
                 new AulConfig.Citizens(bool(citizens, "aiEnabled", defaults.citizens().aiEnabled()),
-                        integer(citizens, "maxUpdatesPerTick", 1, 200, defaults.citizens().maxUpdatesPerTick())),
+                        integer(citizens, "maxUpdatesPerTick", 1, 200, defaults.citizens().maxUpdatesPerTick()),
+                        integer(citizens, "lumberjacksPerVillage", 0, 16, defaults.citizens().lumberjacksPerVillage())),
                 new AulConfig.Feature(bool(economy, "enabled", defaults.economy().enabled())),
                 new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())),
                 new AulConfig.WorldGeneration(bool(worldGeneration, "glassWarehouses", defaults.worldGeneration().glassWarehouses())));

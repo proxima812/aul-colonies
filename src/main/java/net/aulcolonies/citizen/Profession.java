@@ -1,0 +1,30 @@
+package net.aulcolonies.citizen;
+
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Optional;
+
+/** Единое определение роли: ID для сохранения, ключ перевода и цвет тега. */
+public enum Profession {
+    UNASSIGNED(0xAAAAAA, "Unassigned"),
+    BUILDER(0xFFAA00, "Builder"),
+    FARMER(0x55FF55, "Farmer"),
+    LUMBERJACK(0x00AA00, "Lumberjack");
+
+    private final int color;
+    private final String englishName;
+
+    Profession(int color, String englishName) {
+        this.color = color;
+        this.englishName = englishName;
+    }
+
+    public String id() { return name().toLowerCase(Locale.ROOT); }
+    public int color() { return color; }
+    public String englishName() { return englishName; }
+    public String translationKey() { return "profession.aul_colonies." + id(); }
+
+    public static Optional<Profession> byId(String id) {
+        return Arrays.stream(values()).filter(profession -> profession.id().equals(id)).findFirst();
+    }
+}

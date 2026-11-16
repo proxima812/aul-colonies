@@ -6,6 +6,9 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.aulcolonies.citizen.CitizenRoles;
+import net.minecraft.world.entity.Display;
 import net.minecraft.server.level.FullChunkStatus;
 
 public final class FabricEventHandlers {
@@ -22,6 +25,12 @@ public final class FabricEventHandlers {
             else bootstrap.chunkUnloaded(level, chunk);
         });
         ServerTickEvents.END_SERVER_TICK.register(bootstrap::tick);
+        // Тег профессии не должен пережить жителя.
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            for (var passenger : java.util.List.copyOf(entity.getPassengers())) {
+                if (passenger instanceof Display.TextDisplay text && text.getTags().contains(CitizenRoles.DISPLAY_MARKER)) text.discard();
+            }
+        });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 AulCommands.register(dispatcher, bootstrap));
     }

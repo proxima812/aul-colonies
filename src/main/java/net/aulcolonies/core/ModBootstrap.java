@@ -88,7 +88,7 @@ public final class ModBootstrap {
 
     public void tick(MinecraftServer server) {
         var session = sessions.get(server);
-        if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); }
+        if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
     }
 
     public String version() { return version; }

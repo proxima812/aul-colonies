@@ -5,6 +5,12 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.integration.fabric.CitizenController;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageLocation;
 import net.minecraft.commands.CommandSourceStack;
@@ -46,12 +52,36 @@ public final class AulCommands {
                         .then(Commands.argument("page", IntegerArgumentType.integer(1))
                                 .executes(context -> warehouses(context.getSource(), bootstrap, IntegerArgumentType.getInteger(context, "page"))))
                         .then(Commands.literal("detail").then(Commands.argument("id", StringArgumentType.word())
-                                .executes(context -> warehouseDetail(context.getSource(), bootstrap, StringArgumentType.getString(context, "id")))))));
+                                .executes(context -> warehouseDetail(context.getSource(), bootstrap, StringArgumentType.getString(context, "id"))))))
+                .then(Commands.literal("citizen")
+                        .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                        .then(Commands.literal("role").then(Commands.argument("targets", EntityArgument.entities())
+                                .then(Commands.argument("role", StringArgumentType.word())
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                java.util.Arrays.stream(Profession.values()).map(Profession::id), builder))
+                                        .executes(context -> setRole(context.getSource(), EntityArgument.getEntities(context, "targets"),
+                                                StringArgumentType.getString(context, "role"))))))));
+    }
+
+    private static int setRole(CommandSourceStack source, java.util.Collection<? extends net.minecraft.world.entity.Entity> targets, String id) {
+        var role = Profession.byId(id);
+        if (role.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: неизвестная роль " + id)); return 0; }
+        int changed = 0;
+        for (var entity : targets) {
+            if (!(entity instanceof Villager villager) || villager.isBaby()) continue;
+            CitizenRoles.set(villager, role.get());
+            CitizenController.updateDisplay((net.minecraft.server.level.ServerLevel) villager.level(), villager);
+            changed++;
+        }
+        int count = changed;
+        if (count == 0) { source.sendFailure(Component.literal("AUL Colonies: среди целей нет взрослых жителей.")); return 0; }
+        source.sendSuccess(() -> Component.literal("AUL Colonies: роль " + id + " назначена жителям: " + count), true);
+        return count;
     }
 
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
-                + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID] — для операторов. Авторы: proxima812 и const_proxima."), false);
+                + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID], /aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -134,7 +164,8 @@ public final class AulCommands {
                 + " | очередь журнала=" + active.warehouseMonitor().queuedChunks()
                 + " | пропуски/рестарты журнала=" + active.warehouseMonitor().rejectedChunks() + "/" + active.warehouseMonitor().scanRestarts()
                 + " | отказов импорта планов=" + active.warehouseMonitor().rejectedPlans()
-                + " | AI, экономика, строительство: не реализованы."), false);
+                + " | роли/теги жителей=" + (active.citizens().enabled() ? "enabled" : "disabled")
+                + " | экономика, строительство: не реализованы."), false);
         return Command.SINGLE_SUCCESS;
     }
 

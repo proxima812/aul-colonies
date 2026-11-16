@@ -2,6 +2,7 @@ package net.aulcolonies.core;
 
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.village.VillageManager;
+import net.aulcolonies.integration.fabric.CitizenController;
 import net.aulcolonies.integration.fabric.VillageDiscovery;
 import net.aulcolonies.integration.fabric.WarehouseMonitor;
 import net.aulcolonies.warehouse.WarehouseJournal;
@@ -10,12 +11,14 @@ import java.util.Objects;
 
 /** Состояние конкретного сервера; не хранит ссылок на клиент или другие миры. */
 public record ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic,
-                            VillageDiscovery discovery, WarehouseJournal warehouses, WarehouseMonitor warehouseMonitor) {
+                            VillageDiscovery discovery, WarehouseJournal warehouses, WarehouseMonitor warehouseMonitor,
+                            CitizenController citizens) {
     public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic) {
         this(config, villages, persistenceAvailable, diagnostic, new WarehouseJournal(() -> {}, villages.writable()));
     }
     public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic, WarehouseJournal warehouses) {
-        this(config, villages, persistenceAvailable, diagnostic, new VillageDiscovery(config, villages), warehouses, new WarehouseMonitor(config, villages, warehouses));
+        this(config, villages, persistenceAvailable, diagnostic, new VillageDiscovery(config, villages), warehouses, new WarehouseMonitor(config, villages, warehouses),
+                new CitizenController(config, villages));
     }
     public ServerSession {
         Objects.requireNonNull(config, "config");
@@ -24,6 +27,7 @@ public record ServerSession(AulConfig config, VillageManager villages, boolean p
         Objects.requireNonNull(discovery, "discovery");
         Objects.requireNonNull(warehouses, "warehouses");
         Objects.requireNonNull(warehouseMonitor, "warehouseMonitor");
+        Objects.requireNonNull(citizens, "citizens");
     }
 
     /** Изолированная непостоянная сессия для тестов прикладных компонентов. */

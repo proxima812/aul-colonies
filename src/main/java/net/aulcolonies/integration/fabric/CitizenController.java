@@ -1,0 +1,143 @@
+package net.aulcolonies.integration.fabric;
+
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.config.AulConfig;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageManager;
+import net.aulcolonies.village.VillageState;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/** Назначает роли жителям загруженных поселений и держит над ними цветной переводимый тег. */
+public final class CitizenController {
+    private static final int SCAN_INTERVAL_TICKS = 40;
+    private static final int MAX_RESIDENTS = 256;
+    private final AulConfig config;
+    private final VillageManager villages;
+    private long tick;
+
+    public CitizenController(AulConfig config, VillageManager villages) {
+        this.config = config;
+        this.villages = villages;
+    }
+
+    public boolean enabled() { return config.general().enabled() && config.citizens().aiEnabled(); }
+
+    public void tick(MinecraftServer server) {
+        if (!enabled() || ++tick % SCAN_INTERVAL_TICKS != 0) return;
+        for (var village : villages.villages()) {
+            if (village.state() != VillageState.ACTIVE) continue;
+            var level = level(server, village);
+            if (level == null || !centerLoaded(level, village)) continue;
+            scan(level, village);
+        }
+    }
+
+    private void scan(ServerLevel level, Village village) {
+        var residents = residents(level, village);
+        int lumberjacks = 0;
+        var unassigned = new ArrayList<Villager>();
+        for (var villager : residents) {
+            var role = CitizenRoles.get(villager);
+            if (role.isEmpty()) {
+                CitizenRoles.set(villager, Profession.UNASSIGNED);
+                role = java.util.Optional.of(Profession.UNASSIGNED);
+            }
+            if (role.get() == Profession.LUMBERJACK) lumberjacks++;
+            if (role.get() == Profession.UNASSIGNED && !isNitwit(villager)) unassigned.add(villager);
+        }
+        unassigned.sort(Comparator.comparing(Villager::getUUID));
+        for (int i = 0; i < unassigned.size() && lumberjacks < config.citizens().lumberjacksPerVillage(); i++, lumberjacks++) {
+            CitizenRoles.set(unassigned.get(i), Profession.LUMBERJACK);
+        }
+        for (var villager : residents) updateDisplay(level, villager);
+        removeOrphanDisplays(level, village);
+    }
+
+    /** Взрослые живые жители внутри территории поселения. */
+    public static List<Villager> residents(ServerLevel level, Village village) {
+        var center = village.center();
+        int radius = village.radius();
+        var result = new ArrayList<Villager>();
+        level.getEntities(EntityTypeTest.forClass(Villager.class),
+                new AABB(center.x() - radius, center.y() - 24, center.z() - radius, center.x() + radius + 1, center.y() + 24, center.z() + radius + 1),
+                villager -> villager.isAlive() && !villager.isBaby() && inside(village, villager.getBlockX(), villager.getBlockZ()),
+                result, MAX_RESIDENTS);
+        return result;
+    }
+
+    public static boolean inside(Village village, int x, int z) {
+        long dx = (long) village.center().x() - x;
+        long dz = (long) village.center().z() - z;
+        return dx * dx + dz * dz <= (long) village.radius() * village.radius();
+    }
+
+    /** Одна текстовая сущность-пассажир; имя жителя не трогаем. */
+    public static void updateDisplay(ServerLevel level, Villager villager) {
+        var role = CitizenRoles.get(villager);
+        Display.TextDisplay display = null;
+        for (var passenger : List.copyOf(villager.getPassengers())) {
+            if (passenger instanceof Display.TextDisplay text && text.getTags().contains(CitizenRoles.DISPLAY_MARKER)) {
+                if (display == null && role.isPresent()) display = text;
+                else text.discard();
+            }
+        }
+        if (role.isEmpty()) return;
+        var profession = role.get();
+        Component label = Component.literal("[")
+                .append(Component.translatableWithFallback(profession.translationKey(), profession.englishName()))
+                .append("]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(profession.color())));
+        if (display == null) {
+            if (!villager.getPassengers().isEmpty()) return;
+            display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);
+            display.addTag(CitizenRoles.DISPLAY_MARKER);
+            display.setBillboardConstraints(Display.BillboardConstraints.CENTER);
+            display.setTransformation(new com.mojang.math.Transformation(new org.joml.Vector3f(0, 0.35f, 0), null, null, null));
+            display.setPos(villager.getX(), villager.getY() + villager.getBbHeight(), villager.getZ());
+            if (!level.addFreshEntity(display)) return;
+            if (!display.startRiding(villager, true, true)) { display.discard(); return; }
+        }
+        if (!label.equals(display.getText())) display.setText(label);
+    }
+
+    /** Тег, оставшийся без жителя (смерть, выгрузка с потерей связи), удаляется. */
+    private static void removeOrphanDisplays(ServerLevel level, Village village) {
+        var center = village.center();
+        int radius = village.radius() + 8;
+        var orphans = new ArrayList<Display.TextDisplay>();
+        level.getEntities(EntityTypeTest.forClass(Display.TextDisplay.class),
+                new AABB(center.x() - radius, center.y() - 32, center.z() - radius, center.x() + radius + 1, center.y() + 32, center.z() + radius + 1),
+                display -> display.getTags().contains(CitizenRoles.DISPLAY_MARKER) && !(display.getVehicle() instanceof Villager),
+                orphans, 1024);
+        orphans.forEach(Display.TextDisplay::discard);
+    }
+
+    private static boolean isNitwit(Villager villager) {
+        return villager.getVillagerData().profession().is(VillagerProfession.NITWIT);
+    }
+
+    static ServerLevel level(MinecraftServer server, Village village) {
+        return server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(village.center().dimension())));
+    }
+
+    static boolean centerLoaded(ServerLevel level, Village village) {
+        return level.getChunkSource().getChunkNow(Math.floorDiv(village.center().x(), 16), Math.floorDiv(village.center().z(), 16)) != null;
+    }
+}
