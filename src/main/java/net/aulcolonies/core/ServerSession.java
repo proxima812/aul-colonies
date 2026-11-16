@@ -18,7 +18,7 @@ public record ServerSession(AulConfig config, VillageManager villages, boolean p
     }
     public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic, WarehouseJournal warehouses) {
         this(config, villages, persistenceAvailable, diagnostic, new VillageDiscovery(config, villages), warehouses, new WarehouseMonitor(config, villages, warehouses),
-                new CitizenController(config, villages));
+                new CitizenController(config, villages, warehouses));
     }
     public ServerSession {
         Objects.requireNonNull(config, "config");

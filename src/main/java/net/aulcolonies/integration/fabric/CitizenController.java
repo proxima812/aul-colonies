@@ -4,7 +4,10 @@ import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageManager;
+import net.aulcolonies.warehouse.WarehouseJournal;
+import net.minecraft.world.level.Level;
 import net.aulcolonies.village.VillageState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -23,7 +26,10 @@ import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /** Назначает роли жителям загруженных поселений и держит над ними цветной переводимый тег. */
 public final class CitizenController {
@@ -31,17 +37,24 @@ public final class CitizenController {
     private static final int MAX_RESIDENTS = 256;
     private final AulConfig config;
     private final VillageManager villages;
+    private final WarehouseJournal warehouses;
+    private final Map<UUID, Worker> workers = new LinkedHashMap<>();
     private long tick;
 
-    public CitizenController(AulConfig config, VillageManager villages) {
+    public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses) {
         this.config = config;
         this.villages = villages;
+        this.warehouses = warehouses;
     }
+
+    public int workers() { return workers.size(); }
 
     public boolean enabled() { return config.general().enabled() && config.citizens().aiEnabled(); }
 
     public void tick(MinecraftServer server) {
-        if (!enabled() || ++tick % SCAN_INTERVAL_TICKS != 0) return;
+        if (!enabled()) return;
+        tickWorkers(server);
+        if (++tick % SCAN_INTERVAL_TICKS != 0) return;
         for (var village : villages.villages()) {
             if (village.state() != VillageState.ACTIVE) continue;
             var level = level(server, village);
@@ -67,9 +80,37 @@ public final class CitizenController {
         for (int i = 0; i < unassigned.size() && lumberjacks < config.citizens().lumberjacksPerVillage(); i++, lumberjacks++) {
             CitizenRoles.set(unassigned.get(i), Profession.LUMBERJACK);
         }
-        for (var villager : residents) updateDisplay(level, villager);
+        for (var villager : residents) {
+            updateDisplay(level, villager);
+            if (CitizenRoles.get(villager).orElse(null) == Profession.LUMBERJACK) {
+                workers.computeIfAbsent(villager.getUUID(), id -> new Worker(level.dimension(), village.id(), new LumberjackWork()));
+            }
+        }
         removeOrphanDisplays(level, village);
     }
+
+    /** Работники обновляются каждый тик, но не больше citizens.maxUpdatesPerTick за тик. */
+    private void tickWorkers(MinecraftServer server) {
+        int budget = config.citizens().maxUpdatesPerTick();
+        var iterator = workers.entrySet().iterator();
+        while (iterator.hasNext() && budget-- > 0) {
+            var entry = iterator.next();
+            var worker = entry.getValue();
+            var level = server.getLevel(worker.dimension);
+            var entity = level == null ? null : level.getEntity(entry.getKey());
+            var village = villages.find(worker.village).orElse(null);
+            if (!(entity instanceof Villager villager) || !villager.isAlive() || village == null
+                    || village.state() != VillageState.ACTIVE
+                    || CitizenRoles.get(villager).orElse(null) != Profession.LUMBERJACK) {
+                if (entity instanceof Villager villager) worker.work.release(villager);
+                iterator.remove();
+                continue;
+            }
+            worker.work.tick(level, villager, village, warehouses);
+        }
+    }
+
+    private record Worker(ResourceKey<Level> dimension, VillageId village, LumberjackWork work) {}
 
     /** Взрослые живые жители внутри территории поселения. */
     public static List<Villager> residents(ServerLevel level, Village village) {

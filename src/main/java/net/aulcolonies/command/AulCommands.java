@@ -165,6 +165,7 @@ public final class AulCommands {
                 + " | пропуски/рестарты журнала=" + active.warehouseMonitor().rejectedChunks() + "/" + active.warehouseMonitor().scanRestarts()
                 + " | отказов импорта планов=" + active.warehouseMonitor().rejectedPlans()
                 + " | роли/теги жителей=" + (active.citizens().enabled() ? "enabled" : "disabled")
+                + " | лесорубов в работе=" + active.citizens().workers()
                 + " | экономика, строительство: не реализованы."), false);
         return Command.SINGLE_SUCCESS;
     }
