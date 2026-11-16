@@ -4,6 +4,7 @@ import net.aulcolonies.config.ConfigLoader;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.integration.fabric.FabricEventHandlers;
+import net.aulcolonies.worldgen.WarehousePieces;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
@@ -16,6 +17,7 @@ public final class AulColoniesMod implements ModInitializer {
     @Override
     public void onInitialize() {
         ModConstants.LOGGER.info("[AUL Colonies] Initializing mod...");
+        WarehousePieces.initialize();
         var loader = FabricLoader.getInstance();
         String version = loader.getModContainer(ModConstants.MOD_ID).orElseThrow()
                 .getMetadata().getVersion().getFriendlyString();

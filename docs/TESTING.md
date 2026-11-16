@@ -38,7 +38,10 @@ Game Test запускается только явно, после разреш�
 
 ## Что проверяют unit-тесты
 
-Актуальный итог после обнаружения — **33 unit-теста** (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue).
+Актуальный итог после геометрии склада — **35 unit-тестов** (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry).
+Серверный runner сообщил `All 6 required tests passed` (пять методов проекта); клиентский тест склада и три осмотренных PNG описаны в [плане складов](WAREHOUSE_IMPLEMENTATION_PLAN.md#фактическая-проверка-первого-подшага).
+
+На шаге обнаружения было 33 unit-теста (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue).
 Серверный runner сообщил `All 5 required tests passed` (четыре метода проекта); клиентский тест прошёл.
 Естественная деревня seed12345 и её UUID проверены при restart и фактической недоступности/reload чанков.
 Логи, границы охвата и команды воспроизведения — в [DISCOVERY.md](DISCOVERY.md).

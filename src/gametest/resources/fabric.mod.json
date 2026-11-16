@@ -11,10 +11,12 @@
       "net.aulcolonies.FoundationGameTest",
       "net.aulcolonies.VillageRegistryGameTest",
       "net.aulcolonies.VillagePersistenceGameTest",
-      "net.aulcolonies.VillageDiscoveryGameTest"
+      "net.aulcolonies.VillageDiscoveryGameTest",
+      "net.aulcolonies.GlassWarehouseGameTest"
     ],
     "fabric-client-gametest": [
-      "net.aulcolonies.FoundationClientGameTest"
+      "net.aulcolonies.FoundationClientGameTest",
+      "net.aulcolonies.GlassWarehouseClientGameTest"
     ]
   },
   "depends": {
