@@ -38,7 +38,10 @@ Game Test запускается только явно, после разреш�
 
 ## Что проверяют unit-тесты
 
-Актуальный итог после геометрии склада — **35 unit-тестов** (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry).
+Актуальный итог после планировщика площадок — **43 unit-теста** (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry + 8 planner).
+Серверный runner сообщил `All 7 required tests passed` (шесть методов проекта): планировщик с настоящим FlatChunkGenerator выбрал три площадки, и все три физические структуры проверены. Это не запуск hook естественной генерации. Лог `build/validation/warehouses/planner-server.log`.
+
+На шаге геометрии склада было 35 unit-тестов (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry).
 Серверный runner сообщил `All 6 required tests passed` (пять методов проекта); клиентский тест склада и три осмотренных PNG описаны в [плане складов](WAREHOUSE_IMPLEMENTATION_PLAN.md#фактическая-проверка-первого-подшага).
 
 На шаге обнаружения было 33 unit-теста (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue).
