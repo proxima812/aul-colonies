@@ -69,6 +69,7 @@ public final class ConfigLoader {
         JsonObject citizens = section(root, "citizens");
         JsonObject economy = section(root, "economy");
         JsonObject construction = section(root, "construction");
+        JsonObject worldGeneration = section(root, "worldGeneration");
         return new AulConfig(AulConfig.SCHEMA_VERSION,
                 new AulConfig.General(bool(general, "enabled", defaults.general().enabled()),
                         bool(general, "debugLogging", defaults.general().debugLogging())),
@@ -81,7 +82,8 @@ public final class ConfigLoader {
                 new AulConfig.Citizens(bool(citizens, "aiEnabled", defaults.citizens().aiEnabled()),
                         integer(citizens, "maxUpdatesPerTick", 1, 200, defaults.citizens().maxUpdatesPerTick())),
                 new AulConfig.Feature(bool(economy, "enabled", defaults.economy().enabled())),
-                new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())));
+                new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())),
+                new AulConfig.WorldGeneration(bool(worldGeneration, "glassWarehouses", defaults.worldGeneration().glassWarehouses())));
     }
 
     private JsonObject section(JsonObject root, String key) {

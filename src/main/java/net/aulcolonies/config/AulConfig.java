@@ -4,8 +4,13 @@ import java.util.Objects;
 
 /** Валидированный снимок настроек одной серверной сессии. */
 public record AulConfig(int schemaVersion, General general, Villages villages,
-                        Citizens citizens, Feature economy, Feature construction) {
+                        Citizens citizens, Feature economy, Feature construction, WorldGeneration worldGeneration) {
     public static final int SCHEMA_VERSION = 1;
+
+    public AulConfig(int schemaVersion, General general, Villages villages,
+                     Citizens citizens, Feature economy, Feature construction) {
+        this(schemaVersion, general, villages, citizens, economy, construction, new WorldGeneration(false));
+    }
 
     public AulConfig {
         if (schemaVersion != SCHEMA_VERSION) {
@@ -16,6 +21,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
         Objects.requireNonNull(citizens, "citizens");
         Objects.requireNonNull(economy, "economy");
         Objects.requireNonNull(construction, "construction");
+        Objects.requireNonNull(worldGeneration, "worldGeneration");
     }
 
     public static AulConfig defaults() {
@@ -51,6 +57,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
     }
 
     public record Feature(boolean enabled) {}
+    public record WorldGeneration(boolean glassWarehouses) {}
 
     private static void requireRange(int value, int min, int max, String field) {
         if (value < min || value > max) {

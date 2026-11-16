@@ -95,3 +95,18 @@ if (naturalProbePhase.isPresent()) {
         }
     }
 }
+
+// Проверка native worldgen-start и сундуков между отдельными JVM, только в build/run.
+def warehouseProbePhase = providers.gradleProperty('warehouseProbe')
+if (warehouseProbePhase.isPresent()) {
+    def phase = warehouseProbePhase.get()
+    if (!(phase in ['generate', 'reload', 'old'])) throw new GradleException('Unknown warehouseProbe phase')
+    loom.runs {
+        warehouseProbe {
+            server()
+            source sourceSets.gametest
+            runDir phase == 'old' ? 'build/run/naturalVillageProbe' : 'build/run/warehouseProbe'
+            vmArg "-Daul.warehouseProbe=${phase}"
+        }
+    }
+}

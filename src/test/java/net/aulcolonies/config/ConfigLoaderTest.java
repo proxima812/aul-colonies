@@ -15,6 +15,16 @@ class ConfigLoaderTest {
     @TempDir Path directory;
     private final List<String> warnings = new ArrayList<>();
 
+    @Test void warehouseGenerationRequiresExplicitBooleanOptInWithoutRewritingConfig() throws Exception {
+        assertFalse(load("{}").worldGeneration().glassWarehouses());
+        String content = "{\"worldGeneration\":{\"glassWarehouses\":true}}";
+        assertTrue(load(content).worldGeneration().glassWarehouses());
+        assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")));
+        assertFalse(load("{\"worldGeneration\":{\"glassWarehouses\":\"true\"}}").worldGeneration().glassWarehouses());
+        assertEquals(1, warnings.size());
+        assertFalse(AulConfig.diagnosticDefaults().worldGeneration().glassWarehouses());
+    }
+
     @Test void discoveryThresholdsAreAdditiveValidatedAndRespectBoundaries() throws Exception {
         var config = load("{\"villages\":{\"discoveryRadius\":8,\"minimumVillagers\":1,\"minimumBeds\":16}}");
         assertEquals(8, config.villages().discoveryRadius());

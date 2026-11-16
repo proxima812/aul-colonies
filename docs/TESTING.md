@@ -38,7 +38,12 @@ Game Test запускается только явно, после разреш�
 
 ## Что проверяют unit-тесты
 
-Актуальный итог после планировщика площадок — **43 unit-теста** (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry + 8 planner).
+Актуальный итог после подключения генерации — **44 unit-теста** (13 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry + 8 planner).
+Дополнительный config-тест проверяет явное boolean-включение складов, безопасное значение по умолчанию и отсутствие перезаписи файла.
+Серверный runner после mixin: `All 7 required tests passed` (шесть методов проекта), лог `build/validation/warehouses/hook-server.log`.
+Естественная деревня seed12345 с тремя складами, отдельная JVM/reverse chunk order/семь палок и старая деревня без ретрофита описаны в [проверке hook](WAREHOUSE_IMPLEMENTATION_PLAN.md#фактическая-проверка-подключения-к-генерации).
+
+На шаге планировщика площадок было **43 unit-теста** (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry + 8 planner).
 Серверный runner сообщил `All 7 required tests passed` (шесть методов проекта): планировщик с настоящим FlatChunkGenerator выбрал три площадки, и все три физические структуры проверены. Это не запуск hook естественной генерации. Лог `build/validation/warehouses/planner-server.log`.
 
 На шаге геометрии склада было 35 unit-тестов (12 config + 7 model + 6 spatial + 6 snapshot/dirty + 2 queue + 2 geometry).

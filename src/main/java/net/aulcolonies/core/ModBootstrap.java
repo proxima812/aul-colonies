@@ -90,5 +90,6 @@ public final class ModBootstrap {
     }
 
     public String version() { return version; }
+    public AulConfig config() { return config; }
     public String minecraftVersion() { return minecraftVersion; }
 }
