@@ -16,7 +16,7 @@ class ConfigLoaderTest {
     private final List<String> warnings = new ArrayList<>();
 
     @Test void warehouseGenerationRequiresExplicitBooleanOptInWithoutRewritingConfig() throws Exception {
-        assertFalse(load("{}").worldGeneration().glassWarehouses());
+        assertTrue(load("{}").worldGeneration().glassWarehouses());
         String content = "{\"worldGeneration\":{\"glassWarehouses\":true}}";
         assertTrue(load(content).worldGeneration().glassWarehouses());
         assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")));

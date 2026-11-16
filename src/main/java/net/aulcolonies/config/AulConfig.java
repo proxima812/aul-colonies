@@ -27,7 +27,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
     public static AulConfig defaults() {
         return new AulConfig(SCHEMA_VERSION, new General(true, false),
                 new Villages(true, 100, 200), new Citizens(true, 20),
-                new Feature(true), new Feature(false));
+                new Feature(true), new Feature(false), new WorldGeneration(true));
     }
 
     public static AulConfig diagnosticDefaults() {
