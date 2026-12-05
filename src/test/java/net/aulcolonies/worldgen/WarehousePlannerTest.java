@@ -143,4 +143,20 @@ class WarehousePlannerTest {
         assertTrue(result.rejections().getOrDefault(Reason.WATER, 0) > 0);
         assertEquals(0, twoPads.columns);
     }
+
+    @Test void shiftedGridFindsAThirdDryPadBetweenPrimaryGridPositions() {
+        var threePads = new Flat() {
+            @Override public Height height(int x, int z) {
+                heights++;
+                boolean pad = (x >= -3 && x <= 3 || x >= 17 && x <= 23 || x >= 39 && x <= 45) && z >= 2 && z <= 11;
+                return z >= -1 && z <= 1 || pad ? new Height(64, 64) : new Height(64, 52);
+            }
+        };
+        var result = plan(12345, 0, 0, 0, 0, List.of(ROAD), threePads);
+        assertEquals(Reason.READY, result.reason());
+        assertEquals(List.of(-3, 17, 39), result.sites().stream().map(Site::x).sorted().toList());
+        assertEquals(3 * 52, result.columnQueries());
+        assertTrue(result.candidates() <= MAX_CANDIDATES);
+        assertTrue(result.heightQueries() <= MAX_HEIGHT_QUERIES);
+    }
 }

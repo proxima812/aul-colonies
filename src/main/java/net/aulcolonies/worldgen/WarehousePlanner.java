@@ -60,8 +60,35 @@ public final class WarehousePlanner {
         if (roads.isEmpty()) return work.result(List.of(), Reason.NO_ENTRANCE);
         var random = new Random(seed ^ Long.rotateLeft(startChunkX * 0x9E3779B97F4A7C15L, 17)
                 ^ Long.rotateLeft(startChunkZ * 0xC2B2AE3D27D4EB4FL, 39));
+        var candidatesWithEntrance = new ArrayList<Site>();
+        try {
+            // Дополнительные смещения уточняют исходную сетку до шага в два блока.
+            for (int shift = 0; shift < 4; shift++) {
+                var candidates = findCandidates(centerX, centerZ, pieces, roads, work, random, shift);
+                for (var candidate : candidates) {
+                    if (work.candidates >= MAX_CANDIDATES) return work.result(List.of(), Reason.BUDGET);
+                    work.candidates++;
+                    var checked = work.checkSurface(candidate);
+                    if (checked == null) continue;
+                    var selected = selectTriple(candidatesWithEntrance, checked, work);
+                    if (!selected.isEmpty()) return work.result(selected, Reason.READY);
+                    candidatesWithEntrance.removeIf(work::unsupported);
+                    if (!work.unsupported(checked)) candidatesWithEntrance.add(checked);
+                }
+            }
+        } catch (BudgetExceeded e) {
+            return work.result(List.of(), Reason.BUDGET);
+        }
+        var reason = work.rejections.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(Reason.NO_SPACE);
+        return work.result(List.of(), reason);
+    }
+
+    private static List<Candidate> findCandidates(int centerX, int centerZ, List<Existing> pieces, List<Box> roads,
+                                                  Work work, Random random, int shift) {
         var candidates = new ArrayList<Candidate>();
-        for (int dx = -RANGE; dx <= RANGE; dx += 4) for (int dz = -RANGE; dz <= RANGE; dz += 4) {
+        int shiftX = (shift & 1) * 2;
+        int shiftZ = (shift >> 1) * 2;
+        for (int dx = -RANGE + shiftX; dx <= RANGE; dx += 4) for (int dz = -RANGE + shiftZ; dz <= RANGE; dz += 4) {
             if (dx * dx + dz * dz > RANGE * RANGE) continue;
             for (int turns = 0; turns < 4; turns++) {
                 int x = centerX + dx - 3, z = centerZ + dz - 3;
@@ -87,23 +114,7 @@ public final class WarehousePlanner {
             }
         }
         candidates.sort(Comparator.comparingInt((Candidate candidate) -> candidate.road.distance).thenComparingLong(Candidate::order));
-        var candidatesWithEntrance = new ArrayList<Site>();
-        try {
-            for (var candidate : candidates) {
-                if (work.candidates >= MAX_CANDIDATES) return work.result(List.of(), Reason.BUDGET);
-                work.candidates++;
-                var checked = work.checkSurface(candidate);
-                if (checked == null) continue;
-                var selected = selectTriple(candidatesWithEntrance, checked, work);
-                if (!selected.isEmpty()) return work.result(selected, Reason.READY);
-                candidatesWithEntrance.removeIf(work::unsupported);
-                if (!work.unsupported(checked)) candidatesWithEntrance.add(checked);
-            }
-        } catch (BudgetExceeded e) {
-            return work.result(List.of(), Reason.BUDGET);
-        }
-        var reason = work.rejections.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(Reason.NO_SPACE);
-        return work.result(List.of(), reason);
+        return candidates;
     }
 
     private static boolean compatible(Site first, Site second) {
