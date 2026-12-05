@@ -196,6 +196,34 @@ public final class LumberjackGameTest {
         });
     }
 
+    @GameTest(structure = ARENA, maxTicks = 450)
+    public void retainsCargoUntilAnAccessibleChestHasSpace(GameTestHelper helper) {
+        var blocked = prepareGroundAndChest(helper);
+        helper.setBlock(arenaPos(1, 2, 3), Blocks.STONE);
+        var full = placeChest(helper, arenaPos(4, 1, 3));
+        for (int slot = 0; slot < full.getContainerSize(); slot++) full.setItem(slot, new ItemStack(Items.DIRT, 64));
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        worker.setNoAi(true);
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 48));
+        var session = session(helper, 1, 1);
+        tickCitizens(helper, session, 440);
+
+        helper.runAtTickTime(190, () -> {
+            helper.assertTrue(blocked.isEmpty(), "A chest with a blocked lid must not accept deliveries");
+            helper.assertTrue(logs(full) == 0 && logs(worker.getInventory()) == 48,
+                    "Worker must keep all cargo while storage is unavailable");
+            full.setItem(0, ItemStack.EMPTY);
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(logs(full) == 48 && logs(worker.getInventory()) == 0, "Deliver all cargo once space opens");
+            helper.assertTrue(blocked.isEmpty(), "Blocked chest must remain empty");
+            for (int slot = 1; slot < full.getContainerSize(); slot++) {
+                var stack = full.getItem(slot);
+                helper.assertTrue(stack.is(Items.DIRT) && stack.getCount() == 64, "Untouched dirt stacks must stay full");
+            }
+        });
+    }
+
     private static ChestBlockEntity prepareGroundAndChest(GameTestHelper helper) {
         for (int x = 0; x < 8; x++) {
             for (int z = 0; z < 8; z++) helper.setBlock(arenaPos(x, 0, z), Blocks.DIRT);

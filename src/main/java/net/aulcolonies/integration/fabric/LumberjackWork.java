@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.gamerules.GameRules;
 
 import java.util.ArrayDeque;
@@ -109,8 +110,7 @@ final class LumberjackWork {
     }
 
     private void walkToChest(ServerLevel level, Villager villager) {
-        var container = level.isLoaded(target) && level.getBlockState(target).getBlock() instanceof ChestBlock chest
-                ? ChestBlock.getContainer(chest, level.getBlockState(target), level, target, true) : null;
+        var container = accessibleChest(level, target);
         if (container == null) { giveUp(level); return; }
         if (close(villager, target, 2.5)) {
             if (!deposit(villager, container)) { giveUp(level); return; }
@@ -136,6 +136,16 @@ final class LumberjackWork {
         target = chest;
         timer = 0;
         stage = Stage.WALK_TO_CHEST;
+    }
+
+    private static Container accessibleChest(ServerLevel level, BlockPos pos) {
+        if (!level.isLoaded(pos)) return null;
+        var state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof ChestBlock chest)) return null;
+        boolean paired = state.getValue(ChestBlock.TYPE) != ChestType.SINGLE;
+        if (paired && !level.isLoaded(pos.relative(ChestBlock.getConnectedDirection(state)))) return null;
+        var container = ChestBlock.getContainer(chest, state, level, pos, false);
+        return paired && container != null && container.getContainerSize() != 54 ? null : container;
     }
 
     // --- деревья ---
@@ -362,8 +372,7 @@ final class LumberjackWork {
             double bestDistance = Double.MAX_VALUE;
             for (var pos : chests) {
                 if (skip.contains(pos)) continue;
-                var state = level.getBlockState(pos);
-                var container = ChestBlock.getContainer((ChestBlock) state.getBlock(), state, level, pos, true);
+                var container = accessibleChest(level, pos);
                 if (container == null || !hasSpace(container)) continue;
                 double distance = pos.distSqr(from);
                 if (distance < bestDistance) { best = pos; bestDistance = distance; }
