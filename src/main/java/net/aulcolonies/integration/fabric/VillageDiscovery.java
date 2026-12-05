@@ -15,15 +15,12 @@ import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.entity.BellBlockEntity;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.HashSet;
 import java.util.List;
@@ -33,7 +30,7 @@ import java.util.stream.Collectors;
 /** Только доступные full chunks. Один скан чанка, старт проверки или шаг проверки за тик. */
 public final class VillageDiscovery {
     public static final int CHUNK_CAPACITY = 4096;
-    private static final int BLOCK_ENTITIES_PER_STEP = 64;
+    private static final int BELLS_PER_STEP = 64;
     private static final int CANDIDATE_CAPACITY = 1024;
     private static final int MAX_RESIDENTS = 256;
     private final AulConfig config;
@@ -42,7 +39,7 @@ public final class VillageDiscovery {
     private final ArrayDeque<Candidate> candidates = new ArrayDeque<>();
     private final Set<Candidate> queuedCandidates = new HashSet<>();
     private Job job;
-    private BlockScan scan;
+    private BellScan scan;
     private long tick;
     private long scanRestarts;
     private long rejectedCandidates;
@@ -73,7 +70,10 @@ public final class VillageDiscovery {
 
     public void unloaded(ChunkRef chunk) {
         chunks.remove(chunk);
-        if (scan != null && scan.chunk.equals(chunk)) scan = null;
+        if (scan != null && scan.chunk.equals(chunk)) {
+            scanRestarts++;
+            scan = null;
+        }
         if (!enabled()) return;
         for (var village : manager.withCentersInChunk(chunk.dimension.identifier().toString(), chunk.x, chunk.z)) {
             if (village.state() != VillageState.ABANDONED) manager.changeState(village.id(), VillageState.DORMANT);
@@ -104,27 +104,29 @@ public final class VillageDiscovery {
             for (var village : manager.withCentersInChunk(reference.dimension.identifier().toString(), reference.x, reference.z)) {
                 if (village.state() != VillageState.ABANDONED) manager.changeState(village.id(), VillageState.ACTIVE);
             }
-            scan = new BlockScan(reference, chunk.getBlockEntities().values().iterator());
+            var bells = level.getPoiManager().getInChunk(type -> type.is(PoiTypes.MEETING), chunk.getPos(), PoiManager.Occupancy.ANY)
+                    .map(record -> record.getPos().immutable()).limit(CANDIDATE_CAPACITY + 1L).toList();
+            if (bells.size() > CANDIDATE_CAPACITY) {
+                rejectedCandidates++;
+                bells = bells.subList(0, CANDIDATE_CAPACITY);
+            }
+            scan = new BellScan(reference, bells.iterator());
         });
         if (scan == null) return;
         var level = server.getLevel(scan.chunk.dimension);
-        if (level == null || level.getChunkSource().getChunkNow(scan.chunk.x, scan.chunk.z) == null) { scan = null; return; }
-        try {
-            for (int count = 0; count < BLOCK_ENTITIES_PER_STEP && scan.entities.hasNext(); count++) {
-                var entity = scan.entities.next();
-                if (!(entity instanceof BellBlockEntity)) continue;
-                var candidate = new Candidate(scan.chunk.dimension, entity.getBlockPos().immutable());
-                if (queuedCandidates.contains(candidate) || (job != null && job.candidate.equals(candidate))) continue;
-                if (candidates.size() >= CANDIDATE_CAPACITY) { rejectedCandidates++; continue; }
-                queuedCandidates.add(candidate);
-                candidates.addLast(candidate);
-            }
-            if (!scan.entities.hasNext()) scan = null;
-        } catch (ConcurrentModificationException e) {
-            // Состав block entities мог измениться между тиками; повторим при очередном обходе.
+        if (level == null || level.getChunkSource().getChunkNow(scan.chunk.x, scan.chunk.z) == null) {
             scanRestarts++;
             scan = null;
+            return;
         }
+        for (int count = 0; count < BELLS_PER_STEP && scan.positions.hasNext(); count++) {
+            var candidate = new Candidate(scan.chunk.dimension, scan.positions.next());
+            if (queuedCandidates.contains(candidate) || (job != null && job.candidate.equals(candidate))) continue;
+            if (candidates.size() >= CANDIDATE_CAPACITY) { rejectedCandidates++; continue; }
+            queuedCandidates.add(candidate);
+            candidates.addLast(candidate);
+        }
+        if (!scan.positions.hasNext()) scan = null;
     }
 
     private void advance(MinecraftServer server) {
@@ -192,7 +194,7 @@ public final class VillageDiscovery {
         }
     }
     private record Candidate(ResourceKey<Level> dimension, BlockPos position) {}
-    private record BlockScan(ChunkRef chunk, Iterator<BlockEntity> entities) {}
+    private record BellScan(ChunkRef chunk, Iterator<BlockPos> positions) {}
 
     private static final class Job {
         private final Candidate candidate;

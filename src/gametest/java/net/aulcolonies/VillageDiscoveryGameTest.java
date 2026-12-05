@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
 
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -52,15 +53,17 @@ public final class VillageDiscoveryGameTest {
         protectedDiscovery.loaded(reference);
         for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
         helper.setBlock(new BlockPos(2, 1, 1), Blocks.BELL);
+        var temporaryChests = new ArrayList<BlockPos>();
         int chests = 0;
         for (int y = 3; chests < 300; y++) for (int x = 0; x < 8 && chests < 300; x++) for (int z = 0; z < 8 && chests < 300; z++) {
             var position = helper.absolutePos(new BlockPos(x, y, z));
             if ((position.getX() >> 4) == reference.x() && (position.getZ() >> 4) == reference.z()) {
                 level.setBlock(position, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+                temporaryChests.add(position);
                 chests++;
             }
         }
-        helper.assertTrue(chunk.getBlockEntities().size() > 256, "Fixture must exercise a dense chunk across multiple bounded scan steps");
+        helper.assertTrue(chunk.getBlockEntities().size() > 256, "Create a dense block entity map before mutation");
         var firstResident = new AtomicReference<net.minecraft.world.entity.npc.villager.Villager>();
         var secondResident = new AtomicReference<net.minecraft.world.entity.npc.villager.Villager>();
         var savedId = new AtomicReference<VillageId>();
@@ -71,6 +74,10 @@ public final class VillageDiscoveryGameTest {
                 helper.assertTrue(level.getChunkSource().getLoadedChunksCount() == loaded, "Discovery must not synchronously load a chunk");
             });
         }
+        helper.runAtTickTime(3, () -> {
+            for (var position : temporaryChests) level.setBlock(position, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            helper.assertTrue(chunk.getBlockEntities().size() < 64, "Remove the dense fixture between discovery steps");
+        });
         helper.runAtTickTime(29, () -> helper.assertTrue(manager.villages().isEmpty(), "Bell alone must not create a village"));
         helper.runAtTickTime(30, () -> {
             bed(helper, 4);
