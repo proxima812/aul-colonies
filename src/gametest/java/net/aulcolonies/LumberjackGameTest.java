@@ -4,6 +4,7 @@ import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.integration.fabric.WarehouseStock;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
@@ -12,6 +13,7 @@ import net.aulcolonies.warehouse.WarehousePlan;
 import net.aulcolonies.worldgen.WarehousePlanner;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Display;
@@ -19,8 +21,11 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.gamerules.GameRules;
 
 import java.util.List;
@@ -239,8 +244,30 @@ public final class LumberjackGameTest {
         verifyForeignStorage(helper, true);
     }
 
+    @GameTest(structure = ARENA, maxTicks = 240)
+    public void deliveryAppearsInStockInsteadOfInAnExtraChest(GameTestHelper helper) {
+        prepareGroundAndChest(helper);
+        var extra = placeChest(helper, arenaPos(3, 1, 3));
+        placeWarehousePair(helper, 2);
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(4, 1, 3));
+        worker.setNoAi(true);
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 48));
+        var session = session(helper, 1, 1);
+        var village = session.villages().villages().getFirst();
+        session.warehouses().importPlan(plan(helper, village.id(), helper.absolutePos(arenaPos(2, 1, 3)), -3));
+        tickCitizens(helper, session, 230);
+
+        helper.succeedWhen(() -> {
+            helper.assertTrue(extra.isEmpty(), "Unregistered chest received " + logs(extra) + " logs");
+            var stock = WarehouseStock.read(helper.getLevel(), village, session.warehouses());
+            helper.assertTrue(stock.items().getOrDefault(net.minecraft.resources.Identifier.withDefaultNamespace("oak_log"), 0L) == 48
+                    && logs(worker.getInventory()) == 0, "Delivery must appear in registered stock exactly once");
+        });
+    }
+
     private static void verifyForeignStorage(GameTestHelper helper, boolean transferAfterSelection) {
-        var foreignChest = prepareGroundAndChest(helper);
+        prepareGroundAndChest(helper);
+        var foreignChests = placeWarehousePair(helper, 1);
         var localChest = placeChest(helper, arenaPos(4, 1, 3));
         var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
         worker.setNoAi(true);
@@ -251,32 +278,48 @@ public final class LumberjackGameTest {
         var foreign = VillageId.create();
         session.villages().register(new Village(foreign, new VillageLocation(dimension, foreignCenter.getX(),
                 foreignCenter.getY(), foreignCenter.getZ()), 9, Set.of(), VillageState.DORMANT, 0));
-        var origin = helper.absolutePos(arenaPos(-4, 0, 2));
+        var initialOwner = transferAfterSelection ? session.villages().villages().getFirst().id() : foreign;
+        var plan = plan(helper, initialOwner, foreignCenter, -4);
+        session.warehouses().importPlan(plan);
+        tickCitizens(helper, session, 230);
+        if (transferAfterSelection) {
+            // Первый рабочий тик выбирает сундук. На следующем тике начнётся передача.
+            helper.runAtTickTime(41, () -> session.warehouses().linkVillage(plan.id(), Optional.of(foreign.value())));
+        }
+
+        helper.succeedWhen(() -> {
+            int wrong = foreignChests.stream().mapToInt(LumberjackGameTest::logs).sum();
+            helper.assertTrue(wrong == 0, "Foreign warehouse received " + wrong + " logs");
+            helper.assertTrue(logs(localChest) == 48 && logs(worker.getInventory()) == 0,
+                    "Deliver exactly 48 logs to storage outside the other village's warehouse");
+        });
+    }
+
+    private static List<ChestBlockEntity> placeWarehousePair(GameTestHelper helper, int x) {
+        var level = helper.getLevel();
+        var left = helper.absolutePos(arenaPos(x, 1, 4));
+        var right = helper.absolutePos(arenaPos(x, 1, 3));
+        var state = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.WEST);
+        level.setBlock(left, state.setValue(ChestBlock.TYPE, ChestType.LEFT), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        level.setBlock(right, state.setValue(ChestBlock.TYPE, ChestType.RIGHT), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        return List.of((ChestBlockEntity) level.getBlockEntity(left), (ChestBlockEntity) level.getBlockEntity(right));
+    }
+
+    private static WarehousePlan plan(GameTestHelper helper, VillageId owner, BlockPos center, int originX) {
+        var dimension = helper.getLevel().dimension().identifier().toString();
+        var origin = helper.absolutePos(arenaPos(originX, 0, 2));
         var sites = List.of(
                 new WarehousePlanner.Site(origin.getX(), origin.getY(), origin.getZ(), 0, 0),
                 new WarehousePlanner.Site(origin.getX() - 16, origin.getY(), origin.getZ(), 0, 1),
                 new WarehousePlanner.Site(origin.getX() - 32, origin.getY(), origin.getZ(), 0, 2));
         var structure = "minecraft:village_plains";
-        int chunkX = foreignCenter.getX() >> 4;
-        int chunkZ = foreignCenter.getZ() >> 4;
+        int chunkX = center.getX() >> 4;
+        int chunkZ = center.getZ() >> 4;
         var warehouseId = WarehousePlan.keyId(dimension, structure, chunkX, chunkZ);
-        var initialOwner = transferAfterSelection ? session.villages().villages().getFirst().id() : foreign;
-        session.warehouses().importPlan(new WarehousePlan(warehouseId,
-                dimension, structure, chunkX, chunkZ, 1, foreignCenter.getX(), foreignCenter.getY(), foreignCenter.getZ(),
+        return new WarehousePlan(warehouseId,
+                dimension, structure, chunkX, chunkZ, 1, center.getX(), center.getY(), center.getZ(),
                 new WarehousePlanner.Result(sites, WarehousePlanner.Reason.READY, Map.of(), 3, 0, 0),
-                java.util.Collections.nCopies(3, WarehousePlan.Inspection.VERIFIED), Optional.of(initialOwner.value())));
-        tickCitizens(helper, session, 230);
-        if (transferAfterSelection) {
-            // Первый рабочий тик выбирает сундук. На следующем тике начнётся передача.
-            helper.runAtTickTime(41, () -> session.warehouses().linkVillage(warehouseId, Optional.of(foreign.value())));
-        }
-
-        helper.succeedWhen(() -> {
-            int wrong = logs(foreignChest);
-            helper.assertTrue(wrong == 0, "Foreign warehouse received " + wrong + " logs");
-            helper.assertTrue(logs(localChest) == 48 && logs(worker.getInventory()) == 0,
-                    "Deliver exactly 48 logs to storage outside the other village's warehouse");
-        });
+                java.util.Collections.nCopies(3, WarehousePlan.Inspection.VERIFIED), Optional.of(owner.value()));
     }
 
     private static ChestBlockEntity prepareGroundAndChest(GameTestHelper helper) {

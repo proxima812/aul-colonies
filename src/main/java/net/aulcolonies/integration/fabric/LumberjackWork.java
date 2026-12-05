@@ -33,7 +33,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -112,18 +111,16 @@ final class LumberjackWork {
     }
 
     private void walkToChest(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
-        var container = accessibleChest(level, target);
-        if (container == null) { giveUp(level); return; }
         if (close(villager, target, 2.5)) {
-            if (!WarehouseChests.areas(village, warehouses).allows(level, target)) { giveUp(level); return; }
-            if (!deposit(villager, container)) { giveUp(level); return; }
+            var container = WarehouseChests.atDestination(level, target, village, warehouses);
+            if (container == null || !deposit(villager, container)) { giveUp(level); return; }
             look(villager, target);
             villager.swing(InteractionHand.MAIN_HAND);
             target = null;
             stage = Stage.SEARCH;
             return;
         }
-        if (++timer > WALK_TIMEOUT) { giveUp(level); return; }
+        if (++timer > WALK_TIMEOUT || accessibleChest(level, target) == null) { giveUp(level); return; }
         walk(villager, target, 1);
     }
 
@@ -351,58 +348,64 @@ final class LumberjackWork {
         private WarehouseChests() {}
 
         static BlockPos nearestFree(ServerLevel level, BlockPos from, Village village, WarehouseJournal warehouses, Set<BlockPos> skip) {
-            var areas = areas(village, warehouses);
+            if (!warehouses.writable()) return null;
+            var storage = WarehouseContainers.forVillage(village, warehouses);
+            if (!storage.pairs().isEmpty()) return nearestPair(level, from, storage, skip);
+            var box = fallbackArea(village);
             BlockPos best = null;
             double bestDistance = Double.MAX_VALUE;
-            for (var box : areas.allowed) {
-                for (var pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
-                    double distance = pos.distSqr(from);
-                    if (distance >= bestDistance || skip.contains(pos) || !level.isLoaded(pos)
-                            || !level.getBlockState(pos).is(Blocks.CHEST) || !areas.allows(level, pos)) continue;
-                    var container = accessibleChest(level, pos);
-                    if (container == null || !hasSpace(container)) continue;
-                    best = pos.immutable();
-                    bestDistance = distance;
-                }
+            for (var pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+                double distance = pos.distSqr(from);
+                if (distance >= bestDistance || skip.contains(pos) || !allowedFallback(level, pos, box, storage)) continue;
+                var container = accessibleChest(level, pos);
+                if (container == null || !hasSpace(container)) continue;
+                best = pos.immutable();
+                bestDistance = distance;
             }
             return best;
         }
 
-        private static StorageAreas areas(Village village, WarehouseJournal warehouses) {
-            if (!warehouses.writable()) return new StorageAreas(List.of(), List.of());
-            var allowed = new ArrayList<Box>();
-            var reserved = new ArrayList<Box>();
-            var center = village.center();
-            for (var plan : warehouses.plans()) {
-                if (!plan.dimension().equals(center.dimension())) continue;
-                var zones = plan.villageId().filter(village.id().value()::equals).isPresent() ? allowed : reserved;
-                for (var site : plan.layout().sites()) zones.add(site.box());
+        private static BlockPos nearestPair(ServerLevel level, BlockPos from, WarehouseContainers storage, Set<BlockPos> skip) {
+            BlockPos best = null;
+            double bestDistance = Double.MAX_VALUE;
+            for (var pair : storage.pairs()) {
+                double leftDistance = skip.contains(pair.left()) ? Double.POSITIVE_INFINITY : pair.left().distSqr(from);
+                double rightDistance = skip.contains(pair.right()) ? Double.POSITIVE_INFINITY : pair.right().distSqr(from);
+                double distance = Math.min(leftDistance, rightDistance);
+                if (distance >= bestDistance) continue;
+                var container = storage.open(level, pair).container();
+                if (container == null || !hasSpace(container)) continue;
+                best = leftDistance <= rightDistance ? pair.left() : pair.right();
+                bestDistance = distance;
             }
-            if (allowed.isEmpty()) {
-                allowed.add(new Box(center.x() - 12, center.y() - 4, center.z() - 12,
-                        center.x() + 12, center.y() + 6, center.z() + 12));
-            }
-            return new StorageAreas(allowed, reserved);
+            return best;
         }
 
-        private record StorageAreas(List<Box> allowed, List<Box> reserved) {
-            private boolean allows(ServerLevel level, BlockPos pos) {
-                if (!allowsPosition(pos)) return false;
-                var state = level.getBlockState(pos);
-                return state.getValue(ChestBlock.TYPE) == ChestType.SINGLE
-                        || allowsPosition(pos.relative(ChestBlock.getConnectedDirection(state)));
+        private static Container atDestination(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal) {
+            if (!journal.writable()) return null;
+            var storage = WarehouseContainers.forVillage(village, journal);
+            if (!storage.pairs().isEmpty()) {
+                for (var pair : storage.pairs()) {
+                    if (pair.includes(pos)) return storage.open(level, pair).container();
+                }
+                return null;
             }
+            return allowedFallback(level, pos, fallbackArea(village), storage) ? accessibleChest(level, pos) : null;
+        }
 
-            private boolean allowsPosition(BlockPos pos) {
-                return allowed.stream().anyMatch(box -> contains(box, pos))
-                        && reserved.stream().noneMatch(box -> contains(box, pos));
-            }
+        private static Box fallbackArea(Village village) {
+            var center = village.center();
+            return new Box(center.x() - 12, center.y() - 4, center.z() - 12,
+                    center.x() + 12, center.y() + 6, center.z() + 12);
+        }
 
-            private static boolean contains(Box box, BlockPos pos) {
-                return pos.getX() >= box.minX() && pos.getX() <= box.maxX()
-                        && pos.getY() >= box.minY() && pos.getY() <= box.maxY()
-                        && pos.getZ() >= box.minZ() && pos.getZ() <= box.maxZ();
-            }
+        private static boolean allowedFallback(ServerLevel level, BlockPos pos, Box box, WarehouseContainers storage) {
+            if (!level.isLoaded(pos) || !WarehouseContainers.contains(box, pos) || storage.isReserved(pos)) return false;
+            var state = level.getBlockState(pos);
+            if (!state.is(Blocks.CHEST)) return false;
+            if (state.getValue(ChestBlock.TYPE) == ChestType.SINGLE) return true;
+            var other = pos.relative(ChestBlock.getConnectedDirection(state));
+            return WarehouseContainers.contains(box, other) && !storage.isReserved(other);
         }
 
         private static boolean hasSpace(Container container) {
