@@ -337,7 +337,7 @@ public final class LumberjackGameTest {
     private static ServerSession session(GameTestHelper helper, int budget, int quota) {
         var defaults = AulConfig.defaults();
         var session = new ServerSession(new AulConfig(1, defaults.general(), defaults.villages(),
-                new AulConfig.Citizens(true, budget, quota), defaults.economy(), defaults.construction()));
+                new AulConfig.Citizens(true, budget, quota, 0), defaults.economy(), defaults.construction()));
         var level = helper.getLevel();
         var center = helper.absolutePos(arenaPos(2, 1, 3));
         session.villages().register(new Village(VillageId.create(), new VillageLocation(level.dimension().identifier().toString(),

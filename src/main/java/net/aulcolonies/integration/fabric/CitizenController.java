@@ -26,10 +26,14 @@ import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Назначает роли жителям загруженных поселений и держит над ними цветной переводимый тег. */
 public final class CitizenController {
@@ -65,28 +69,44 @@ public final class CitizenController {
 
     private void scan(ServerLevel level, Village village) {
         var residents = residents(level, village);
-        int lumberjacks = 0;
+        var counts = new EnumMap<Profession, Integer>(Profession.class);
         var unassigned = new ArrayList<Villager>();
         for (var villager : residents) {
             var role = CitizenRoles.get(villager);
             if (role.isEmpty()) {
                 CitizenRoles.set(villager, Profession.UNASSIGNED);
-                role = java.util.Optional.of(Profession.UNASSIGNED);
+                role = Optional.of(Profession.UNASSIGNED);
             }
-            if (role.get() == Profession.LUMBERJACK) lumberjacks++;
+            counts.merge(role.get(), 1, Integer::sum);
             if (role.get() == Profession.UNASSIGNED && !isNitwit(villager)) unassigned.add(villager);
         }
+        // Порядок по UUID детерминирован. Ванильный фермер первым получает роль фермера,
+        // затем набираются лесорубы и оставшиеся фермеры.
         unassigned.sort(Comparator.comparing(Villager::getUUID));
-        for (int i = 0; i < unassigned.size() && lumberjacks < config.citizens().lumberjacksPerVillage(); i++, lumberjacks++) {
-            CitizenRoles.set(unassigned.get(i), Profession.LUMBERJACK);
-        }
+        int farmers = config.citizens().farmersPerVillage();
+        fill(unassigned, counts, Profession.FARMER, farmers, CitizenController::isVanillaFarmer);
+        fill(unassigned, counts, Profession.LUMBERJACK, config.citizens().lumberjacksPerVillage(), villager -> true);
+        fill(unassigned, counts, Profession.FARMER, farmers, villager -> true);
         for (var villager : residents) {
             updateDisplay(level, villager);
-            if (CitizenRoles.get(villager).orElse(null) == Profession.LUMBERJACK) {
-                workers.computeIfAbsent(villager.getUUID(), id -> new Worker(level.dimension(), village.id(), new LumberjackWork()));
-            }
+            var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
+            if (workers.containsKey(villager.getUUID())) continue;
+            CitizenJob.create(role).ifPresent(job ->
+                    workers.put(villager.getUUID(), new Worker(level.dimension(), village.id(), role, job)));
         }
         removeOrphanDisplays(level, village);
+    }
+
+    private static void fill(List<Villager> unassigned, Map<Profession, Integer> counts, Profession profession, int quota,
+                             Predicate<Villager> eligible) {
+        var iterator = unassigned.iterator();
+        while (iterator.hasNext() && counts.getOrDefault(profession, 0) < quota) {
+            var villager = iterator.next();
+            if (!eligible.test(villager)) continue;
+            CitizenRoles.set(villager, profession);
+            iterator.remove();
+            counts.merge(profession, 1, Integer::sum);
+        }
     }
 
     /** Работники обновляются каждый тик, но не больше citizens.maxUpdatesPerTick за тик. */
@@ -100,16 +120,16 @@ public final class CitizenController {
             var village = villages.find(worker.village).orElse(null);
             if (!(entity instanceof Villager villager) || !villager.isAlive() || village == null
                     || village.state() != VillageState.ACTIVE
-                    || CitizenRoles.get(villager).orElse(null) != Profession.LUMBERJACK) {
-                if (entity instanceof Villager villager) worker.work.release(villager);
+                    || CitizenRoles.get(villager).orElse(null) != worker.profession) {
+                if (entity instanceof Villager villager) worker.job.release(villager);
                 continue;
             }
-            worker.work.tick(level, villager, village, warehouses);
+            worker.job.tick(level, villager, village, warehouses);
             workers.putLast(entry.getKey(), worker);
         }
     }
 
-    private record Worker(ResourceKey<Level> dimension, VillageId village, LumberjackWork work) {}
+    private record Worker(ResourceKey<Level> dimension, VillageId village, Profession profession, CitizenJob job) {}
 
     /** Взрослые живые жители внутри территории поселения. */
     public static List<Villager> residents(ServerLevel level, Village village) {
@@ -167,6 +187,10 @@ public final class CitizenController {
                 display -> display.getTags().contains(CitizenRoles.DISPLAY_MARKER) && !(display.getVehicle() instanceof Villager),
                 orphans, 1024);
         orphans.forEach(Display.TextDisplay::discard);
+    }
+
+    private static boolean isVanillaFarmer(Villager villager) {
+        return villager.getVillagerData().profession().is(VillagerProfession.FARMER);
     }
 
     private static boolean isNitwit(Villager villager) {

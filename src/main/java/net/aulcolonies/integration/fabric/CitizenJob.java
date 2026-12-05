@@ -1,0 +1,54 @@
+package net.aulcolonies.integration.fabric;
+
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.warehouse.WarehouseJournal;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ai.behavior.BlockPosTracker;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.entity.npc.villager.Villager;
+
+import java.util.Optional;
+
+/** Рабочий цикл одной профессии. Экземпляр принадлежит одному жителю и живёт только в памяти. */
+interface CitizenJob {
+    float SPEED = 0.6f;
+    /** Работа заканчивается к вечеру, чтобы ванильный распорядок отправил жителя спать. */
+    long WORK_DAY_END = 11500;
+
+    void tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses);
+
+    String stage();
+
+    default void release(Villager villager) {
+        villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+    }
+
+    static Optional<CitizenJob> create(Profession profession) {
+        return switch (profession) {
+            case LUMBERJACK -> Optional.of(new LumberjackWork());
+            case FARMER -> Optional.of(new FarmerWork());
+            default -> Optional.empty();
+        };
+    }
+
+    static boolean offDuty(ServerLevel level, Villager villager) {
+        return villager.isSleeping() || villager.isTrading() || level.getDayTime() % 24000 > WORK_DAY_END;
+    }
+
+    static void walk(Villager villager, BlockPos pos, int closeEnough) {
+        villager.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(pos, SPEED, closeEnough));
+        look(villager, pos);
+    }
+
+    static void look(Villager villager, BlockPos pos) {
+        villager.getBrain().setMemory(MemoryModuleType.LOOK_TARGET, new BlockPosTracker(pos));
+    }
+
+    static boolean close(Villager villager, BlockPos pos, double distance) {
+        return villager.distanceToSqr(pos.getX() + 0.5, villager.getY(), pos.getZ() + 0.5) <= distance * distance
+                && Math.abs(villager.getY() - pos.getY()) <= 3;
+    }
+}

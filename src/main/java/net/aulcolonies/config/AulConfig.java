@@ -52,11 +52,12 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
         }
     }
 
-    public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage) {
-        public Citizens(boolean aiEnabled, int maxUpdatesPerTick) { this(aiEnabled, maxUpdatesPerTick, 1); }
+    public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage) {
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick) { this(aiEnabled, maxUpdatesPerTick, 1, 1); }
         public Citizens {
             requireRange(maxUpdatesPerTick, 1, 200, "maxUpdatesPerTick");
             requireRange(lumberjacksPerVillage, 0, 16, "lumberjacksPerVillage");
+            requireRange(farmersPerVillage, 0, 16, "farmersPerVillage");
         }
     }
 

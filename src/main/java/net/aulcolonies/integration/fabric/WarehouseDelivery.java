@@ -1,0 +1,205 @@
+package net.aulcolonies.integration.fabric;
+
+import net.aulcolonies.village.Village;
+import net.aulcolonies.warehouse.WarehouseJournal;
+import net.aulcolonies.worldgen.WarehousePlanner.Box;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.properties.ChestType;
+
+import java.util.HashMap;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
+
+/**
+ * Перенос груза жителя на склад своего поселения. Цель берётся из того же списка пар сундуков,
+ * что и {@code /aul warehouses stock}; без связанных складов — временная зона у центра поселения.
+ */
+final class WarehouseDelivery {
+    private static final int WALK_TIMEOUT = 600;
+
+    enum Result { WALKING, DELIVERED, FAILED }
+
+    private final Predicate<ItemStack> cargo;
+    private final ToIntFunction<ItemStack> keep;
+    private BlockPos target;
+    private int timer;
+
+    /**
+     * @param cargo что относится к добыче профессии
+     * @param keep сколько предметов этого вида житель оставляет себе (семена, саженцы)
+     */
+    WarehouseDelivery(Predicate<ItemStack> cargo, ToIntFunction<ItemStack> keep) {
+        this.cargo = cargo;
+        this.keep = keep;
+    }
+
+    BlockPos target() { return target; }
+
+    /** Излишек груза достиг порога или инвентарь заполнен; {@code threshold=1} — любой излишек. */
+    boolean needed(Villager villager, int threshold) {
+        var inventory = villager.getInventory();
+        boolean full = true;
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            if (inventory.getItem(slot).isEmpty()) full = false;
+        }
+        int surplus = surplus(villager);
+        return surplus >= threshold || (full && surplus > 0);
+    }
+
+    int surplus(Villager villager) {
+        var inventory = villager.getInventory();
+        var kept = new HashMap<Item, Integer>();
+        int surplus = 0;
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            if (stack.isEmpty() || !cargo.test(stack)) continue;
+            int already = kept.getOrDefault(stack.getItem(), 0);
+            int keepHere = Math.min(stack.getCount(), Math.max(0, keep.applyAsInt(stack) - already));
+            kept.put(stack.getItem(), already + keepHere);
+            surplus += stack.getCount() - keepHere;
+        }
+        return surplus;
+    }
+
+    boolean start(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, Set<BlockPos> skip) {
+        target = nearestFree(level, villager.blockPosition(), village, warehouses, skip);
+        timer = 0;
+        return target != null;
+    }
+
+    Result tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+        if (target == null) return Result.FAILED;
+        if (CitizenJob.close(villager, target, 2.5)) {
+            var container = atDestination(level, target, village, warehouses);
+            if (container == null || !deposit(villager, container)) return Result.FAILED;
+            CitizenJob.look(villager, target);
+            villager.swing(InteractionHand.MAIN_HAND);
+            target = null;
+            return Result.DELIVERED;
+        }
+        if (++timer > WALK_TIMEOUT || accessibleChest(level, target) == null) return Result.FAILED;
+        CitizenJob.walk(villager, target, 1);
+        return Result.WALKING;
+    }
+
+    void clear() { target = null; }
+
+    /** Груз сверх нормы уходит в сундук; что не влезло, остаётся у жителя. */
+    private boolean deposit(Villager villager, Container container) {
+        var inventory = villager.getInventory();
+        var kept = new HashMap<Item, Integer>();
+        boolean delivered = false;
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            if (stack.isEmpty() || !cargo.test(stack)) continue;
+            int before = stack.getCount();
+            int already = kept.getOrDefault(stack.getItem(), 0);
+            int keepHere = Math.min(before, Math.max(0, keep.applyAsInt(stack) - already));
+            kept.put(stack.getItem(), already + keepHere);
+            if (keepHere == before) continue;
+            var moved = stack.split(before - keepHere);
+            var rest = HopperBlockEntity.addItem(inventory, container, moved, null);
+            if (!rest.isEmpty()) {
+                if (stack.isEmpty()) inventory.setItem(slot, rest);
+                else stack.grow(rest.getCount());
+            }
+            delivered |= inventory.getItem(slot).getCount() < before;
+        }
+        if (delivered) {
+            inventory.setChanged();
+            container.setChanged();
+        }
+        return delivered;
+    }
+
+    // --- выбор сундука ---
+
+    static BlockPos nearestFree(ServerLevel level, BlockPos from, Village village, WarehouseJournal warehouses, Set<BlockPos> skip) {
+        if (!warehouses.writable()) return null;
+        var storage = WarehouseContainers.forVillage(village, warehouses);
+        if (!storage.pairs().isEmpty()) return nearestPair(level, from, storage, skip);
+        var box = fallbackArea(village);
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (var pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+            double distance = pos.distSqr(from);
+            if (distance >= bestDistance || skip.contains(pos) || !allowedFallback(level, pos, box, storage)) continue;
+            var container = accessibleChest(level, pos);
+            if (container == null || !hasSpace(container)) continue;
+            best = pos.immutable();
+            bestDistance = distance;
+        }
+        return best;
+    }
+
+    private static BlockPos nearestPair(ServerLevel level, BlockPos from, WarehouseContainers storage, Set<BlockPos> skip) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (var pair : storage.pairs()) {
+            double leftDistance = skip.contains(pair.left()) ? Double.POSITIVE_INFINITY : pair.left().distSqr(from);
+            double rightDistance = skip.contains(pair.right()) ? Double.POSITIVE_INFINITY : pair.right().distSqr(from);
+            double distance = Math.min(leftDistance, rightDistance);
+            if (distance >= bestDistance) continue;
+            var container = storage.open(level, pair).container();
+            if (container == null || !hasSpace(container)) continue;
+            best = leftDistance <= rightDistance ? pair.left() : pair.right();
+            bestDistance = distance;
+        }
+        return best;
+    }
+
+    private static Container atDestination(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal) {
+        if (!journal.writable()) return null;
+        var storage = WarehouseContainers.forVillage(village, journal);
+        if (!storage.pairs().isEmpty()) {
+            for (var pair : storage.pairs()) {
+                if (pair.includes(pos)) return storage.open(level, pair).container();
+            }
+            return null;
+        }
+        return allowedFallback(level, pos, fallbackArea(village), storage) ? accessibleChest(level, pos) : null;
+    }
+
+    static Container accessibleChest(ServerLevel level, BlockPos pos) {
+        if (!level.isLoaded(pos)) return null;
+        var state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof ChestBlock chest)) return null;
+        boolean paired = state.getValue(ChestBlock.TYPE) != ChestType.SINGLE;
+        if (paired && !level.isLoaded(pos.relative(ChestBlock.getConnectedDirection(state)))) return null;
+        var container = ChestBlock.getContainer(chest, state, level, pos, false);
+        return paired && container != null && container.getContainerSize() != 54 ? null : container;
+    }
+
+    private static Box fallbackArea(Village village) {
+        var center = village.center();
+        return new Box(center.x() - 12, center.y() - 4, center.z() - 12,
+                center.x() + 12, center.y() + 6, center.z() + 12);
+    }
+
+    private static boolean allowedFallback(ServerLevel level, BlockPos pos, Box box, WarehouseContainers storage) {
+        if (!level.isLoaded(pos) || !WarehouseContainers.contains(box, pos) || storage.isReserved(pos)) return false;
+        var state = level.getBlockState(pos);
+        if (!state.is(Blocks.CHEST)) return false;
+        if (state.getValue(ChestBlock.TYPE) == ChestType.SINGLE) return true;
+        var other = pos.relative(ChestBlock.getConnectedDirection(state));
+        return WarehouseContainers.contains(box, other) && !storage.isReserved(other);
+    }
+
+    private static boolean hasSpace(Container container) {
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            var stack = container.getItem(slot);
+            if (stack.isEmpty() || stack.getCount() < stack.getMaxStackSize()) return true;
+        }
+        return false;
+    }
+}
