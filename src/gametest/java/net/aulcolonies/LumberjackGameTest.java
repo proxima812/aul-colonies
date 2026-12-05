@@ -17,6 +17,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.gamerules.GameRules;
 
@@ -28,7 +29,15 @@ public final class LumberjackGameTest {
     @GameTest(structure = ARENA, maxTicks = 500)
     public void harvestsAndDeliversWithoutPlayer(GameTestHelper helper) {
         var chest = prepareGroundAndChest(helper);
-        var tree = growTestTree(helper);
+        for (int x = 0; x <= 8; x++) {
+            helper.setBlock(arenaPos(x, 1, 0), Blocks.OAK_FENCE);
+            helper.setBlock(arenaPos(x, 1, 7), Blocks.OAK_FENCE);
+        }
+        for (int z = 1; z < 7; z++) {
+            helper.setBlock(arenaPos(0, 1, z), Blocks.OAK_FENCE);
+            helper.setBlock(arenaPos(8, 1, z), Blocks.OAK_FENCE);
+        }
+        var tree = growTestTree(helper, 7);
         var control = arenaPos(5, 1, 6);
         helper.setBlock(control, Blocks.OAK_LOG);
         var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
@@ -55,8 +64,10 @@ public final class LumberjackGameTest {
     @GameTest(structure = ARENA, maxTicks = 650)
     public void respectsMobGriefingAndStillDeliversExistingLogs(GameTestHelper helper) {
         var chest = prepareGroundAndChest(helper);
-        var tree = growTestTree(helper);
+        var tree = growTestTree(helper, 4);
         var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        // Дерево и сундук в пределах доступа, чтобы проверка правила не зависела от блуждания.
+        worker.setNoAi(true);
         worker.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 2));
         worker.getInventory().setItem(1, new ItemStack(Items.OAK_SAPLING));
         var session = session(helper, 1, 1);
@@ -87,15 +98,17 @@ public final class LumberjackGameTest {
         }
         helper.succeedWhen(() -> {
             helper.assertTrue(logs(chest) == 5 && logs(worker.getInventory()) == 0,
-                    "Worker must resume harvesting after mob_griefing=true");
+                    "Worker must resume harvesting after mob_griefing=true: chest=" + logs(chest)
+                            + ", worker=" + logs(worker.getInventory()) + ", tree=" + helper.getBlockState(tree)
+                            + ", leaves=" + helper.getBlockState(tree.above(3)));
             helper.assertTrue(helper.getBlockState(tree).is(Blocks.OAK_SAPLING), "Tree must be replanted after resuming");
         });
     }
 
-    private static BlockPos growTestTree(GameTestHelper helper) {
-        var tree = arenaPos(7, 1, 3);
+    private static BlockPos growTestTree(GameTestHelper helper, int x) {
+        var tree = arenaPos(x, 1, 3);
         for (int y = 0; y < 3; y++) helper.setBlock(tree.above(y), Blocks.OAK_LOG);
-        helper.setBlock(tree.above(3), Blocks.OAK_LEAVES);
+        helper.setBlock(tree.above(3), Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.DISTANCE, 1));
         return tree;
     }
 
