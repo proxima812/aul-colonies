@@ -13,7 +13,8 @@
       "net.aulcolonies.VillagePersistenceGameTest",
       "net.aulcolonies.VillageDiscoveryGameTest",
       "net.aulcolonies.GlassWarehouseGameTest",
-      "net.aulcolonies.WarehousePlannerGameTest"
+      "net.aulcolonies.WarehousePlannerGameTest",
+      "net.aulcolonies.LumberjackGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",

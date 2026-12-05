@@ -1,0 +1,111 @@
+package net.aulcolonies;
+
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.config.AulConfig;
+import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageId;
+import net.aulcolonies.village.VillageLocation;
+import net.aulcolonies.village.VillageState;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+
+import java.util.Set;
+
+public final class LumberjackGameTest {
+    @GameTest(maxTicks = 500)
+    public void harvestsAndDeliversWithoutPlayer(GameTestHelper helper) {
+        var chest = prepareGroundAndChest(helper);
+        var tree = new BlockPos(7, 1, 3);
+        for (int y = 0; y < 3; y++) helper.setBlock(tree.above(y), Blocks.OAK_LOG);
+        helper.setBlock(tree.above(3), Blocks.OAK_LEAVES);
+        var control = new BlockPos(5, 1, 6);
+        helper.setBlock(control, Blocks.OAK_LOG);
+        var worker = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 1, 3));
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_SAPLING));
+        var session = session(helper, 1, 1);
+        tickCitizens(helper, session, 490);
+
+        helper.succeedWhen(() -> {
+            helper.assertTrue(CitizenRoles.get(worker).orElse(null) == Profession.LUMBERJACK, "Expected automatic role");
+            long displays = worker.getPassengers().stream().filter(Display.TextDisplay.class::isInstance)
+                    .filter(display -> display.getTags().contains(CitizenRoles.DISPLAY_MARKER)).count();
+            helper.assertTrue(displays == 1, "Expected one profession display, got " + displays);
+            int delivered = logs(chest);
+            helper.assertTrue(delivered == 3 && logs(worker.getInventory()) == 0,
+                    "Expected exactly three delivered logs, got chest=" + delivered + ", worker=" + logs(worker.getInventory())
+                            + ", worker position=" + worker.blockPosition());
+            helper.assertTrue(helper.getBlockState(tree).is(Blocks.OAK_SAPLING), "Tree must be replanted");
+            helper.assertTrue(helper.getBlockState(tree.above()).isAir() && helper.getBlockState(tree.above(2)).isAir(),
+                    "Both upper logs must be harvested");
+            helper.assertTrue(helper.getBlockState(control).is(Blocks.OAK_LOG), "Separate bare log must remain");
+        });
+    }
+
+    @GameTest(maxTicks = 300)
+    public void allWorkersProgressUnderOneUpdateBudget(GameTestHelper helper) {
+        var chest = prepareGroundAndChest(helper);
+        var first = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 1, 3));
+        var second = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 1, 4));
+        CitizenRoles.set(first, Profession.LUMBERJACK);
+        CitizenRoles.set(second, Profession.LUMBERJACK);
+        first.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 2));
+        second.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 3));
+        var session = session(helper, 1, 0);
+        tickCitizens(helper, session, 290);
+
+        helper.succeedWhen(() -> {
+            int delivered = logs(chest);
+            helper.assertTrue(session.citizens().workers() == 2 && delivered == 5,
+                    "Both registered workers must deliver with budget 1: chest=" + delivered
+                            + ", first=" + logs(first.getInventory()) + ", second=" + logs(second.getInventory()));
+            helper.assertTrue(logs(first.getInventory()) + logs(second.getInventory()) == 0,
+                    "Delivered items must leave both inventories");
+        });
+    }
+
+    private static ChestBlockEntity prepareGroundAndChest(GameTestHelper helper) {
+        for (int x = 0; x < 8; x++) {
+            for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.DIRT);
+        }
+        var chest = new BlockPos(1, 1, 3);
+        helper.setBlock(chest, Blocks.CHEST);
+        return (ChestBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(chest));
+    }
+
+    private static ServerSession session(GameTestHelper helper, int budget, int quota) {
+        var defaults = AulConfig.defaults();
+        var session = new ServerSession(new AulConfig(1, defaults.general(), defaults.villages(),
+                new AulConfig.Citizens(true, budget, quota), defaults.economy(), defaults.construction()));
+        var level = helper.getLevel();
+        var center = helper.absolutePos(new BlockPos(2, 1, 3));
+        session.villages().register(new Village(VillageId.create(), new VillageLocation(level.dimension().identifier().toString(),
+                center.getX(), center.getY(), center.getZ()), 9, Set.of(), VillageState.ACTIVE, 0));
+        return session;
+    }
+
+    private static void tickCitizens(GameTestHelper helper, ServerSession session, int ticks) {
+        var level = helper.getLevel();
+        for (int tick = 1; tick <= ticks; tick++) {
+            helper.runAtTickTime(tick, () -> session.citizens().tick(level.getServer()));
+        }
+    }
+
+    private static int logs(Container container) {
+        int count = 0;
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            var stack = container.getItem(slot);
+            if (stack.is(Items.OAK_LOG)) count += stack.getCount();
+        }
+        return count;
+    }
+}

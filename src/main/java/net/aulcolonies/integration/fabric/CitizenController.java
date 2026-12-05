@@ -28,7 +28,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.SequencedMap;
 import java.util.UUID;
 
 /** Назначает роли жителям загруженных поселений и держит над ними цветной переводимый тег. */
@@ -38,7 +38,7 @@ public final class CitizenController {
     private final AulConfig config;
     private final VillageManager villages;
     private final WarehouseJournal warehouses;
-    private final Map<UUID, Worker> workers = new LinkedHashMap<>();
+    private final SequencedMap<UUID, Worker> workers = new LinkedHashMap<>();
     private long tick;
 
     public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses) {
@@ -91,10 +91,9 @@ public final class CitizenController {
 
     /** Работники обновляются каждый тик, но не больше citizens.maxUpdatesPerTick за тик. */
     private void tickWorkers(MinecraftServer server) {
-        int budget = config.citizens().maxUpdatesPerTick();
-        var iterator = workers.entrySet().iterator();
-        while (iterator.hasNext() && budget-- > 0) {
-            var entry = iterator.next();
+        int budget = Math.min(config.citizens().maxUpdatesPerTick(), workers.size());
+        for (int update = 0; update < budget; update++) {
+            var entry = workers.pollFirstEntry();
             var worker = entry.getValue();
             var level = server.getLevel(worker.dimension);
             var entity = level == null ? null : level.getEntity(entry.getKey());
@@ -103,10 +102,10 @@ public final class CitizenController {
                     || village.state() != VillageState.ACTIVE
                     || CitizenRoles.get(villager).orElse(null) != Profession.LUMBERJACK) {
                 if (entity instanceof Villager villager) worker.work.release(villager);
-                iterator.remove();
                 continue;
             }
             worker.work.tick(level, villager, village, warehouses);
+            workers.putLast(entry.getKey(), worker);
         }
     }
 
