@@ -87,17 +87,17 @@ public final class WarehousePlanner {
             }
         }
         candidates.sort(Comparator.comparingInt((Candidate candidate) -> candidate.road.distance).thenComparingLong(Candidate::order));
-        var finalists = new ArrayList<Site>();
+        var candidatesWithEntrance = new ArrayList<Site>();
         try {
             for (var candidate : candidates) {
-                var proposed = candidate.site;
-                if (finalists.stream().anyMatch(site -> site.x == proposed.x && site.z == proposed.z)) continue;
                 if (work.candidates >= MAX_CANDIDATES) return work.result(List.of(), Reason.BUDGET);
                 work.candidates++;
-                var checked = work.check(candidate, 0);
-                if (checked != null) finalists.add(checked);
-                var selected = selectTriple(finalists);
+                var checked = work.checkSurface(candidate);
+                if (checked == null) continue;
+                var selected = selectTriple(candidatesWithEntrance, checked, work);
                 if (!selected.isEmpty()) return work.result(selected, Reason.READY);
+                candidatesWithEntrance.removeIf(work::unsupported);
+                if (!work.unsupported(checked)) candidatesWithEntrance.add(checked);
             }
         } catch (BudgetExceeded e) {
             return work.result(List.of(), Reason.BUDGET);
@@ -111,17 +111,19 @@ public final class WarehousePlanner {
         return dx * dx + dz * dz >= 256 && !first.box().expanded(2).intersectsXZ(second.box().expanded(2));
     }
 
-    private static List<Site> selectTriple(List<Site> sites) {
-        // Не более шести полностью проверенных финалистов при бюджете 312 столбцов.
-        for (int a = 0; a < sites.size(); a++) for (int b = a + 1; b < sites.size(); b++) {
-            if (!compatible(sites.get(a), sites.get(b))) continue;
-            for (int c = b + 1; c < sites.size(); c++) {
-                if (compatible(sites.get(a), sites.get(c)) && compatible(sites.get(b), sites.get(c))) {
-                    var first = sites.get(a); var second = sites.get(b); var third = sites.get(c);
-                    return List.of(new Site(first.x, first.floorY, first.z, first.turns, 0),
-                            new Site(second.x, second.floorY, second.z, second.turns, 1),
-                            new Site(third.x, third.floorY, third.z, third.turns, 2));
-                }
+    private static List<Site> selectTriple(List<Site> sites, Site third, Work work) {
+        // Проверяем опору только у площадок, из которых уже складывается совместимая тройка.
+        for (int a = 0; a < sites.size(); a++) {
+            var first = sites.get(a);
+            if (!compatible(first, third) || work.unsupported(first)) continue;
+            for (int b = a + 1; b < sites.size(); b++) {
+                var second = sites.get(b);
+                if (!compatible(first, second) || !compatible(second, third) || work.unsupported(second)) continue;
+                if (!work.checkSupport(first)) break;
+                if (!work.checkSupport(second)) continue;
+                if (!work.checkSupport(third)) return List.of();
+                return List.of(first, new Site(second.x, second.floorY, second.z, second.turns, 1),
+                        new Site(third.x, third.floorY, third.z, third.turns, 2));
             }
         }
         return List.of();
@@ -139,6 +141,7 @@ public final class WarehousePlanner {
         private final int chunkZ;
         private final Terrain terrain;
         private final Map<ColumnKey, Height> heights = new HashMap<>();
+        private final Map<Site, Boolean> supports = new HashMap<>();
         private final Map<Reason, Integer> rejections = new EnumMap<>(Reason.class);
         private int candidates;
         private int columns;
@@ -165,7 +168,7 @@ public final class WarehousePlanner {
             heights.put(key, height);
             return height;
         }
-        private Site check(Candidate candidate, int slot) {
+        private Site checkSurface(Candidate candidate) {
             var proposed = candidate.site;
             var sampled = new ArrayList<Integer>();
             for (int x : new int[]{0, 3, 6}) for (int z : new int[]{0, 3, 6}) {
@@ -177,14 +180,8 @@ public final class WarehousePlanner {
             if (sampled.getLast() - (long) sampled.getFirst() > 3) { reject(Reason.TERRAIN); return null; }
             int floor = sampled.get(4);
             if (floor <= terrain.minY() || floor + 4L > terrain.maxY()) { reject(Reason.HEIGHT); return null; }
-            var footprint = new ArrayList<ColumnKey>();
-            for (int x = 0; x < 7; x++) for (int z = 0; z < 7; z++) footprint.add(new ColumnKey(proposed.x + x, proposed.z + z));
-            for (int x = 2; x <= 4; x++) {
-                var porch = WarehouseGeometry.rotate(new WarehouseGeometry.Cell(x, 0, -1), proposed.turns);
-                footprint.add(new ColumnKey(proposed.x + porch.x(), proposed.z + porch.z()));
-            }
             int minimum = Integer.MAX_VALUE, maximum = Integer.MIN_VALUE;
-            for (var point : footprint) {
+            for (var point : footprint(proposed)) {
                 var height = sample(point.x, point.z);
                 if (height.surface != height.oceanFloor) { reject(Reason.WATER); return null; }
                 minimum = Math.min(minimum, height.surface - 1);
@@ -205,12 +202,33 @@ public final class WarehousePlanner {
                 if (height.surface != height.oceanFloor || Math.abs(ground - (long) previous) > 1) { reject(Reason.NO_ENTRANCE); return null; }
                 previous = ground;
             }
-            for (var point : footprint) {
+            return new Site(proposed.x, floor, proposed.z, proposed.turns, 0);
+        }
+
+        private boolean unsupported(Site site) { return Boolean.FALSE.equals(supports.get(site)); }
+
+        private boolean checkSupport(Site site) { return supports.computeIfAbsent(site, this::sampleSupport); }
+
+        private boolean sampleSupport(Site site) {
+            for (var point : footprint(site)) {
                 if (columns >= MAX_COLUMN_QUERIES) throw new BudgetExceeded();
                 columns++;
-                if (!terrain.supportedDryColumn(point.x, point.z, floor, floor + 4)) { reject(Reason.SUPPORT); return null; }
+                if (!terrain.supportedDryColumn(point.x, point.z, site.floorY, site.floorY + 4)) {
+                    reject(Reason.SUPPORT);
+                    return false;
+                }
             }
-            return new Site(proposed.x, floor, proposed.z, proposed.turns, slot);
+            return true;
+        }
+
+        private static List<ColumnKey> footprint(Site site) {
+            var columns = new ArrayList<ColumnKey>(52);
+            for (int x = 0; x < 7; x++) for (int z = 0; z < 7; z++) columns.add(new ColumnKey(site.x + x, site.z + z));
+            for (int x = 2; x <= 4; x++) {
+                var porch = WarehouseGeometry.rotate(new WarehouseGeometry.Cell(x, 0, -1), site.turns);
+                columns.add(new ColumnKey(site.x + porch.x(), site.z + porch.z()));
+            }
+            return columns;
         }
     }
 }

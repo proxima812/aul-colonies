@@ -39,6 +39,7 @@ class WarehousePlannerTest {
         }
         assertEquals(terrain.heights, result.heightQueries());
         assertEquals(terrain.columns, result.columnQueries());
+        assertEquals(3 * 52, result.columnQueries(), "Only the compatible triple needs detailed support checks");
     }
 
     @Test void sameSeedAndInputsProduceIdenticalPlanWithNoGlobalCache() {
@@ -127,5 +128,19 @@ class WarehousePlannerTest {
         var result = plan(1, 0, 0, 0, 0, List.of(ROAD), oneIsland);
         assertNotEquals(Reason.READY, result.reason());
         assertTrue(result.sites().isEmpty());
+    }
+
+    @Test void twoDryPadsCannotSpendTheSupportBudgetWithoutAThird() {
+        var twoPads = new Flat() {
+            @Override public Height height(int x, int z) {
+                heights++;
+                boolean pad = (x >= -3 && x <= 3 || x >= 29 && x <= 35) && z >= 2 && z <= 11;
+                return z >= -1 && z <= 1 || pad ? new Height(64, 64) : new Height(64, 52);
+            }
+        };
+        var result = plan(12345, 0, 0, 0, 0, List.of(ROAD), twoPads);
+        assertTrue(result.sites().isEmpty());
+        assertTrue(result.rejections().getOrDefault(Reason.WATER, 0) > 0);
+        assertEquals(0, twoPads.columns);
     }
 }

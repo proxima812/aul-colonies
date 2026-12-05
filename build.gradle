@@ -102,14 +102,18 @@ if (warehouseProbePhase.isPresent()) {
     def phase = warehouseProbePhase.get()
     if (!(phase in ['generate', 'reload', 'old', 'journal', 'journal-reload'])) throw new GradleException('Unknown warehouseProbe phase')
     def villageType = providers.gradleProperty('warehouseVillageType').orNull
+    def runLabel = providers.gradleProperty('warehouseProbeRun').orNull
     if (villageType != null && (!(villageType in ['plains', 'desert', 'savanna', 'taiga', 'snowy'])
             || !(phase in ['generate', 'reload']))) throw new GradleException('Invalid warehouse probe village type or phase')
+    if (runLabel != null && (villageType == null || !(runLabel ==~ /[a-z0-9-]+/))) {
+        throw new GradleException('warehouseProbeRun requires warehouseVillageType and a lowercase run label')
+    }
     loom.runs {
         warehouseProbe {
             server()
             source sourceSets.gametest
             if (villageType != null) {
-                runDir "build/run/warehouseProbe-${villageType}"
+                runDir "build/run/warehouseProbe-${villageType}" + (runLabel == null ? '' : "-${runLabel}")
                 vmArg "-Daul.warehouseVillageType=${villageType}"
             } else {
                 runDir phase == 'old' ? 'build/run/naturalVillageProbe' : 'build/run/warehouseProbe'
