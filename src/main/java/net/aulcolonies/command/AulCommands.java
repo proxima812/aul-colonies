@@ -8,18 +8,26 @@ import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.integration.fabric.CitizenController;
+import net.aulcolonies.integration.fabric.WarehouseStock;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 
 import java.util.Comparator;
+import java.util.Map;
 import java.util.UUID;
 
 public final class AulCommands {
@@ -52,7 +60,12 @@ public final class AulCommands {
                         .then(Commands.argument("page", IntegerArgumentType.integer(1))
                                 .executes(context -> warehouses(context.getSource(), bootstrap, IntegerArgumentType.getInteger(context, "page"))))
                         .then(Commands.literal("detail").then(Commands.argument("id", StringArgumentType.word())
-                                .executes(context -> warehouseDetail(context.getSource(), bootstrap, StringArgumentType.getString(context, "id"))))))
+                                .executes(context -> warehouseDetail(context.getSource(), bootstrap, StringArgumentType.getString(context, "id")))))
+                        .then(Commands.literal("stock").then(Commands.argument("village", UuidArgument.uuid())
+                                .executes(context -> warehouseStock(context.getSource(), bootstrap, UuidArgument.getUuid(context, "village"), 1))
+                                .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                        .executes(context -> warehouseStock(context.getSource(), bootstrap,
+                                                UuidArgument.getUuid(context, "village"), IntegerArgumentType.getInteger(context, "page")))))))
                 .then(Commands.literal("citizen")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("role").then(Commands.argument("targets", EntityArgument.entities())
@@ -81,7 +94,8 @@ public final class AulCommands {
 
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
-                + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID], /aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
+                + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
+                + "/aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -166,7 +180,7 @@ public final class AulCommands {
                 + " | отказов импорта планов=" + active.warehouseMonitor().rejectedPlans()
                 + " | роли/теги жителей=" + (active.citizens().enabled() ? "enabled" : "disabled")
                 + " | лесорубов в работе=" + active.citizens().workers()
-                + " | экономика, строительство: не реализованы."), false);
+                + " | остатки: /aul warehouses stock UUID_поселения | строительство: не реализовано."), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -213,6 +227,37 @@ public final class AulCommands {
                 + site.x() + " " + site.floorY() + " " + site.z() + " | поворот=" + site.turns()
                 + " | " + session.warehouseMonitor().slotStatus(source.getServer(), plan, site.slot())
                 + " | последняя сохранённая проверка=" + plan.inspections().get(site.slot())), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int warehouseStock(CommandSourceStack source, ModBootstrap bootstrap, UUID id, int page) {
+        var session = warehouseSession(source, bootstrap);
+        if (session == null) return 0;
+        var found = session.villages().find(new VillageId(id));
+        if (found.isEmpty()) {
+            source.sendFailure(Component.literal("AUL Colonies: неизвестное поселение."));
+            return 0;
+        }
+        var village = found.orElseThrow();
+        ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, Identifier.parse(village.center().dimension()));
+        var level = source.getServer().getLevel(key);
+        if (level == null) {
+            source.sendFailure(Component.literal("AUL Colonies: измерение поселения недоступно."));
+            return 0;
+        }
+        var stock = WarehouseStock.read(level, village, session.warehouses());
+        var entries = stock.items().entrySet().stream().sorted(Map.Entry.comparingByKey()).toList();
+        int pages = Math.max(1, (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (page > pages) {
+            source.sendFailure(Component.literal("AUL Colonies: нет страницы " + page + ", всего " + pages + "."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("AUL Colonies: остатки " + id
+                + " | пар доступно=" + stock.available() + " | выгружено=" + stock.unloaded()
+                + " | недоступно=" + stock.unavailable() + " | страница " + page + "/" + pages), false);
+        for (var entry : entries.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, entries.size()))) {
+            source.sendSuccess(() -> Component.literal(entry.getKey() + " = " + entry.getValue()), false);
+        }
         return Command.SINGLE_SUCCESS;
     }
 }

@@ -76,6 +76,12 @@ public final class WarehouseJournalProcessProbe implements ModInitializer {
                         require(dispatcher.execute("aul warehouses", source) == 1, "List command must succeed");
                         require(dispatcher.execute("aul warehouses detail " + id, source) == 1, "Detail command must succeed");
                         require(output.lines.stream().anyMatch(line -> line.contains("READY")) && output.lines.stream().filter(line -> line.startsWith("Склад ")).count() == 3, "Commands must show verified status and three slots");
+                        output.lines.clear();
+                        require(dispatcher.execute("aul warehouses stock " + plan.villageId().orElseThrow(), source) == 1
+                                && output.lines.size() == 2 && output.lines.getFirst().contains("пар доступно=12")
+                                && output.lines.getFirst().contains("выгружено=0") && output.lines.contains("minecraft:stick = 7"),
+                                "Stock command must report seven existing sticks across twelve generated pairs");
+                        ModConstants.LOGGER.info("AUL_WAREHOUSE_STOCK_PASS phase={} {}", phase, output.lines);
                         require(dispatcher.execute("aul warehouses 2147483647", source) == 0, "Huge page must fail safely");
                         require(dispatcher.execute("aul warehouses detail bad-id", source) == 0, "Bad UUID must fail safely");
                         boolean denied = false;

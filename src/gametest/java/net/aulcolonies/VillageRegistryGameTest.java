@@ -9,21 +9,139 @@ import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageState;
+import net.aulcolonies.warehouse.WarehousePlan;
+import net.aulcolonies.worldgen.WarehousePlanner;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /** Тестовые записи живут в отдельном bootstrap, а не в реестре игрового мода. */
 public final class VillageRegistryGameTest {
+    @GameTest(structure = "aul_colonies_test:worker_arena")
+    public void stockCountsBothHalvesOnceAndExcludesAnotherVillage(GameTestHelper helper) throws CommandSyntaxException {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var bootstrap = new ModBootstrap(AulConfig.defaults(), "1.0", "1.21.11",
+                ignored -> new net.aulcolonies.core.ServerSession(AulConfig.defaults()));
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        AulCommands.register(dispatcher, bootstrap);
+        var output = new CapturedOutput();
+        var console = server.createCommandSourceStack().withSource(output);
+        var home = helper.absolutePos(new BlockPos(8, 1, 8));
+        var other = helper.absolutePos(new BlockPos(8, 1, 25));
+        var first = VillageId.create();
+        var second = VillageId.create();
+        var dimension = level.dimension().identifier().toString();
+        var left = home.offset(1, 1, 1);
+        var right = home.offset(1, 1, 2);
+        var unloaded = unloadedStockSite(helper, home);
+        placeHalf(helper, left, ChestType.LEFT, 19);
+        var rightChest = placeHalf(helper, right, ChestType.RIGHT, 29);
+        placeHalf(helper, other.offset(1, 1, 1), ChestType.LEFT, 1);
+        placeHalf(helper, other.offset(1, 1, 2), ChestType.RIGHT, 2);
+
+        bootstrap.start(server);
+        try {
+            var session = bootstrap.session(server).orElseThrow();
+            session.villages().register(village(first, dimension, home));
+            session.villages().register(village(second, dimension, other));
+            session.warehouses().importPlan(plan(first, dimension, home, unloaded));
+            session.warehouses().importPlan(plan(second, dimension, other, other.offset(32, 0, 0)));
+            int loaded = level.getChunkSource().getLoadedChunksCount();
+            var command = "aul warehouses stock " + first.value();
+            helper.assertTrue(dispatcher.execute(command, console) == 1
+                    && output.messages.getFirst().contains("пар доступно=1")
+                    && output.messages.getFirst().contains("выгружено=4")
+                    && output.messages.contains("minecraft:oak_log = 48"), "Count only the owned pair and both its halves");
+            helper.assertTrue(level.getChunkSource().getLoadedChunksCount() == loaded, "Stock must not load chunks");
+
+            output.messages.clear();
+            rightChest.setItem(0, new ItemStack(Items.OAK_LOG, 17));
+            helper.assertTrue(dispatcher.execute(command, console) == 1 && output.messages.contains("minecraft:oak_log = 36"),
+                    "Next read must reflect an external inventory change");
+            output.messages.clear();
+            level.setBlock(right.above(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+            helper.assertTrue(dispatcher.execute(command, console) == 1 && output.messages.getFirst().contains("пар доступно=0")
+                    && output.messages.size() == 1 && rightChest.getItem(0).getCount() == 17,
+                    "Obstruction hides the whole pair without moving items");
+            level.setBlock(right.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            rightChest.setLootTable(BuiltInLootTables.SPAWN_BONUS_CHEST);
+            output.messages.clear();
+            helper.assertTrue(dispatcher.execute(command, console) == 1 && output.messages.getFirst().contains("пар доступно=0")
+                    && output.messages.size() == 1 && BuiltInLootTables.SPAWN_BONUS_CHEST.equals(rightChest.getLootTable()),
+                    "An unopened loot table must not be triggered by reading stock");
+            helper.assertTrue(dispatcher.execute(command + " 2147483647", console) == 0, "Invalid page must fail safely");
+            helper.assertTrue(!dispatcher.getRoot().getChild("aul").getChild("warehouses")
+                    .canUse(console.withPermission(PermissionSet.NO_PERMISSIONS)), "Stock must inherit warehouse command permissions");
+        } finally {
+            bootstrap.stop(server);
+        }
+        helper.succeed();
+    }
+
+    private static ChestBlockEntity placeHalf(GameTestHelper helper, BlockPos pos, ChestType type, int logs) {
+        var level = helper.getLevel();
+        level.setBlock(pos, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.EAST)
+                .setValue(ChestBlock.TYPE, type), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        var chest = (ChestBlockEntity) level.getBlockEntity(pos);
+        chest.setItem(0, new ItemStack(Items.OAK_LOG, logs));
+        return chest;
+    }
+
+    private static Village village(VillageId id, String dimension, BlockPos center) {
+        return new Village(id, new VillageLocation(dimension, center.getX(), center.getY(), center.getZ()),
+                16, Set.of(), VillageState.ACTIVE, 0);
+    }
+
+    private static BlockPos unloadedStockSite(GameTestHelper helper, BlockPos origin) {
+        int chunkX = origin.getX() >> 4;
+        int chunkZ = origin.getZ() >> 4;
+        for (int offsetX : new int[]{-8, 8}) for (int offsetZ : new int[]{-8, 8}) {
+            int x = chunkX + offsetX;
+            int z = chunkZ + offsetZ;
+            if (helper.getLevel().getChunkSource().getChunkNow(x, z) == null) {
+                return new BlockPos(x * 16 + 4, origin.getY(), z * 16 + 4);
+            }
+        }
+        throw new AssertionError("Expected an unloaded corner for stock coverage");
+    }
+
+    private static WarehousePlan plan(VillageId owner, String dimension, BlockPos origin, BlockPos third) {
+        var structure = "minecraft:village_plains";
+        int chunkX = origin.getX() >> 4;
+        int chunkZ = origin.getZ() >> 4;
+        var sites = List.of(
+                new WarehousePlanner.Site(origin.getX(), origin.getY(), origin.getZ(), 0, 0),
+                new WarehousePlanner.Site(origin.getX() + 16, origin.getY(), origin.getZ(), 0, 1),
+                new WarehousePlanner.Site(third.getX(), third.getY(), third.getZ(), 0, 2));
+        return new WarehousePlan(WarehousePlan.keyId(dimension, structure, chunkX, chunkZ), dimension, structure,
+                chunkX, chunkZ, 1, origin.getX(), origin.getY(), origin.getZ(),
+                new WarehousePlanner.Result(sites, WarehousePlanner.Reason.READY, Map.of(), 3, 0, 0),
+                List.of(WarehousePlan.Inspection.VERIFIED, WarehousePlan.Inspection.UNCHECKED, WarehousePlan.Inspection.UNCHECKED),
+                Optional.of(owner.value()));
+    }
+
     @GameTest
     public void paginatedRegistryAndSpatialQuery(GameTestHelper helper) throws CommandSyntaxException {
         var server = helper.getLevel().getServer();
