@@ -84,7 +84,8 @@ public final class ConfigLoader {
                         integer(citizens, "lumberjacksPerVillage", 0, 16, defaults.citizens().lumberjacksPerVillage())),
                 new AulConfig.Feature(bool(economy, "enabled", defaults.economy().enabled())),
                 new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())),
-                new AulConfig.WorldGeneration(bool(worldGeneration, "glassWarehouses", defaults.worldGeneration().glassWarehouses())));
+                new AulConfig.WorldGeneration(bool(worldGeneration, "glassWarehouses",
+                        defaults.worldGeneration().glassWarehouses(), false)));
     }
 
     private JsonObject section(JsonObject root, String key) {
@@ -95,11 +96,15 @@ public final class ConfigLoader {
     }
 
     private boolean bool(JsonObject section, String key, boolean fallback) {
-        if (!section.has(key)) return fallback;
+        return bool(section, key, fallback, fallback);
+    }
+
+    private boolean bool(JsonObject section, String key, boolean missing, boolean invalid) {
+        if (!section.has(key)) return missing;
         JsonElement value = section.get(key);
         if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) return value.getAsBoolean();
-        warning.accept("Поле " + key + " должно быть boolean; используется " + fallback);
-        return fallback;
+        warning.accept("Поле " + key + " должно быть boolean; используется " + invalid);
+        return invalid;
     }
 
     private int integer(JsonObject section, String key, int min, int max, int fallback) {

@@ -15,12 +15,15 @@ class ConfigLoaderTest {
     @TempDir Path directory;
     private final List<String> warnings = new ArrayList<>();
 
-    @Test void warehouseGenerationRequiresExplicitBooleanOptInWithoutRewritingConfig() throws Exception {
+    @Test void warehouseGenerationDefaultsOnButDisablesOnInvalidValueWithoutRewritingConfig() throws Exception {
         assertTrue(load("{}").worldGeneration().glassWarehouses());
         String content = "{\"worldGeneration\":{\"glassWarehouses\":true}}";
         assertTrue(load(content).worldGeneration().glassWarehouses());
         assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")));
-        assertFalse(load("{\"worldGeneration\":{\"glassWarehouses\":\"true\"}}").worldGeneration().glassWarehouses());
+        assertFalse(load("{\"worldGeneration\":{\"glassWarehouses\":false}}").worldGeneration().glassWarehouses());
+        String invalid = "{\"worldGeneration\":{\"glassWarehouses\":\"true\"}}";
+        assertFalse(load(invalid).worldGeneration().glassWarehouses());
+        assertEquals(invalid, Files.readString(directory.resolve("aul_colonies.json")));
         assertEquals(1, warnings.size());
         assertFalse(AulConfig.diagnosticDefaults().worldGeneration().glassWarehouses());
     }
