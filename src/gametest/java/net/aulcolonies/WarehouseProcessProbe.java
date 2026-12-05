@@ -10,9 +10,14 @@ import net.aulcolonies.worldgen.VillageWarehouseGeneration;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.StructureTags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -48,7 +53,7 @@ public final class WarehouseProcessProbe implements ModInitializer {
                 Path oracleFile = Path.of("warehouse-probe-oracle.nbt");
                 CompoundTag oracle = phase.equals("reload") ? NbtIo.readCompressed(oracleFile, NbtAccounter.create(1_048_576)) : null;
                 BlockPos target = phase.equals("old") ? new BlockPos(160, 0, 880)
-                        : oracle == null ? level.findNearestMapStructure(StructureTags.VILLAGE, BlockPos.ZERO, 100, false)
+                        : oracle == null ? locateVillage(level)
                         : new BlockPos(oracle.getInt("x").orElseThrow(), 0, oracle.getInt("z").orElseThrow());
                 if (target == null) throw new AssertionError("No village located");
                 var chunkPos = new ChunkPos(target);
@@ -69,6 +74,10 @@ public final class WarehouseProcessProbe implements ModInitializer {
                 if (markers.size() != 1) throw new AssertionError("Expected one native warehouse plan, got " + markers.size());
                 var marker = markers.getFirst();
                 ModConstants.LOGGER.info("AUL_WAREHOUSE_PLAN id={} type={} start={} result={}", marker.id(), marker.structure(), chunkPos, marker.result());
+                var expectedType = System.getProperty("aul.warehouseVillageType");
+                if (expectedType != null && !marker.structure().equals(Identifier.withDefaultNamespace("village_" + expectedType))) {
+                    throw new AssertionError("Unexpected village type: " + marker.structure());
+                }
                 if (marker.result().reason() != WarehousePlanner.Reason.READY || warehouses.size() != 3) throw new AssertionError("Natural fixture must yield exactly three warehouses");
                 var context = StructurePieceSerializationContext.fromLevel(level);
                 var holder = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).wrapAsHolder(start.getStructure());
@@ -145,5 +154,15 @@ public final class WarehouseProcessProbe implements ModInitializer {
                 server.halt(false);
             }
         });
+    }
+
+    private static BlockPos locateVillage(ServerLevel level) {
+        var type = System.getProperty("aul.warehouseVillageType");
+        if (type == null) return level.findNearestMapStructure(StructureTags.VILLAGE, BlockPos.ZERO, 100, false);
+        var key = ResourceKey.create(Registries.STRUCTURE, Identifier.withDefaultNamespace("village_" + type));
+        var structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(key);
+        var result = level.getChunkSource().getGenerator().findNearestMapStructure(
+                level, HolderSet.direct(List.of(structure)), BlockPos.ZERO, 100, false);
+        return result == null ? null : result.getFirst();
     }
 }
