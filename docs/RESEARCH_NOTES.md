@@ -1,5 +1,9 @@
 # Изученные решения сторонних проектов
 
+## Принадлежность складов и контейнеров — 2026-12-05
+
+В [MineColonies BuildingWareHouse.java](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingWareHouse.java) склад создаётся для конкретной колонии, а позиции контейнеров сверяются с перечнем здания. В AUL Colonies принадлежность определяется UUID из журнала складов. Следующий шаг учёта использует фактические позиции пар сундуков из геометрии склада и явную регистрацию дополнительных контейнеров.
+
 ## Проверка дерева перед рубкой — 2026-12-05
 
 В [MineColonies Tree.java](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/core/entity/ai/workers/util/Tree.java#L3186) проверка естественной листвы и поиск связанных брёвен выполняются отдельно. Поэтому признак естественного дерева проверяется независимо от разрешения на удаление всех найденных брёвен. В AUL Colonies добавлена собственная проверка связанных брёвен перед изменением блока, в том числе на соприкосновение с материалами построек из расширяемого тега. Определение тега сверено с [Fabric Wiki для 1.21.11](https://wiki.fabricmc.net/tutorial:tags).

@@ -8,6 +8,8 @@ import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageState;
+import net.aulcolonies.warehouse.WarehousePlan;
+import net.aulcolonies.worldgen.WarehousePlanner;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -21,6 +23,9 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.gamerules.GameRules;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 public final class LumberjackGameTest {
@@ -221,6 +226,56 @@ public final class LumberjackGameTest {
                 var stack = full.getItem(slot);
                 helper.assertTrue(stack.is(Items.DIRT) && stack.getCount() == 64, "Untouched dirt stacks must stay full");
             }
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 240)
+    public void neverDeliversToAStorageLinkedToAnotherVillage(GameTestHelper helper) {
+        verifyForeignStorage(helper, false);
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 240)
+    public void rechecksWarehouseOwnershipBeforeUnloading(GameTestHelper helper) {
+        verifyForeignStorage(helper, true);
+    }
+
+    private static void verifyForeignStorage(GameTestHelper helper, boolean transferAfterSelection) {
+        var foreignChest = prepareGroundAndChest(helper);
+        var localChest = placeChest(helper, arenaPos(4, 1, 3));
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        worker.setNoAi(true);
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 48));
+        var session = session(helper, 1, 1);
+        var foreignCenter = helper.absolutePos(arenaPos(6, 1, 3));
+        var dimension = helper.getLevel().dimension().identifier().toString();
+        var foreign = VillageId.create();
+        session.villages().register(new Village(foreign, new VillageLocation(dimension, foreignCenter.getX(),
+                foreignCenter.getY(), foreignCenter.getZ()), 9, Set.of(), VillageState.DORMANT, 0));
+        var origin = helper.absolutePos(arenaPos(-4, 0, 2));
+        var sites = List.of(
+                new WarehousePlanner.Site(origin.getX(), origin.getY(), origin.getZ(), 0, 0),
+                new WarehousePlanner.Site(origin.getX() - 16, origin.getY(), origin.getZ(), 0, 1),
+                new WarehousePlanner.Site(origin.getX() - 32, origin.getY(), origin.getZ(), 0, 2));
+        var structure = "minecraft:village_plains";
+        int chunkX = foreignCenter.getX() >> 4;
+        int chunkZ = foreignCenter.getZ() >> 4;
+        var warehouseId = WarehousePlan.keyId(dimension, structure, chunkX, chunkZ);
+        var initialOwner = transferAfterSelection ? session.villages().villages().getFirst().id() : foreign;
+        session.warehouses().importPlan(new WarehousePlan(warehouseId,
+                dimension, structure, chunkX, chunkZ, 1, foreignCenter.getX(), foreignCenter.getY(), foreignCenter.getZ(),
+                new WarehousePlanner.Result(sites, WarehousePlanner.Reason.READY, Map.of(), 3, 0, 0),
+                java.util.Collections.nCopies(3, WarehousePlan.Inspection.VERIFIED), Optional.of(initialOwner.value())));
+        tickCitizens(helper, session, 230);
+        if (transferAfterSelection) {
+            // Первый рабочий тик выбирает сундук. На следующем тике начнётся передача.
+            helper.runAtTickTime(41, () -> session.warehouses().linkVillage(warehouseId, Optional.of(foreign.value())));
+        }
+
+        helper.succeedWhen(() -> {
+            int wrong = logs(foreignChest);
+            helper.assertTrue(wrong == 0, "Foreign warehouse received " + wrong + " logs");
+            helper.assertTrue(logs(localChest) == 48 && logs(worker.getInventory()) == 0,
+                    "Deliver exactly 48 logs to storage outside the other village's warehouse");
         });
     }
 

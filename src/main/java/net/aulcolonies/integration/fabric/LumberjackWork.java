@@ -3,6 +3,7 @@ package net.aulcolonies.integration.fabric;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.warehouse.WarehouseJournal;
+import net.aulcolonies.worldgen.WarehousePlanner.Box;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -32,6 +33,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -75,7 +77,7 @@ final class LumberjackWork {
             case SEARCH -> search(level, villager, village, warehouses, mayHarvest);
             case WALK_TO_TREE -> walkToTree(level, villager);
             case CHOP -> chop(level, villager);
-            case WALK_TO_CHEST -> walkToChest(level, villager);
+            case WALK_TO_CHEST -> walkToChest(level, villager, village, warehouses);
         }
     }
 
@@ -109,10 +111,11 @@ final class LumberjackWork {
         stage = Stage.SEARCH;
     }
 
-    private void walkToChest(ServerLevel level, Villager villager) {
+    private void walkToChest(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
         var container = accessibleChest(level, target);
         if (container == null) { giveUp(level); return; }
         if (close(villager, target, 2.5)) {
+            if (!WarehouseChests.areas(village, warehouses).allows(level, target)) { giveUp(level); return; }
             if (!deposit(villager, container)) { giveUp(level); return; }
             look(villager, target);
             villager.swing(InteractionHand.MAIN_HAND);
@@ -343,41 +346,63 @@ final class LumberjackWork {
         villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
     }
 
-    /** Сундуки складов поселения; если складов нет — сундуки рядом с колоколом. */
+    /** Связанные склады или временная зона доставки рядом с центром поселения. */
     static final class WarehouseChests {
         private WarehouseChests() {}
 
         static BlockPos nearestFree(ServerLevel level, BlockPos from, Village village, WarehouseJournal warehouses, Set<BlockPos> skip) {
-            var chests = new ArrayList<BlockPos>();
-            if (warehouses.writable()) {
-                for (var plan : warehouses.plans()) {
-                    if (!plan.dimension().equals(village.center().dimension())) continue;
-                    boolean linked = plan.villageId().map(id -> id.equals(village.id().value())).orElse(false);
-                    if (!linked && !nearEdge(village, plan.centerX(), plan.centerZ())) continue;
-                    for (var site : plan.layout().sites()) {
-                        var box = site.box();
-                        for (var pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
-                            if (level.isLoaded(pos) && level.getBlockState(pos).is(Blocks.CHEST)) chests.add(pos.immutable());
-                        }
-                    }
-                }
-            }
-            if (chests.isEmpty()) {
-                var center = new BlockPos(village.center().x(), village.center().y(), village.center().z());
-                for (var pos : BlockPos.betweenClosed(center.offset(-12, -4, -12), center.offset(12, 6, 12))) {
-                    if (level.isLoaded(pos) && level.getBlockState(pos).is(Blocks.CHEST)) chests.add(pos.immutable());
-                }
-            }
+            var areas = areas(village, warehouses);
             BlockPos best = null;
             double bestDistance = Double.MAX_VALUE;
-            for (var pos : chests) {
-                if (skip.contains(pos)) continue;
-                var container = accessibleChest(level, pos);
-                if (container == null || !hasSpace(container)) continue;
-                double distance = pos.distSqr(from);
-                if (distance < bestDistance) { best = pos; bestDistance = distance; }
+            for (var box : areas.allowed) {
+                for (var pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+                    double distance = pos.distSqr(from);
+                    if (distance >= bestDistance || skip.contains(pos) || !level.isLoaded(pos)
+                            || !level.getBlockState(pos).is(Blocks.CHEST) || !areas.allows(level, pos)) continue;
+                    var container = accessibleChest(level, pos);
+                    if (container == null || !hasSpace(container)) continue;
+                    best = pos.immutable();
+                    bestDistance = distance;
+                }
             }
             return best;
+        }
+
+        private static StorageAreas areas(Village village, WarehouseJournal warehouses) {
+            if (!warehouses.writable()) return new StorageAreas(List.of(), List.of());
+            var allowed = new ArrayList<Box>();
+            var reserved = new ArrayList<Box>();
+            var center = village.center();
+            for (var plan : warehouses.plans()) {
+                if (!plan.dimension().equals(center.dimension())) continue;
+                var zones = plan.villageId().filter(village.id().value()::equals).isPresent() ? allowed : reserved;
+                for (var site : plan.layout().sites()) zones.add(site.box());
+            }
+            if (allowed.isEmpty()) {
+                allowed.add(new Box(center.x() - 12, center.y() - 4, center.z() - 12,
+                        center.x() + 12, center.y() + 6, center.z() + 12));
+            }
+            return new StorageAreas(allowed, reserved);
+        }
+
+        private record StorageAreas(List<Box> allowed, List<Box> reserved) {
+            private boolean allows(ServerLevel level, BlockPos pos) {
+                if (!allowsPosition(pos)) return false;
+                var state = level.getBlockState(pos);
+                return state.getValue(ChestBlock.TYPE) == ChestType.SINGLE
+                        || allowsPosition(pos.relative(ChestBlock.getConnectedDirection(state)));
+            }
+
+            private boolean allowsPosition(BlockPos pos) {
+                return allowed.stream().anyMatch(box -> contains(box, pos))
+                        && reserved.stream().noneMatch(box -> contains(box, pos));
+            }
+
+            private static boolean contains(Box box, BlockPos pos) {
+                return pos.getX() >= box.minX() && pos.getX() <= box.maxX()
+                        && pos.getY() >= box.minY() && pos.getY() <= box.maxY()
+                        && pos.getZ() >= box.minZ() && pos.getZ() <= box.maxZ();
+            }
         }
 
         private static boolean hasSpace(Container container) {
