@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.gamerules.GameRules;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -56,21 +57,28 @@ final class LumberjackWork {
     void tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
         long time = level.getDayTime() % 24000;
         if (villager.isSleeping() || time > 11500 || villager.isTrading()) return;
+        boolean mayHarvest = level.getGameRules().get(GameRules.MOB_GRIEFING);
+        if (!mayHarvest && (stage == Stage.WALK_TO_TREE || stage == Stage.CHOP)) {
+            release(villager);
+            target = null;
+            cooldown = 0;
+            stage = Stage.SEARCH;
+        }
         switch (stage) {
-            case SEARCH -> search(level, villager, village, warehouses);
+            case SEARCH -> search(level, villager, village, warehouses, mayHarvest);
             case WALK_TO_TREE -> walkToTree(level, villager);
             case CHOP -> chop(level, villager);
             case WALK_TO_CHEST -> walkToChest(level, villager);
         }
     }
 
-    private void search(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+    private void search(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, boolean mayHarvest) {
         if (cooldown > 0) { cooldown--; return; }
         cooldown = SEARCH_COOLDOWN;
         if (needsDeposit(villager, false)) { startDeposit(level, villager, village, warehouses); return; }
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
-        var tree = findTree(level, villager.blockPosition(), village);
+        var tree = mayHarvest ? findTree(level, villager.blockPosition(), village) : null;
         if (tree != null) { target = tree; timer = 0; stage = Stage.WALK_TO_TREE; return; }
         if (needsDeposit(villager, true)) startDeposit(level, villager, village, warehouses);
     }

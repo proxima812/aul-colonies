@@ -18,19 +18,20 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.gamerules.GameRules;
 
 import java.util.Set;
 
 public final class LumberjackGameTest {
-    @GameTest(maxTicks = 500)
+    private static final String ARENA = "aul_colonies_test:worker_arena";
+
+    @GameTest(structure = ARENA, maxTicks = 500)
     public void harvestsAndDeliversWithoutPlayer(GameTestHelper helper) {
         var chest = prepareGroundAndChest(helper);
-        var tree = new BlockPos(7, 1, 3);
-        for (int y = 0; y < 3; y++) helper.setBlock(tree.above(y), Blocks.OAK_LOG);
-        helper.setBlock(tree.above(3), Blocks.OAK_LEAVES);
-        var control = new BlockPos(5, 1, 6);
+        var tree = growTestTree(helper);
+        var control = arenaPos(5, 1, 6);
         helper.setBlock(control, Blocks.OAK_LOG);
-        var worker = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 1, 3));
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
         worker.getInventory().setItem(0, new ItemStack(Items.OAK_SAPLING));
         var session = session(helper, 1, 1);
         tickCitizens(helper, session, 490);
@@ -51,11 +52,58 @@ public final class LumberjackGameTest {
         });
     }
 
-    @GameTest(maxTicks = 300)
+    @GameTest(structure = ARENA, maxTicks = 650)
+    public void respectsMobGriefingAndStillDeliversExistingLogs(GameTestHelper helper) {
+        var chest = prepareGroundAndChest(helper);
+        var tree = growTestTree(helper);
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 2));
+        worker.getInventory().setItem(1, new ItemStack(Items.OAK_SAPLING));
+        var session = session(helper, 1, 1);
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var rules = level.getGameRules();
+        for (int tick = 1; tick <= 200; tick++) {
+            helper.runAtTickTime(tick, () -> {
+                var previous = rules.get(GameRules.MOB_GRIEFING);
+                rules.set(GameRules.MOB_GRIEFING, false, server);
+                try {
+                    session.citizens().tick(server);
+                } finally {
+                    rules.set(GameRules.MOB_GRIEFING, previous, server);
+                }
+            });
+        }
+        helper.runAtTickTime(200, () -> {
+            for (int y = 0; y < 3; y++) {
+                helper.assertTrue(helper.getBlockState(tree.above(y)).is(Blocks.OAK_LOG),
+                        "mob_griefing=false must preserve tree logs");
+            }
+            helper.assertTrue(logs(chest) == 2 && logs(worker.getInventory()) == 0,
+                    "The two existing logs must still be delivered");
+        });
+        for (int tick = 201; tick <= 640; tick++) {
+            helper.runAtTickTime(tick, () -> session.citizens().tick(server));
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(logs(chest) == 5 && logs(worker.getInventory()) == 0,
+                    "Worker must resume harvesting after mob_griefing=true");
+            helper.assertTrue(helper.getBlockState(tree).is(Blocks.OAK_SAPLING), "Tree must be replanted after resuming");
+        });
+    }
+
+    private static BlockPos growTestTree(GameTestHelper helper) {
+        var tree = arenaPos(7, 1, 3);
+        for (int y = 0; y < 3; y++) helper.setBlock(tree.above(y), Blocks.OAK_LOG);
+        helper.setBlock(tree.above(3), Blocks.OAK_LEAVES);
+        return tree;
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 300)
     public void allWorkersProgressUnderOneUpdateBudget(GameTestHelper helper) {
         var chest = prepareGroundAndChest(helper);
-        var first = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 1, 3));
-        var second = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 1, 4));
+        var first = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        var second = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 4));
         CitizenRoles.set(first, Profession.LUMBERJACK);
         CitizenRoles.set(second, Profession.LUMBERJACK);
         first.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 2));
@@ -75,9 +123,9 @@ public final class LumberjackGameTest {
 
     private static ChestBlockEntity prepareGroundAndChest(GameTestHelper helper) {
         for (int x = 0; x < 8; x++) {
-            for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.DIRT);
+            for (int z = 0; z < 8; z++) helper.setBlock(arenaPos(x, 0, z), Blocks.DIRT);
         }
-        var chest = new BlockPos(1, 1, 3);
+        var chest = arenaPos(1, 1, 3);
         helper.setBlock(chest, Blocks.CHEST);
         return (ChestBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(chest));
     }
@@ -87,10 +135,15 @@ public final class LumberjackGameTest {
         var session = new ServerSession(new AulConfig(1, defaults.general(), defaults.villages(),
                 new AulConfig.Citizens(true, budget, quota), defaults.economy(), defaults.construction()));
         var level = helper.getLevel();
-        var center = helper.absolutePos(new BlockPos(2, 1, 3));
+        var center = helper.absolutePos(arenaPos(2, 1, 3));
         session.villages().register(new Village(VillageId.create(), new VillageLocation(level.dimension().identifier().toString(),
                 center.getX(), center.getY(), center.getZ()), 9, Set.of(), VillageState.ACTIVE, 0));
         return session;
+    }
+
+    private static BlockPos arenaPos(int x, int y, int z) {
+        // Соседние Game Tests находятся за пределами поиска деревьев и сундуков.
+        return new BlockPos(20 + x, y, 20 + z);
     }
 
     private static void tickCitizens(GameTestHelper helper, ServerSession session, int ticks) {
