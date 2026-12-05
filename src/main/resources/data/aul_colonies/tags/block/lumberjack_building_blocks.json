@@ -1,0 +1,15 @@
+{
+  "values": [
+    "#minecraft:planks",
+    "#minecraft:doors",
+    "#minecraft:trapdoors",
+    "#minecraft:fences",
+    "#minecraft:stairs",
+    "#minecraft:slabs",
+    "#minecraft:walls",
+    "minecraft:cobblestone",
+    "minecraft:stone_bricks",
+    "minecraft:glass",
+    "minecraft:glass_pane"
+  ]
+}

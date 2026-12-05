@@ -1,12 +1,16 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ai.behavior.BlockPosTracker;
@@ -45,6 +49,8 @@ final class LumberjackWork {
     private static final int DEPOSIT_LOGS = 48;
     private static final int KEEP_SAPLINGS = 4;
     private static final float SPEED = 0.6f;
+    private static final TagKey<Block> BUILDING_BLOCKS = TagKey.create(Registries.BLOCK,
+            Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "lumberjack_building_blocks"));
 
     private enum Stage { SEARCH, WALK_TO_TREE, CHOP, WALK_TO_CHEST }
 
@@ -95,7 +101,7 @@ final class LumberjackWork {
         look(villager, target);
         if (timer % 10 == 0) villager.swing(InteractionHand.MAIN_HAND);
         if (--timer > 0) return;
-        fell(level, villager, target);
+        if (!fell(level, villager, target)) { giveUp(level); return; }
         replant(level, villager, target);
         target = null;
         cooldown = 0;
@@ -166,7 +172,7 @@ final class LumberjackWork {
         return dx * dx + dz * dz <= r * r;
     }
 
-    /** Нижнее бревно на земле, а сверху естественная (не persistent) листва: это не бревно из дома. */
+    /** Бревно под естественной листвой на подходящем грунте — кандидат на проверку перед рубкой. */
     static boolean isTreeBase(ServerLevel level, BlockPos base) {
         if (!level.isLoaded(base) || !level.getBlockState(base).is(BlockTags.LOGS)) return false;
         if (!level.getBlockState(base.below()).is(BlockTags.DIRT)) return false;
@@ -180,20 +186,24 @@ final class LumberjackWork {
         return false;
     }
 
-    private static void fell(ServerLevel level, Villager villager, BlockPos base) {
+    private static boolean fell(ServerLevel level, Villager villager, BlockPos base) {
         var logs = new ArrayList<BlockPos>();
         var seen = new HashSet<BlockPos>();
         var queue = new ArrayDeque<BlockPos>();
         queue.add(base);
         seen.add(base);
-        while (!queue.isEmpty() && logs.size() < MAX_LOGS) {
+        while (!queue.isEmpty()) {
             var pos = queue.removeFirst();
+            if (logs.size() >= MAX_LOGS || touchesBuilding(level, pos)) return false;
             logs.add(pos);
-            for (var next : BlockPos.betweenClosed(pos.offset(-1, 0, -1), pos.offset(1, 1, 1))) {
-                if (Math.abs(next.getX() - base.getX()) > 6 || Math.abs(next.getZ() - base.getZ()) > 6) continue;
+            for (var next : BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1))) {
                 var immutable = next.immutable();
-                if (!seen.add(immutable) || !level.isLoaded(immutable)) continue;
-                if (level.getBlockState(immutable).is(BlockTags.LOGS)) queue.add(immutable);
+                if (!seen.add(immutable)) continue;
+                if (!level.isLoaded(immutable)) return false;
+                if (!level.getBlockState(immutable).is(BlockTags.LOGS)) continue;
+                if (immutable.getY() < base.getY() || Math.abs(immutable.getX() - base.getX()) > 6
+                        || Math.abs(immutable.getZ() - base.getZ()) > 6) return false;
+                queue.add(immutable);
             }
         }
         var leaves = new ArrayList<BlockPos>();
@@ -217,6 +227,18 @@ final class LumberjackWork {
         }
         for (var pos : logs) harvest(level, villager, pos);
         for (var pos : leaves) harvest(level, villager, pos);
+        return true;
+    }
+
+    private static boolean touchesBuilding(ServerLevel level, BlockPos log) {
+        for (var direction : Direction.values()) {
+            var neighbor = log.relative(direction);
+            if (!level.isLoaded(neighbor)) return true;
+            var state = level.getBlockState(neighbor);
+            if (state.is(BUILDING_BLOCKS) || state.hasBlockEntity()
+                    || (state.getBlock() instanceof LeavesBlock && state.getValue(LeavesBlock.PERSISTENT))) return true;
+        }
+        return false;
     }
 
     private static void harvest(ServerLevel level, Villager villager, BlockPos pos) {

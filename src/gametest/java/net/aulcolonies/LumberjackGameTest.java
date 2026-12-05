@@ -29,13 +29,14 @@ public final class LumberjackGameTest {
     @GameTest(structure = ARENA, maxTicks = 500)
     public void harvestsAndDeliversWithoutPlayer(GameTestHelper helper) {
         var chest = prepareGroundAndChest(helper);
-        for (int x = 0; x <= 8; x++) {
-            helper.setBlock(arenaPos(x, 1, 0), Blocks.OAK_FENCE);
-            helper.setBlock(arenaPos(x, 1, 7), Blocks.OAK_FENCE);
+        for (int x = 0; x <= 9; x++) {
+            buildTestWall(helper, x, 0);
+            buildTestWall(helper, x, 7);
         }
         for (int z = 1; z < 7; z++) {
-            helper.setBlock(arenaPos(0, 1, z), Blocks.OAK_FENCE);
-            helper.setBlock(arenaPos(8, 1, z), Blocks.OAK_FENCE);
+            buildTestWall(helper, 0, z);
+            buildTestWall(helper, 9, z);
+            helper.setBlock(arenaPos(8, 0, z), Blocks.DIRT);
         }
         var tree = growTestTree(helper, 7);
         var control = arenaPos(5, 1, 6);
@@ -53,12 +54,17 @@ public final class LumberjackGameTest {
             int delivered = logs(chest);
             helper.assertTrue(delivered == 3 && logs(worker.getInventory()) == 0,
                     "Expected exactly three delivered logs, got chest=" + delivered + ", worker=" + logs(worker.getInventory())
-                            + ", worker position=" + worker.blockPosition());
+                            + ", worker position=" + worker.blockPosition() + ", tree position=" + helper.absolutePos(tree)
+                            + ", tree=" + helper.getBlockState(tree) + ", leaves=" + helper.getBlockState(tree.above(3)));
             helper.assertTrue(helper.getBlockState(tree).is(Blocks.OAK_SAPLING), "Tree must be replanted");
             helper.assertTrue(helper.getBlockState(tree.above()).isAir() && helper.getBlockState(tree.above(2)).isAir(),
                     "Both upper logs must be harvested");
             helper.assertTrue(helper.getBlockState(control).is(Blocks.OAK_LOG), "Separate bare log must remain");
         });
+    }
+
+    private static void buildTestWall(GameTestHelper helper, int x, int z) {
+        for (int y = 0; y <= 2; y++) helper.setBlock(arenaPos(x, y, z), Blocks.STONE);
     }
 
     @GameTest(structure = ARENA, maxTicks = 650)
@@ -106,10 +112,41 @@ public final class LumberjackGameTest {
     }
 
     private static BlockPos growTestTree(GameTestHelper helper, int x) {
-        var tree = arenaPos(x, 1, 3);
+        return growTestTree(helper, x, 3);
+    }
+
+    private static BlockPos growTestTree(GameTestHelper helper, int x, int z) {
+        var tree = arenaPos(x, 1, z);
         for (int y = 0; y < 3; y++) helper.setBlock(tree.above(y), Blocks.OAK_LOG);
         helper.setBlock(tree.above(3), Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.DISTANCE, 1));
         return tree;
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 600)
+    public void skipsTreeConnectedToBuildingAndHarvestsAnAlternative(GameTestHelper helper) {
+        var chest = prepareGroundAndChest(helper);
+        var mixed = growTestTree(helper, 3, 3);
+        var beam = mixed.south();
+        var wall = beam.south();
+        helper.setBlock(beam, Blocks.OAK_LOG);
+        helper.setBlock(wall, Blocks.OAK_PLANKS);
+        var free = growTestTree(helper, 4, 1);
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        worker.setNoAi(true);
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_SAPLING, 2));
+        var session = session(helper, 1, 1);
+        tickCitizens(helper, session, 580);
+
+        helper.runAtTickTime(579, () -> {
+            helper.assertTrue(helper.getBlockState(beam).is(Blocks.OAK_LOG), "Building beam must survive");
+            helper.assertTrue(helper.getBlockState(wall).is(Blocks.OAK_PLANKS), "Building wall must survive");
+            for (int y = 0; y < 3; y++) {
+                helper.assertTrue(helper.getBlockState(mixed.above(y)).is(Blocks.OAK_LOG), "Joined trunk must remain whole");
+            }
+            helper.assertTrue(helper.getBlockState(free).is(Blocks.OAK_SAPLING), "Separate tree must be harvested and replanted");
+            helper.assertTrue(logs(chest) == 3 && logs(worker.getInventory()) == 0, "Deliver exactly the three separate tree logs");
+            helper.succeed();
+        });
     }
 
     @GameTest(structure = ARENA, maxTicks = 300)
