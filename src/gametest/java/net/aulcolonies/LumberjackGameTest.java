@@ -121,11 +121,39 @@ public final class LumberjackGameTest {
         });
     }
 
+    @GameTest(structure = ARENA, maxTicks = 500)
+    public void retriesAnotherChestWhenNearestHasNoCompatibleSpace(GameTestHelper helper) {
+        var nearest = prepareGroundAndChest(helper);
+        for (int slot = 0; slot < nearest.getContainerSize(); slot++) {
+            nearest.setItem(slot, new ItemStack(Items.DIRT));
+        }
+        var farther = placeChest(helper, arenaPos(4, 1, 3));
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        // Оба сундука в пределах доступа. Ванильное блуждание не должно выбирать другой сундук за контроллер.
+        worker.setNoAi(true);
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_LOG, 3));
+        var session = session(helper, 1, 1);
+        tickCitizens(helper, session, 490);
+
+        helper.succeedWhen(() -> {
+            helper.assertTrue(logs(farther) == 3 && logs(worker.getInventory()) == 0,
+                    "Expected three logs in the farther chest: farther=" + logs(farther)
+                            + ", worker=" + logs(worker.getInventory()));
+            for (int slot = 0; slot < nearest.getContainerSize(); slot++) {
+                var stack = nearest.getItem(slot);
+                helper.assertTrue(stack.is(Items.DIRT) && stack.getCount() == 1, "Nearest chest must keep its contents");
+            }
+        });
+    }
+
     private static ChestBlockEntity prepareGroundAndChest(GameTestHelper helper) {
         for (int x = 0; x < 8; x++) {
             for (int z = 0; z < 8; z++) helper.setBlock(arenaPos(x, 0, z), Blocks.DIRT);
         }
-        var chest = arenaPos(1, 1, 3);
+        return placeChest(helper, arenaPos(1, 1, 3));
+    }
+
+    private static ChestBlockEntity placeChest(GameTestHelper helper, BlockPos chest) {
         helper.setBlock(chest, Blocks.CHEST);
         return (ChestBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(chest));
     }

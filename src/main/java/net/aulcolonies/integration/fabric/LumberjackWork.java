@@ -75,9 +75,9 @@ final class LumberjackWork {
     private void search(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, boolean mayHarvest) {
         if (cooldown > 0) { cooldown--; return; }
         cooldown = SEARCH_COOLDOWN;
-        if (needsDeposit(villager, false)) { startDeposit(level, villager, village, warehouses); return; }
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
+        if (needsDeposit(villager, false)) { startDeposit(level, villager, village, warehouses); return; }
         var tree = mayHarvest ? findTree(level, villager.blockPosition(), village) : null;
         if (tree != null) { target = tree; timer = 0; stage = Stage.WALK_TO_TREE; return; }
         if (needsDeposit(villager, true)) startDeposit(level, villager, village, warehouses);
@@ -107,8 +107,8 @@ final class LumberjackWork {
                 ? ChestBlock.getContainer(chest, level.getBlockState(target), level, target, true) : null;
         if (container == null) { giveUp(level); return; }
         if (close(villager, target, 2.5)) {
+            if (!deposit(villager, container)) { giveUp(level); return; }
             look(villager, target);
-            deposit(villager, container);
             villager.swing(InteractionHand.MAIN_HAND);
             target = null;
             stage = Stage.SEARCH;
@@ -260,12 +260,14 @@ final class LumberjackWork {
     }
 
     /** Всё, кроме нескольких саженцев и еды, уходит в сундук; что не влезло — остаётся у жителя. */
-    private static void deposit(Villager villager, Container container) {
+    private static boolean deposit(Villager villager, Container container) {
         var inventory = villager.getInventory();
         int saplings = 0;
+        boolean delivered = false;
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             var stack = inventory.getItem(slot);
             if (stack.isEmpty()) continue;
+            int before = stack.getCount();
             if (stack.is(ItemTags.SAPLINGS) && saplings < KEEP_SAPLINGS) {
                 int keep = Math.min(stack.getCount(), KEEP_SAPLINGS - saplings);
                 saplings += keep;
@@ -273,14 +275,20 @@ final class LumberjackWork {
                 var moved = stack.split(stack.getCount() - keep);
                 var rest = HopperBlockEntity.addItem(inventory, container, moved, null);
                 if (!rest.isEmpty()) stack.grow(rest.getCount());
+                delivered |= stack.getCount() < before;
                 continue;
             }
             if (!stack.is(ItemTags.LOGS) && !stack.is(ItemTags.SAPLINGS) && !stack.is(net.minecraft.world.item.Items.STICK)
                     && !stack.is(net.minecraft.world.item.Items.APPLE)) continue;
-            inventory.setItem(slot, HopperBlockEntity.addItem(inventory, container, stack, null));
+            var rest = HopperBlockEntity.addItem(inventory, container, stack, null);
+            inventory.setItem(slot, rest);
+            delivered |= rest.getCount() < before;
         }
-        inventory.setChanged();
-        container.setChanged();
+        if (delivered) {
+            inventory.setChanged();
+            container.setChanged();
+        }
+        return delivered;
     }
 
     // --- движение ---
