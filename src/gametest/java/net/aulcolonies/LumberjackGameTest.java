@@ -4,6 +4,7 @@ import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.integration.fabric.ProtectedBlocks;
 import net.aulcolonies.integration.fabric.WarehouseStock;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
@@ -20,6 +21,7 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ChestBlock;
@@ -157,6 +159,62 @@ public final class LumberjackGameTest {
             helper.assertTrue(logs(chest) == 3 && logs(worker.getInventory()) == 0, "Deliver exactly the three separate tree logs");
             helper.succeed();
         });
+    }
+
+    /** Дом из одних брёвен под естественной кроной: без отметок игрока его не отличить от дерева. */
+    @GameTest(structure = ARENA, maxTicks = 1000)
+    public void keepsPlayerLogHouseTouchingNaturalCrown(GameTestHelper helper) {
+        var chest = prepareGroundAndChest(helper);
+        var house = buildLogHouseUnderCrown(helper, true);
+        var trunk = arenaPos(6, 1, 5);
+        var free = growTestTree(helper, 4, 1);
+        var worker = helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        worker.getInventory().setItem(0, new ItemStack(Items.OAK_SAPLING, 2));
+        var session = session(helper, 1, 1);
+        tickCitizens(helper, session, 990);
+
+        helper.succeedWhen(() -> {
+            for (var log : house) helper.assertTrue(helper.getBlockState(log).is(Blocks.OAK_LOG), "Player log house must survive");
+            for (int y = 0; y < 3; y++) {
+                helper.assertTrue(helper.getBlockState(trunk.above(y)).is(Blocks.OAK_LOG), "Trunk joined to the house must remain whole");
+            }
+            helper.assertTrue(helper.getBlockState(free).is(Blocks.OAK_SAPLING), "Separate tree must be harvested and replanted");
+            helper.assertTrue(logs(chest) == 3 && logs(worker.getInventory()) == 0, "Deliver exactly the three separate tree logs");
+        });
+    }
+
+    /** Контроль: та же постройка без отметок рубится как дерево, значит защиту даёт именно учёт координат. */
+    @GameTest(structure = ARENA, maxTicks = 1000)
+    public void unmarkedLogHouseUnderCrownIsIndistinguishableFromTree(GameTestHelper helper) {
+        prepareGroundAndChest(helper);
+        var house = buildLogHouseUnderCrown(helper, false);
+        helper.spawn(EntityType.VILLAGER, arenaPos(2, 1, 3));
+        var session = session(helper, 1, 1);
+        tickCitizens(helper, session, 990);
+
+        helper.succeedWhen(() -> {
+            for (var log : house) helper.assertTrue(!helper.getBlockState(log).is(Blocks.OAK_LOG), "Unmarked log house is harvested");
+        });
+    }
+
+    /** Стена 2×2 из брёвен, к которой примыкают естественный ствол (6,1..3,5) и его крона. */
+    private static List<BlockPos> buildLogHouseUnderCrown(GameTestHelper helper, boolean byPlayer) {
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var house = List.of(arenaPos(5, 1, 6), arenaPos(6, 1, 6), arenaPos(5, 2, 6), arenaPos(6, 2, 6));
+        for (var log : house) {
+            if (byPlayer) ProtectedBlocksGameTest.placeAsPlayer(helper, player, Items.OAK_LOG, log);
+            else helper.setBlock(log, Blocks.OAK_LOG);
+        }
+        var crown = Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.DISTANCE, 1);
+        helper.setBlock(arenaPos(5, 3, 6), crown);
+        helper.setBlock(arenaPos(6, 3, 6), crown);
+        growTestTree(helper, 6, 5);
+        for (var log : house) {
+            helper.assertTrue(helper.getBlockState(log).is(Blocks.OAK_LOG), "House log must be placed");
+            helper.assertTrue(ProtectedBlocks.isProtected(helper.getLevel(), helper.absolutePos(log)) == byPlayer,
+                    "Only player-placed house logs are protected");
+        }
+        return house;
     }
 
     @GameTest(structure = ARENA, maxTicks = 300)
