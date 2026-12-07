@@ -39,6 +39,11 @@ public final class VillageSavedData extends SavedData {
         warehouses = new WarehouseJournal(this::setDirty, true);
         snapshot.villages().forEach(manager::register);
         snapshot.warehousePlans().forEach(warehouses::importPlan);
+        for (var container : snapshot.containers()) {
+            if (warehouses.containers().register(container) != net.aulcolonies.warehouse.ContainerRegistry.Change.ADDED) {
+                throw new IllegalArgumentException("Conflicting saved container");
+            }
+        }
         setDirty(false);
     }
 
@@ -53,7 +58,7 @@ public final class VillageSavedData extends SavedData {
     public static Loaded open(DimensionDataStorage storage, Path path) {
         try {
             VillageSnapshot snapshot;
-            boolean migrated = false;
+            int migratedFrom = 0;
             if (Files.notExists(path)) {
                 snapshot = new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of());
             } else {
@@ -71,37 +76,48 @@ public final class VillageSavedData extends SavedData {
                 if (!payload.contains("schemaVersion")) throw new IOException("Missing village schemaVersion");
                 int version = VillageSnapshot.INTEGER.parse(NbtOps.INSTANCE, payload.get("schemaVersion")).getOrThrow();
                 if (version == 1) {
-                    if (payload.contains("warehousePlans")) throw new IOException("Schema 1 contains unexpected warehouse plans");
+                    if (payload.contains("warehousePlans") || payload.contains("containers")) throw new IOException("Schema 1 contains unexpected newer fields");
                     var legacy = VillageSnapshot.LEGACY_CODEC.parse(NbtOps.INSTANCE, payload).getOrThrow();
-                    backupV1(path, original);
+                    backup(path, original, 1);
                     snapshot = new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, legacy.villages());
-                    migrated = true;
+                    migratedFrom = 1;
+                } else if (version == 2) {
+                    if (payload.contains("containers")) throw new IOException("Schema 2 contains unexpected containers");
+                    var previous = VillageSnapshot.V2_CODEC.parse(NbtOps.INSTANCE, payload).getOrThrow();
+                    backup(path, original, 2);
+                    snapshot = new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, previous.villages(), previous.warehousePlans());
+                    migratedFrom = 2;
                 } else {
                     snapshot = VillageSnapshot.CODEC.parse(NbtOps.INSTANCE, payload).getOrThrow();
                 }
             }
             var data = new VillageSavedData(snapshot);
-            // set помечает dirty; сохраняем этот флаг только для реального преобразования v1 -> v2.
+            // set помечает dirty; сохраняем этот флаг только для реального преобразования старой схемы.
             // computeIfAbsent/get не используются: vanilla проглатывает ошибки чтения и допускает частичный результат.
             storage.set(TYPE, data);
+            boolean migrated = migratedFrom != 0;
             data.setDirty(migrated);
-            if (migrated) ModConstants.LOGGER.info("[AUL Colonies] Migrated village schema 1 -> 2; backup: {}", backupPath(path));
-            return new Loaded(data.manager, true, migrated ? "migrated 1->2" : "ready", data.warehouses);
+            if (migrated) ModConstants.LOGGER.info("[AUL Colonies] Migrated village schema {} -> {}; backup: {}",
+                    migratedFrom, VillageSnapshot.SCHEMA_VERSION, backupPath(path, migratedFrom));
+            return new Loaded(data.manager, true, migrated ? "migrated " + migratedFrom + "->" + VillageSnapshot.SCHEMA_VERSION : "ready", data.warehouses);
         } catch (IOException | RuntimeException e) {
             ModConstants.LOGGER.error("[AUL Colonies] Village persistence protected; original file untouched: {}", e.toString());
             return new Loaded(new VillageManager(() -> {}, false), false, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), new WarehouseJournal(() -> {}, false));
         }
     }
 
-    public static Path backupPath(Path path) { return path.resolveSibling(ID + ".v1.bak"); }
+    public static Path backupPath(Path path) { return backupPath(path, 1); }
 
-    private static void backupV1(Path path, byte[] original) throws IOException {
-        var backup = backupPath(path);
+    /** Побайтовая копия файла схемы {@code version}, сделанная перед первой записью новой схемы. */
+    public static Path backupPath(Path path, int version) { return path.resolveSibling(ID + ".v" + version + ".bak"); }
+
+    private static void backup(Path path, byte[] original, int version) throws IOException {
+        var backup = backupPath(path, version);
         try { Files.write(backup, original, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE); }
         catch (FileAlreadyExistsException e) {
-            // Повтор после сбоя до записи v2 допустим только с той же полной копией v1.
+            // Повтор после сбоя до записи новой схемы допустим только с той же полной копией.
             if (!Files.isRegularFile(backup) || Files.size(backup) != original.length || !Arrays.equals(original, Files.readAllBytes(backup))) {
-                throw new IOException("Existing v1 backup differs from original; migration refused", e);
+                throw new IOException("Existing v" + version + " backup differs from original; migration refused", e);
             }
         }
         if (!Arrays.equals(original, Files.readAllBytes(path))) throw new IOException("Village data changed during migration");

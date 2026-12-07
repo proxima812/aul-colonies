@@ -13,10 +13,16 @@ public final class WarehouseJournal {
     private final Map<UUID, WarehousePlan> plans = new LinkedHashMap<>();
     private final Runnable onChange;
     private final boolean writable;
+    private final ContainerRegistry containers;
 
     public WarehouseJournal() { this(() -> {}, true); }
-    public WarehouseJournal(Runnable onChange, boolean writable) { this.onChange = Objects.requireNonNull(onChange); this.writable = writable; }
+    public WarehouseJournal(Runnable onChange, boolean writable) {
+        this.onChange = Objects.requireNonNull(onChange); this.writable = writable;
+        this.containers = new ContainerRegistry(onChange, writable);
+    }
     public boolean writable() { return writable; }
+    /** Дополнительные контейнеры поселений; разделяют с журналом защитный режим и признак изменений. */
+    public ContainerRegistry containers() { return containers; }
     public List<WarehousePlan> plans() { return List.copyOf(plans.values()); }
     public Optional<WarehousePlan> find(UUID id) { return Optional.ofNullable(plans.get(id)); }
 

@@ -10,6 +10,8 @@ import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageManager;
 import net.aulcolonies.village.VillageState;
+import net.aulcolonies.warehouse.ContainerRegistry;
+import net.aulcolonies.warehouse.SettlementContainer;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.aulcolonies.warehouse.WarehousePlan;
 
@@ -19,10 +21,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** Текущий формат 2; формат 1 читается только через явную миграцию. */
-public record VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans) {
-    public static final int SCHEMA_VERSION = 2;
+/** Текущий формат 3; форматы 1 и 2 читаются только через явную миграцию. */
+public record VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans,
+                              List<SettlementContainer> containers) {
+    public static final int SCHEMA_VERSION = 3;
     public VillageSnapshot(int schemaVersion, List<Village> villages) { this(schemaVersion, villages, List.of()); }
+    public VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans) {
+        this(schemaVersion, villages, warehousePlans, List.of());
+    }
     static final Codec<Integer> INTEGER = new PrimitiveCodec<>() {
         @Override public <T> DataResult<Integer> read(DynamicOps<T> ops, T input) {
             return ops.getNumberValue(input).flatMap(number -> {
@@ -74,12 +80,35 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
             LONG.validate(value -> value >= 0 ? DataResult.success(value) : DataResult.error(() -> "Invalid creation tick"))
                     .optionalFieldOf("createdAtGameTick", 0L).forGetter(Village::createdAtGameTick)
     ).apply(instance, Village::new));
+    private static final Codec<VillageLocation> BLOCK = RecordCodecBuilder.create(instance -> instance.group(
+            INTEGER.fieldOf("x").forGetter(VillageLocation::x),
+            INTEGER.fieldOf("y").forGetter(VillageLocation::y),
+            INTEGER.fieldOf("z").forGetter(VillageLocation::z)
+    ).apply(instance, (x, y, z) -> new VillageLocation("minecraft:overworld", x, y, z)));
+    private record RawContainer(UUID village, String dimension, List<VillageLocation> blocks) {}
+    static final Codec<SettlementContainer> CONTAINER = RecordCodecBuilder.<RawContainer>create(instance -> instance.group(
+            UUID_CODEC.fieldOf("village").forGetter(RawContainer::village),
+            Codec.STRING.fieldOf("dimension").forGetter(RawContainer::dimension),
+            BLOCK.listOf(1, 2).fieldOf("blocks").forGetter(RawContainer::blocks)
+    ).apply(instance, RawContainer::new)).comapFlatMap(raw -> {
+        try {
+            return DataResult.success(new SettlementContainer(raw.village, raw.blocks.stream()
+                    .map(block -> new VillageLocation(raw.dimension, block.x(), block.y(), block.z())).toList()));
+        } catch (IllegalArgumentException e) { return DataResult.error(e::getMessage); }
+    }, container -> new RawContainer(container.villageId(), container.dimension(), container.blocks()));
     private static final Codec<VillageSnapshot> RAW_CODEC = RecordCodecBuilder.create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
             VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages),
-            WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans)
+            WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans),
+            CONTAINER.listOf(0, ContainerRegistry.MAX_TOTAL).fieldOf("containers").forGetter(VillageSnapshot::containers)
     ).apply(instance, VillageSnapshot::new));
     public static final Codec<VillageSnapshot> CODEC = RAW_CODEC.validate(snapshot -> validate(snapshot, SCHEMA_VERSION));
+    /** Формат 2 без контейнеров; только для миграции 2→3 и тестов. */
+    public static final Codec<VillageSnapshot> V2_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
+            INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
+            VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages),
+            WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans)
+    ).apply(instance, VillageSnapshot::new)).validate(snapshot -> validate(snapshot, 2));
     public static final Codec<VillageSnapshot> LEGACY_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
             VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages)
@@ -88,6 +117,7 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
     private static DataResult<VillageSnapshot> validate(VillageSnapshot snapshot, int version) {
         if (snapshot.schemaVersion != version) return DataResult.error(() -> "Unsupported village schema: " + snapshot.schemaVersion);
         if (version == 1 && !snapshot.warehousePlans.isEmpty()) return DataResult.error(() -> "Schema 1 cannot contain warehouse plans");
+        if (version < 3 && !snapshot.containers.isEmpty()) return DataResult.error(() -> "Schema " + version + " cannot contain containers");
         var validator = new VillageManager();
         try {
             for (var village : snapshot.villages) validator.register(village);
@@ -100,12 +130,27 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
             if (plan.villageId().isPresent() && !villages.contains(plan.villageId().orElseThrow())) return DataResult.error(() -> "Unknown linked warehouse village");
             if (plan.villageId().isPresent() && !byId.get(plan.villageId().orElseThrow()).center().dimension().equals(plan.dimension())) return DataResult.error(() -> "Warehouse village dimension mismatch");
         }
+        var blocks = new HashSet<VillageLocation>();
+        var perVillage = new java.util.HashMap<UUID, Integer>();
+        for (var container : snapshot.containers) {
+            var owner = byId.get(container.villageId());
+            if (owner == null) return DataResult.error(() -> "Unknown container village");
+            if (!owner.center().dimension().equals(container.dimension())) return DataResult.error(() -> "Container village dimension mismatch");
+            for (var block : container.blocks()) {
+                if (!blocks.add(block)) return DataResult.error(() -> "Container block registered twice");
+            }
+            if (perVillage.merge(container.villageId(), 1, Integer::sum) > ContainerRegistry.MAX_PER_VILLAGE) {
+                return DataResult.error(() -> "Too many containers for one village");
+            }
+        }
         return DataResult.success(snapshot);
     }
 
-    public VillageSnapshot { villages = List.copyOf(villages); warehousePlans = List.copyOf(warehousePlans); }
+    public VillageSnapshot {
+        villages = List.copyOf(villages); warehousePlans = List.copyOf(warehousePlans); containers = List.copyOf(containers);
+    }
 
     public static VillageSnapshot of(VillageManager manager, WarehouseJournal journal) {
-        return new VillageSnapshot(SCHEMA_VERSION, manager.villages(), journal.plans());
+        return new VillageSnapshot(SCHEMA_VERSION, manager.villages(), journal.plans(), journal.containers().containers());
     }
 }
