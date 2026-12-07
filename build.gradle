@@ -173,3 +173,18 @@ if (neighborProbePhase.isPresent()) {
         }
     }
 }
+
+// Выбор участка под дом на естественных деревнях; только одноразовые миры build/run/villagePlot-<метка>.
+def villagePlotRun = providers.gradleProperty('villagePlotRun')
+if (villagePlotRun.isPresent()) {
+    def runLabel = villagePlotRun.get()
+    if (!(runLabel ==~ /[a-z0-9-]+/)) throw new GradleException('villagePlotRun requires a lowercase label')
+    loom.runs {
+        villagePlotProbe {
+            server()
+            source sourceSets.gametest
+            runDir "build/run/villagePlot-${runLabel}"
+            vmArg '-Daul.villagePlotProbe=run'
+        }
+    }
+}

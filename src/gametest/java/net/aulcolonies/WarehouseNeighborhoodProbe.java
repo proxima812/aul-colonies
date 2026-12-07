@@ -322,7 +322,7 @@ public final class WarehouseNeighborhoodProbe implements ModInitializer {
     }
 
     /** Рельеф, руда и растительность; всё прочее считается блоком постройки, дороги или поля. */
-    private static boolean natural(String state) {
+    static boolean natural(String state) {
         var id = shortName(state).replaceFirst("\\[.*", "");
         return id.equals("air") || id.equals("cave_air") || id.equals("water") || id.equals("lava") || id.endsWith("_ore")
                 || id.endsWith("_leaves") || id.endsWith("_log") || id.endsWith("_wood") || id.endsWith("_grass") || id.endsWith("fern")

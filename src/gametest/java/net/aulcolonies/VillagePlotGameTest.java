@@ -11,6 +11,7 @@ import net.aulcolonies.warehouse.SettlementContainer;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 
@@ -68,7 +69,8 @@ public final class VillagePlotGameTest {
             }
             helper.assertTrue(result.roadsKnown() && plot.roadSteps() >= 0 && plot.roadSteps() <= 8, obstacle + ": entrance must reach the road: " + plot);
             var entrance = plot.entrance().orElseThrow();
-            helper.assertTrue(level.getBlockState(new BlockPos(entrance.x(), y0, entrance.z())).isSolid(), obstacle + ": entrance must be on ground");
+            var step = new BlockPos(entrance.x(), y0, entrance.z());
+            helper.assertTrue(level.getBlockState(step).isFaceSturdy(level, step, Direction.UP), obstacle + ": entrance must be on ground");
             if (!previous.isEmpty()) {
                 var last = previous.getLast();
                 helper.assertTrue(last.x() != plot.x() || last.z() != plot.z(), obstacle + ": obstacle did not move the plot from " + last);
