@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
@@ -123,7 +124,10 @@ public final class VillagePlots {
         return structure.step() == GenerationStep.Decoration.SURFACE_STRUCTURES;
     }
 
-    /** Поверхность только из загруженных чанков: вниз через воздух и заменяемые блоки; жидкость или лёд в колонне — вода. */
+    /**
+     * Поверхность только из загруженных чанков: вниз через воздух и заменяемые блоки (трава, снег); жидкость или лёд в колонне — вода.
+     * Материал улицы — блоки шаблонов {@code village/<тип>/streets} и процессоров {@code street_*} Minecraft 1.21.11.
+     */
     public static PlotPlanner.Terrain terrain(ServerLevel level) {
         return new PlotPlanner.Terrain() {
             @Override public PlotPlanner.Column column(int x, int z) {
@@ -137,7 +141,10 @@ public final class VillagePlots {
                     if (!state.getFluidState().isEmpty() || state.is(BlockTags.ICE)) liquid = true;
                     if (!state.isAir() && !state.canBeReplaced()) break;
                 }
-                return new PlotPlanner.Column(y, liquid);
+                var top = chunk.getBlockState(pos.set(x, y, z));
+                boolean road = top.is(Blocks.DIRT_PATH) || top.is(Blocks.SMOOTH_SANDSTONE) || top.is(Blocks.OAK_PLANKS)
+                        || top.is(Blocks.ACACIA_PLANKS) || top.is(Blocks.SPRUCE_PLANKS);
+                return new PlotPlanner.Column(y, liquid, road);
             }
 
             @Override public int maxY() { return level.getMaxY(); }

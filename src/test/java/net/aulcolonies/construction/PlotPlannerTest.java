@@ -18,9 +18,10 @@ class PlotPlannerTest {
             new BlueprintTransform(2, false), new BlueprintTransform(3, false), new BlueprintTransform(0, true),
             new BlueprintTransform(1, true), new BlueprintTransform(2, true), new BlueprintTransform(3, true));
 
+    /** Ровная поверхность; материал улицы — везде, но проход засчитывается только внутри рамки дороги. */
     private static class Flat implements Terrain {
         int calls;
-        @Override public Column column(int x, int z) { calls++; return new Column(64, false); }
+        @Override public Column column(int x, int z) { calls++; return new Column(64, false, true); }
         @Override public int maxY() { return 319; }
     }
 
@@ -71,6 +72,26 @@ class PlotPlannerTest {
         assertEquals(plot.maxX() + 1, entrance.x(), "Door must open to the east side: " + plot);
         assertEquals(new Cell(plot.x() + 7, plot.y() + 1, plot.z() + 3), entrance);
         assertTrue(road.containsXZ(entrance.x() + plot.roadSteps(), entrance.z()));
+    }
+
+    @Test void roadAccessNeedsStreetMaterialInsideTheRoadFrame() {
+        // Рамка дороги z 9..13, но сама тропа только на z=12: шаги считаются до тропы.
+        var road = new Area(Kind.ROAD, -40, 63, 9, 40, 65, 13);
+        var house = new Area(Kind.HOUSE, -40, 60, -40, 40, 70, -2);
+        var path = new Flat() { @Override public Column column(int x, int z) { calls++; return new Column(64, false, z == 12); } };
+        var plot = plan(List.of(road, house), path).plot().orElseThrow();
+        var entrance = plot.entrance().orElseThrow();
+        assertEquals(12, entrance.z() + plot.roadSteps(), "Walk must end on the street material: " + plot);
+        var noPath = new Flat() { @Override public Column column(int x, int z) { calls++; return new Column(64, false, false); } };
+        var fallback = PlotPlanner.plan(request(COTTAGE, ALL, 20, List.of(road, house), Settings.DEFAULT), noPath, p -> true);
+        assertTrue(fallback.rejections().get(Reason.NO_ROAD_ACCESS) > 0);
+        assertTrue(fallback.roadsKnown());
+        var nearest = fallback.plot().orElseThrow();
+        assertEquals(-1, nearest.roadSteps(), "Without street material the nearest plot is chosen as a fallback");
+        assertFalse(fallback.exhausted());
+        var unreachable = PlotPlanner.plan(request(COTTAGE, ALL, 20, List.of(road, house), Settings.DEFAULT), noPath, p -> false);
+        assertTrue(unreachable.plot().isEmpty());
+        assertEquals(Settings.DEFAULT.maxSiteChecks(), unreachable.siteChecks(), "Fallback checks share the SiteCheck budget");
     }
 
     @Test void transformsSwapDimensionsAndMirrorMovesTheEntrance() {

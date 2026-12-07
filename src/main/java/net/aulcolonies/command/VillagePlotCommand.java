@@ -79,8 +79,9 @@ final class VillagePlotCommand {
         var plot = result.plot().orElseThrow();
         var report = selection.report().orElseThrow();
         var entrance = plot.entrance().map(cell -> cell.x() + " " + cell.y() + " " + cell.z()).orElse("неизвестен");
-        String road = plot.roadSteps() >= 0 ? "дорога в " + plot.roadSteps() + " бл. по прямой от входа"
-                : result.roadsKnown() ? "дорога не проверялась" : "дорог в загруженной территории не найдено";
+        String road = plot.roadSteps() >= 0 ? "улица в " + plot.roadSteps() + " бл. по прямой от входа"
+                : result.roadsKnown() ? "запасной вариант: прохода к улице по прямой в пределах "
+                + PlotPlanner.Settings.DEFAULT.roadReach() + " бл. нет" : "дорог в загруженной территории не найдено";
         source.sendSuccess(() -> Component.literal("AUL Colonies: участок для " + id + " в поселении " + village.id().value()
                 + ": " + plot.x() + " " + plot.y() + " " + plot.z() + " (северо-западный нижний угол), поворот " + plot.transform().turns() * 90
                 + "°, отражение " + (plot.transform().mirror() ? "да" : "нет") + ", размер " + plot.sizeX() + "x" + plot.sizeY() + "x" + plot.sizeZ()
