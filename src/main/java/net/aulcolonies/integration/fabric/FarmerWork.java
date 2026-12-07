@@ -5,6 +5,7 @@ import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -13,11 +14,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gamerules.GameRules;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -33,6 +34,8 @@ final class FarmerWork implements CitizenJob {
     private static final int WALK_TIMEOUT = 400;
     private static final int DEPOSIT_THRESHOLD = 32;
     private static final int KEEP_SEEDS = 16;
+    /** Пауза перед повторной попыткой убрать культуру, урожай с которой не помещается в инвентарь. */
+    private static final int NO_ROOM_RETRY = 200;
     /** Культура → семя, которым её сажают. Морковь и картофель одновременно урожай и семена. */
     private static final Map<Block, Item> SEEDS = Map.of(
             Blocks.WHEAT, Items.WHEAT_SEEDS,
@@ -76,7 +79,8 @@ final class FarmerWork implements CitizenJob {
         cooldown = SEARCH_COOLDOWN;
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
-        if (delivery.needed(villager, DEPOSIT_THRESHOLD)) { startDeposit(level, villager, village, warehouses); return; }
+        // Склад полон или недоступен: урожай остаётся в инвентаре, а работа на поле продолжается, пока он помещается.
+        if (delivery.needed(villager, DEPOSIT_THRESHOLD) && startDeposit(level, villager, village, warehouses)) return;
         var plot = mayFarm ? findPlot(level, villager, village) : null;
         if (plot != null) { target = plot; timer = 0; stage = Stage.WALK_TO_FIELD; return; }
         if (delivery.needed(villager, 1)) startDeposit(level, villager, village, warehouses);
@@ -93,9 +97,20 @@ final class FarmerWork implements CitizenJob {
         if (!workable(level, villager, target)) { next(); return; }
         CitizenJob.look(villager, target);
         if (--timer > 0) return;
-        villager.swing(InteractionHand.MAIN_HAND);
         var state = level.getBlockState(target);
-        if (state.getBlock() instanceof CropBlock) harvest(level, villager, target, state);
+        if (state.getBlock() instanceof CropBlock) {
+            var drops = Block.getDrops(state, level, target, null, villager, ItemStack.EMPTY);
+            // Урожай, который не помещается, упал бы на землю и пропал; культура остаётся на грядке.
+            if (!fits(villager.getInventory(), drops)) {
+                blacklist.put(target, level.getGameTime() + NO_ROOM_RETRY);
+                next();
+                return;
+            }
+            villager.swing(InteractionHand.MAIN_HAND);
+            harvest(level, villager, target, drops);
+        } else {
+            villager.swing(InteractionHand.MAIN_HAND);
+        }
         plant(level, villager, target);
         next();
     }
@@ -122,8 +137,10 @@ final class FarmerWork implements CitizenJob {
         stage = Stage.SEARCH;
     }
 
-    private void startDeposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
-        if (delivery.start(level, villager, village, warehouses, blacklist.keySet())) stage = Stage.WALK_TO_CHEST;
+    private boolean startDeposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+        if (!delivery.start(level, villager, village, warehouses, blacklist.keySet())) return false;
+        stage = Stage.WALK_TO_CHEST;
+        return true;
     }
 
     // --- поле ---
@@ -159,13 +176,22 @@ final class FarmerWork implements CitizenJob {
         return state.isAir() && seedSlot(villager, level, pos) >= 0;
     }
 
-    private static void harvest(ServerLevel level, Villager villager, BlockPos pos, BlockState state) {
-        var drops = Block.getDrops(state, level, pos, null, villager, ItemStack.EMPTY);
+    private static void harvest(ServerLevel level, Villager villager, BlockPos pos, List<ItemStack> drops) {
         level.destroyBlock(pos, false, villager);
         for (var drop : drops) {
             var rest = villager.getInventory().addItem(drop);
             if (!rest.isEmpty()) Block.popResource(level, villager.blockPosition(), rest);
         }
+    }
+
+    /** Поместятся ли все drops в инвентарь, не изменяя его. */
+    private static boolean fits(SimpleContainer inventory, List<ItemStack> drops) {
+        var copy = new SimpleContainer(inventory.getContainerSize());
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) copy.setItem(slot, inventory.getItem(slot).copy());
+        for (var drop : drops) {
+            if (!copy.addItem(drop.copy()).isEmpty()) return false;
+        }
+        return true;
     }
 
     private static void plant(ServerLevel level, Villager villager, BlockPos pos) {
