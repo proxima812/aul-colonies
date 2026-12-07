@@ -27,7 +27,8 @@
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
       "net.aulcolonies.GlassWarehouseClientGameTest",
-      "net.aulcolonies.RoleTagClientGameTest"
+      "net.aulcolonies.RoleTagClientGameTest",
+      "net.aulcolonies.WarehouseTerrainClientGameTest"
     ]
   },
   "depends": {
