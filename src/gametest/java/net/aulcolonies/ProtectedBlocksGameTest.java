@@ -68,6 +68,7 @@ public final class ProtectedBlocksGameTest {
         var state = new Object() {
             int phase;
             int wait;
+            int retries;
             LevelChunk first;
         };
         helper.onEachTick(() -> {
@@ -94,6 +95,12 @@ public final class ProtectedBlocksGameTest {
                     level.setChunkForced(chunkPos.x, chunkPos.z, true);
                     var reloaded = level.getChunk(chunkPos.x, chunkPos.z);
                     level.setChunkForced(chunkPos.x, chunkPos.z, false);
+                    if (reloaded == state.first && ++state.retries <= 5) {
+                        // Чанк ещё ждал сохранения в очереди выгрузки и вернулся тем же объектом: ждём снова.
+                        state.wait = 0;
+                        state.phase = 1;
+                        return;
+                    }
                     helper.assertTrue(reloaded != state.first, "Chunk must be recreated from storage");
                     helper.assertTrue(reloaded.getBlockState(marked).is(Blocks.OAK_LOG), "Marked log must persist");
                     var positions = reloaded.getAttached(ProtectedBlocks.TYPE);
