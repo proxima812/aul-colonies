@@ -15,6 +15,7 @@
       "net.aulcolonies.GlassWarehouseGameTest",
       "net.aulcolonies.WarehousePlannerGameTest",
       "net.aulcolonies.LumberjackGameTest",
+      "net.aulcolonies.LumberjackPathGameTest",
       "net.aulcolonies.FarmerGameTest"
     ],
     "fabric-client-gametest": [

@@ -22,8 +22,10 @@ interface CitizenJob {
 
     String stage();
 
+    /** Снимает цель ходьбы и взгляда: иначе ванильный SetWalkTargetFromLookTarget снова поведёт к брошенной цели. */
     default void release(Villager villager) {
         villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        villager.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
     }
 
     static Optional<CitizenJob> create(Profession profession) {

@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -25,14 +26,12 @@ import java.util.function.ToIntFunction;
  * что и {@code /aul warehouses stock}; без связанных складов — временная зона у центра поселения.
  */
 final class WarehouseDelivery {
-    private static final int WALK_TIMEOUT = 600;
-
     enum Result { WALKING, DELIVERED, FAILED }
 
     private final Predicate<ItemStack> cargo;
     private final ToIntFunction<ItemStack> keep;
     private BlockPos target;
-    private int timer;
+    private final WalkProgress walk = new WalkProgress();
 
     /**
      * @param cargo что относится к добыче профессии
@@ -73,7 +72,7 @@ final class WarehouseDelivery {
 
     boolean start(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, Set<BlockPos> skip) {
         target = nearestFree(level, villager.blockPosition(), village, warehouses, skip);
-        timer = 0;
+        walk.start(level);
         return target != null;
     }
 
@@ -87,7 +86,12 @@ final class WarehouseDelivery {
             target = null;
             return Result.DELIVERED;
         }
-        if (++timer > WALK_TIMEOUT || accessibleChest(level, target) == null) return Result.FAILED;
+        if (accessibleChest(level, target) == null || walk.failed(level, villager, target)) {
+            // Груз остаётся у жителя; вызывающий временно исключит сундук вместе со второй половиной.
+            villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            villager.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
+            return Result.FAILED;
+        }
         CitizenJob.walk(villager, target, 1);
         return Result.WALKING;
     }
@@ -133,7 +137,7 @@ final class WarehouseDelivery {
         double bestDistance = Double.MAX_VALUE;
         for (var pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
             double distance = pos.distSqr(from);
-            if (distance >= bestDistance || skip.contains(pos) || !allowedFallback(level, pos, box, storage)) continue;
+            if (distance >= bestDistance || !allowedFallback(level, pos, box, storage) || skipped(level, pos, skip)) continue;
             var container = accessibleChest(level, pos);
             if (container == null || !hasSpace(container)) continue;
             best = pos.immutable();
@@ -146,8 +150,10 @@ final class WarehouseDelivery {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (var pair : storage.pairs()) {
-            double leftDistance = skip.contains(pair.left()) ? Double.POSITIVE_INFINITY : pair.left().distSqr(from);
-            double rightDistance = skip.contains(pair.right()) ? Double.POSITIVE_INFINITY : pair.right().distSqr(from);
+            // Отказ одной половины исключает всю пару: это один контейнер с одним подходом.
+            if (skip.contains(pair.left()) || skip.contains(pair.right())) continue;
+            double leftDistance = pair.left().distSqr(from);
+            double rightDistance = pair.right().distSqr(from);
             double distance = Math.min(leftDistance, rightDistance);
             if (distance >= bestDistance) continue;
             var container = storage.open(level, pair).container();
@@ -156,6 +162,14 @@ final class WarehouseDelivery {
             bestDistance = distance;
         }
         return best;
+    }
+
+    /** Двойной сундук исключается целиком, если временно исключена любая его половина. */
+    private static boolean skipped(ServerLevel level, BlockPos pos, Set<BlockPos> skip) {
+        if (skip.contains(pos)) return true;
+        var state = level.getBlockState(pos);
+        return state.getValue(ChestBlock.TYPE) != ChestType.SINGLE
+                && skip.contains(pos.relative(ChestBlock.getConnectedDirection(state)));
     }
 
     private static Container atDestination(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal) {

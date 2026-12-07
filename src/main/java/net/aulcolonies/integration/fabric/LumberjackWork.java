@@ -36,7 +36,6 @@ final class LumberjackWork implements CitizenJob {
     private static final int SEARCH_RADIUS = 20;
     private static final int SEARCH_COOLDOWN = 60;
     private static final int CHOP_TICKS = 60;
-    private static final int WALK_TIMEOUT = 600;
     private static final int MAX_LOGS = 128;
     private static final int MAX_LEAVES = 384;
     private static final int DEPOSIT_LOGS = 48;
@@ -49,6 +48,7 @@ final class LumberjackWork implements CitizenJob {
     private Stage stage = Stage.SEARCH;
     private BlockPos target;
     private int timer;
+    private final WalkProgress walk = new WalkProgress();
     private int cooldown;
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseDelivery delivery = new WarehouseDelivery(LumberjackWork::isCargo,
@@ -79,14 +79,14 @@ final class LumberjackWork implements CitizenJob {
         blacklist.values().removeIf(until -> until < now);
         if (delivery.needed(villager, DEPOSIT_LOGS)) { startDeposit(level, villager, village, warehouses); return; }
         var tree = mayHarvest ? findTree(level, villager.blockPosition(), village) : null;
-        if (tree != null) { target = tree; timer = 0; stage = Stage.WALK_TO_TREE; return; }
+        if (tree != null) { target = tree; walk.start(level); stage = Stage.WALK_TO_TREE; return; }
         if (delivery.needed(villager, 1)) startDeposit(level, villager, village, warehouses);
     }
 
     private void walkToTree(ServerLevel level, Villager villager) {
         if (!isTreeBase(level, target)) { stage = Stage.SEARCH; return; }
         if (CitizenJob.close(villager, target, 3.0)) { timer = CHOP_TICKS; stage = Stage.CHOP; return; }
-        if (++timer > WALK_TIMEOUT) { giveUp(level, target); return; }
+        if (walk.failed(level, villager, target)) { release(villager); giveUp(level, target); return; }
         CitizenJob.walk(villager, target, 1);
     }
 
