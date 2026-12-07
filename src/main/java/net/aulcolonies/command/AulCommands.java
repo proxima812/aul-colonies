@@ -8,10 +8,13 @@ import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.integration.fabric.CitizenController;
+import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.WarehouseStock;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.UuidArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
@@ -65,7 +68,20 @@ public final class AulCommands {
                                 .executes(context -> warehouseStock(context.getSource(), bootstrap, UuidArgument.getUuid(context, "village"), 1))
                                 .then(Commands.argument("page", IntegerArgumentType.integer(1))
                                         .executes(context -> warehouseStock(context.getSource(), bootstrap,
-                                                UuidArgument.getUuid(context, "village"), IntegerArgumentType.getInteger(context, "page")))))))
+                                                UuidArgument.getUuid(context, "village"), IntegerArgumentType.getInteger(context, "page"))))))
+                        .then(Commands.literal("containers")
+                                .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                                .then(Commands.literal("add").then(Commands.argument("village", UuidArgument.uuid())
+                                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                                .executes(context -> addContainer(context.getSource(), bootstrap, UuidArgument.getUuid(context, "village"),
+                                                        BlockPosArgument.getBlockPos(context, "pos"))))))
+                                .then(Commands.literal("remove").then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                        .executes(context -> removeContainer(context.getSource(), bootstrap, BlockPosArgument.getBlockPos(context, "pos")))))
+                                .then(Commands.literal("list").then(Commands.argument("village", UuidArgument.uuid())
+                                        .executes(context -> listContainers(context.getSource(), bootstrap, UuidArgument.getUuid(context, "village"), 1))
+                                        .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                                .executes(context -> listContainers(context.getSource(), bootstrap,
+                                                        UuidArgument.getUuid(context, "village"), IntegerArgumentType.getInteger(context, "page"))))))))
                 .then(Commands.literal("citizen")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("role").then(Commands.argument("targets", EntityArgument.entities())
@@ -95,6 +111,7 @@ public final class AulCommands {
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
+                + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
                 + "/aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
@@ -175,6 +192,7 @@ public final class AulCommands {
                 + " | пропуски/рестарты=" + active.discovery().rejectedChunks() + "/" + active.discovery().scanRestarts()
                 + "/" + active.discovery().rejectedCandidates()
                 + " | планов складов=" + (active.warehouses().writable() ? active.warehouses().plans().size() : "недоступно")
+                + " | доп. контейнеров=" + (active.warehouses().writable() ? active.warehouses().containers().containers().size() : "недоступно")
                 + " | очередь журнала=" + active.warehouseMonitor().queuedChunks()
                 + " | пропуски/рестарты журнала=" + active.warehouseMonitor().rejectedChunks() + "/" + active.warehouseMonitor().scanRestarts()
                 + " | отказов импорта планов=" + active.warehouseMonitor().rejectedPlans()
@@ -257,6 +275,76 @@ public final class AulCommands {
                 + " | недоступно=" + stock.unavailable() + " | страница " + page + "/" + pages), false);
         for (var entry : entries.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, entries.size()))) {
             source.sendSuccess(() -> Component.literal(entry.getKey() + " = " + entry.getValue()), false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static net.minecraft.server.level.ServerLevel villageLevel(CommandSourceStack source, Village village) {
+        ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, Identifier.parse(village.center().dimension()));
+        return source.getServer().getLevel(key);
+    }
+
+    private static int addContainer(CommandSourceStack source, ModBootstrap bootstrap, UUID id, BlockPos pos) {
+        var session = warehouseSession(source, bootstrap);
+        if (session == null) return 0;
+        var found = session.villages().find(new VillageId(id));
+        if (found.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: неизвестное поселение.")); return 0; }
+        var result = SettlementContainers.register(source.getLevel(), found.orElseThrow(), session.warehouses(), pos);
+        var where = pos.getX() + " " + pos.getY() + " " + pos.getZ();
+        String failure = switch (result.outcome()) {
+            case FOREIGN_OWNER -> "сундук уже закреплён за поселением " + result.owner().map(UUID::toString).orElse("?");
+            case LIMIT -> "достигнут предел контейнеров (" + net.aulcolonies.warehouse.ContainerRegistry.MAX_PER_VILLAGE + " на поселение)";
+            case PROTECTED -> "журнал складов в защитном режиме";
+            case WRONG_DIMENSION -> "выполните команду в измерении поселения " + found.orElseThrow().center().dimension();
+            case UNLOADED -> "чанк сундука не загружен";
+            case NOT_CHEST -> "в точке нет обычного сундука";
+            case LOOT_TABLE -> "сундук с неоткрытой таблицей добычи";
+            case OUTSIDE_TERRITORY -> "сундук вне территории поселения (радиус " + found.orElseThrow().radius() + ")";
+            case GENERATED_WAREHOUSE -> "сундук входит в стеклянный склад; такие пары учитываются автоматически";
+            default -> null;
+        };
+        if (failure != null) { source.sendFailure(Component.literal("AUL Colonies: " + where + " — " + failure + ".")); return 0; }
+        var container = result.container().orElseThrow();
+        String verb = switch (result.outcome()) {
+            case ADDED -> "зарегистрирован";
+            case REPLACED -> "перерегистрирован";
+            default -> "уже зарегистрирован";
+        };
+        source.sendSuccess(() -> Component.literal("AUL Colonies: " + (container.blocks().size() == 2 ? "двойной" : "одиночный")
+                + " сундук " + where + " " + verb + " за поселением " + id), result.outcome() != SettlementContainers.Outcome.UNCHANGED);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int removeContainer(CommandSourceStack source, ModBootstrap bootstrap, BlockPos pos) {
+        var session = warehouseSession(source, bootstrap);
+        if (session == null) return 0;
+        var removed = SettlementContainers.unregister(source.getLevel(), session.warehouses(), pos);
+        if (removed.isEmpty()) {
+            source.sendFailure(Component.literal("AUL Colonies: в точке " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
+                    + " нет зарегистрированного контейнера."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("AUL Colonies: контейнер снят с учёта поселения " + removed.orElseThrow().villageId()
+                + "; блоков: " + removed.orElseThrow().blocks().size()), true);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int listContainers(CommandSourceStack source, ModBootstrap bootstrap, UUID id, int page) {
+        var session = warehouseSession(source, bootstrap);
+        if (session == null) return 0;
+        var found = session.villages().find(new VillageId(id));
+        if (found.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: неизвестное поселение.")); return 0; }
+        var level = villageLevel(source, found.orElseThrow());
+        if (level == null) { source.sendFailure(Component.literal("AUL Colonies: измерение поселения недоступно.")); return 0; }
+        var entries = SettlementContainers.list(level, found.orElseThrow(), session.warehouses());
+        int pages = Math.max(1, (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (page > pages) { source.sendFailure(Component.literal("AUL Colonies: нет страницы " + page + ", всего " + pages + ".")); return 0; }
+        source.sendSuccess(() -> Component.literal("AUL Colonies: контейнеров поселения " + id + ": " + entries.size()
+                + " | страница " + page + "/" + pages), false);
+        for (var entry : entries.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, entries.size()))) {
+            var blocks = entry.container().blocks().stream().map(block -> block.x() + " " + block.y() + " " + block.z())
+                    .collect(java.util.stream.Collectors.joining(" + "));
+            source.sendSuccess(() -> Component.literal(blocks + " | " + entry.status()), false);
         }
         return Command.SINGLE_SUCCESS;
     }

@@ -2,8 +2,10 @@ package net.aulcolonies.core;
 
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.persistence.VillageSavedData;
+import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.VillageDiscovery;
 import net.aulcolonies.village.DiscoveryQueue;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.server.MinecraftServer;
@@ -84,6 +86,12 @@ public final class ModBootstrap {
             var pending = pendingChunks.get(level.getServer());
             if (pending != null) pending.remove(reference);
         }
+    }
+
+    /** Игрок разрушил сундук; зарегистрированный контейнер снимается с учёта. */
+    public void chestBroken(ServerLevel level, BlockPos pos) {
+        var session = sessions.get(level.getServer());
+        if (session != null) SettlementContainers.blockBroken(level, session.warehouses(), pos);
     }
 
     public void tick(MinecraftServer server) {
