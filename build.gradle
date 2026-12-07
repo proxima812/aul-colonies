@@ -154,3 +154,22 @@ if (roleTagProbePhase.isPresent()) {
         }
     }
 }
+
+//Маршрут от складов к дороге и сравнение соседних ванильных кусков с миром без складов; только build/run.
+def neighborProbePhase = providers.gradleProperty('warehouseNeighborProbe')
+if (neighborProbePhase.isPresent()) {
+    def phase = neighborProbePhase.get()
+    def runLabel = providers.gradleProperty('warehouseNeighborRun').orNull
+    if (!(phase in ['route', 'control', 'repeat']) || runLabel == null || !(runLabel ==~ /[a-z0-9-]+/)) {
+        throw new GradleException('warehouseNeighborProbe requires phase route/control/repeat and a lowercase warehouseNeighborRun label')
+    }
+    loom.runs {
+        warehouseNeighborProbe {
+            server()
+            source sourceSets.gametest
+            runDir "build/run/warehouseNeighbor-${runLabel}-${phase}"
+            vmArg "-Daul.warehouseNeighborProbe=${phase}"
+            vmArg "-Daul.warehouseNeighborDump=" + file("build/validation/warehouse-neighbors/${runLabel}-route.nbt").absolutePath
+        }
+    }
+}

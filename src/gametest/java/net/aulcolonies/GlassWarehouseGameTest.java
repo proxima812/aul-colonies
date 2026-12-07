@@ -5,11 +5,26 @@ import net.aulcolonies.worldgen.WarehouseGeometry;
 import net.aulcolonies.worldgen.WarehousePieces;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.Beardifier;
+import net.minecraft.world.level.levelgen.DensityFunction;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.Mirror;
@@ -117,6 +132,50 @@ public final class GlassWarehouseGameTest {
             for (var piece : pieces) verify(helper, piece, 7);
             helper.succeed();
         });
+    }
+
+    /**
+     * Регрессия приёмки соседних построек: склад не участвует в адаптации рельефа деревни.
+     * Иначе Beardifier выравнивал землю вокруг склада, и ванильные дороги/поля TERRAIN_MATCHING
+     * в нескольких блоках смещались по высоте. Обычный кусок с той же рамкой — положительный контроль.
+     */
+    @GameTest(maxTicks = 20)
+    public void warehouseDoesNotReshapeVillageTerrain(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(BuiltinStructures.VILLAGE_PLAINS).value();
+        helper.assertTrue(structure.terrainAdaptation() != TerrainAdjustment.NONE, "Village must use terrain adaptation in this fixture");
+        var origin = helper.absolutePos(new BlockPos(2056, 2, 8));
+        var warehouse = new GlassWarehousePiece(origin, 0, 0, GlassWarehousePiece.Palette.PLAINS);
+        var ordinary = new StructurePiece(WarehousePieces.GLASS_WAREHOUSE, 0, warehouse.getBoundingBox()) {
+            @Override protected void addAdditionalSaveData(StructurePieceSerializationContext context, CompoundTag tag) {}
+            @Override public void postProcess(WorldGenLevel level, StructureManager structures, ChunkGenerator generator,
+                                              RandomSource random, BoundingBox clip, ChunkPos chunk, BlockPos pivot) {}
+        };
+        // Две клетки от западной стены, на уровне прохода: дорога на таком расстоянии смещалась в естественных деревнях.
+        var probe = origin.offset(-2, 2, 3);
+        double control = beardDensity(helper, structure, ordinary, probe);
+        double ours = beardDensity(helper, structure, warehouse, probe);
+        helper.assertTrue(control != 0, "Fixture must be sensitive: an ordinary piece reshapes terrain, density=" + control);
+        helper.assertTrue(ours == 0, "Warehouse must not reshape village terrain, density=" + ours);
+        helper.succeed();
+    }
+
+    private static double beardDensity(GameTestHelper helper, Structure structure, StructurePiece piece, BlockPos probe) {
+        var level = helper.getLevel();
+        var chunkPos = new ChunkPos(piece.getBoundingBox().getCenter());
+        var chunk = level.getChunk(chunkPos.x, chunkPos.z);
+        var starts = new HashMap<>(chunk.getAllStarts());
+        var references = new HashMap<Structure, LongSet>();
+        chunk.getAllReferences().forEach((key, value) -> references.put(key, new LongOpenHashSet(value)));
+        try {
+            chunk.setStartForStructure(structure, new StructureStart(structure, chunkPos, 0, new PiecesContainer(List.of(piece))));
+            chunk.addReferenceForStructure(structure, chunkPos.toLong());
+            return Beardifier.forStructuresInChunk(level.structureManager(), chunkPos)
+                    .compute(new DensityFunction.SinglePointContext(probe.getX(), probe.getY(), probe.getZ()));
+        } finally {
+            chunk.setAllStarts(starts);
+            chunk.setAllReferences(references);
+        }
     }
 
     private static void verify(GameTestHelper helper, GlassWarehousePiece piece, int sticks) {

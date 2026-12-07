@@ -78,6 +78,12 @@ public final class GlassWarehousePiece extends StructurePiece {
         origin = origin.offset(x, y, z);
     }
 
+    /**
+     * В 1.21.11 метод вызывает только Beardifier. Склад не выравнивает рельеф: иначе ванильные дороги
+     * и поля TERRAIN_MATCHING рядом смещаются по высоте. Опору даёт собственный фундамент, проход к дороге — планировщик.
+     */
+    @Override public boolean isCloseToChunk(ChunkPos chunk, int range) { return false; }
+
     @Override public void postProcess(WorldGenLevel level, StructureManager structures, ChunkGenerator generator,
                                       RandomSource random, BoundingBox clip, ChunkPos chunk, BlockPos pivot) {
         for (int x = 0; x < 7; x++) for (int z = 0; z < 7; z++) {
