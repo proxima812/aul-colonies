@@ -180,13 +180,18 @@ public final class FarmerGameTest {
     @GameTest(structure = ARENA, maxTicks = 900)
     public void resumesAfterUnloadWhileWalking(GameTestHelper helper) {
         var chest = prepareGroundAndChest(helper);
+        // Стены на блок выше обычных: с сундука у стены житель не должен выбраться из загона.
         for (int x = 0; x <= 8; x++) {
             wall(helper, x, 0);
             wall(helper, x, 7);
+            helper.setBlock(arenaPos(x, 3, 0), Blocks.STONE);
+            helper.setBlock(arenaPos(x, 3, 7), Blocks.STONE);
         }
         for (int z = 1; z < 7; z++) {
             wall(helper, 0, z);
             wall(helper, 8, z);
+            helper.setBlock(arenaPos(0, 3, z), Blocks.STONE);
+            helper.setBlock(arenaPos(8, 3, z), Blocks.STONE);
         }
         var crops = List.of(arenaPos(6, 1, 2), arenaPos(7, 1, 2));
         crops.forEach(crop -> matureWheat(helper, crop));
@@ -324,7 +329,8 @@ public final class FarmerGameTest {
                 if (resident.saved != null) return;
                 var stage = session.citizens().jobStage(resident.entity.getUUID()).orElse("");
                 if (!stage.equals(last[0])) {
-                    resident.trace.add(now + ":" + stage + "/wheat=" + count(resident.entity.getInventory(), Items.WHEAT));
+                    resident.trace.add(now + ":" + stage + "@" + helper.relativePos(resident.entity.blockPosition()).toShortString()
+                            + "/wheat=" + count(resident.entity.getInventory(), Items.WHEAT));
                     state[1] = 0;
                 }
                 last[0] = stage;
