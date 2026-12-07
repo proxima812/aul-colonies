@@ -31,7 +31,8 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.TagValueOutput;
 
-import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -166,7 +167,8 @@ public final class FarmerGameTest {
         var pending = unloadDuring(helper, session, resident, 390, 1, "WORK", "WALK_TO_CHEST");
 
         helper.succeedWhen(() -> {
-            helper.assertTrue(pending.isEmpty(), "Expected unloads during WORK and WALK_TO_CHEST, missing " + pending);
+            helper.assertTrue(pending.isEmpty() && crops.stream().allMatch(crop -> replanted(helper, crop)),
+                    "Expected all crops replanted and unloads in every stage, missing " + pending + ", trace " + resident.trace);
             assertSingleResident(helper, resident);
             for (var crop : crops) assertReplanted(helper, crop);
             assertWheatDelivered(helper, chest, resident.entity, 3);
@@ -196,7 +198,8 @@ public final class FarmerGameTest {
         var pending = unloadDuring(helper, session, resident, 890, 5, "WALK_TO_CHEST", "WALK_TO_FIELD");
 
         helper.succeedWhen(() -> {
-            helper.assertTrue(pending.isEmpty(), "Expected unloads while walking to the chest and to the field, missing " + pending);
+            helper.assertTrue(pending.isEmpty() && crops.stream().allMatch(crop -> replanted(helper, crop)),
+                    "Expected all crops replanted and unloads in every stage, missing " + pending + ", trace " + resident.trace);
             assertSingleResident(helper, resident);
             for (var crop : crops) assertReplanted(helper, crop);
             assertWheatDelivered(helper, chest, resident.entity, 42);
@@ -277,6 +280,8 @@ public final class FarmerGameTest {
     private static final class Resident {
         Villager entity;
         CompoundTag saved;
+        /** Переходы этапов работы и выгрузки для сообщения об ошибке. */
+        final List<String> trace = new ArrayList<>();
 
         Resident(Villager entity) { this.entity = entity; }
 
@@ -298,26 +303,37 @@ public final class FarmerGameTest {
     }
 
     /**
-     * Тикает контроллер и выгружает жителя, когда его работа {@code dwell} тиков подряд находится в очередном этапе.
-     * Житель возвращается через 5 тиков, за которые контроллер успевает забыть его работу. Возвращает невыполненные этапы.
+     * Тикает контроллер и выгружает жителя, когда его работа {@code dwell} тиков подряд находится в одном из ещё не
+     * проверенных этапов. Порядок этапов не задан: житель с ИИ до назначения роли может сам подойти к сундуку.
+     * Житель возвращается через 5 тиков, за которые контроллер успевает забыть его работу. Возвращает непроверенные этапы.
      */
-    private static ArrayDeque<String> unloadDuring(GameTestHelper helper, ServerSession session, Resident resident, int ticks,
-                                                   int dwell, String... stages) {
+    private static Set<String> unloadDuring(GameTestHelper helper, ServerSession session, Resident resident, int ticks,
+                                            int dwell, String... stages) {
         var server = helper.getLevel().getServer();
-        var pending = new ArrayDeque<>(List.of(stages));
+        var pending = new LinkedHashSet<>(List.of(stages));
         int[] state = {-1, 0};
+        String[] last = {""};
         for (int tick = 1; tick <= ticks; tick++) {
             int now = tick;
             helper.runAtTickTime(tick, () -> {
-                if (resident.saved != null && now >= state[0]) resident.load(helper);
+                if (resident.saved != null && now >= state[0]) {
+                    resident.load(helper);
+                    resident.trace.add(now + ":LOAD");
+                }
                 session.citizens().tick(server);
-                if (resident.saved != null || pending.isEmpty()) return;
+                if (resident.saved != null) return;
                 var stage = session.citizens().jobStage(resident.entity.getUUID()).orElse("");
-                state[1] = stage.equals(pending.peek()) ? state[1] + 1 : 0;
-                if (state[1] < dwell) return;
-                pending.poll();
+                if (!stage.equals(last[0])) {
+                    resident.trace.add(now + ":" + stage + "/wheat=" + count(resident.entity.getInventory(), Items.WHEAT));
+                    state[1] = 0;
+                }
+                last[0] = stage;
+                if (!pending.contains(stage) || ++state[1] < dwell) return;
+                pending.remove(stage);
                 state[1] = 0;
                 resident.unload(helper);
+                resident.trace.add(now + ":UNLOAD");
+                last[0] = "";
                 state[0] = now + 5;
             });
         }
@@ -353,10 +369,13 @@ public final class FarmerGameTest {
         helper.assertTrue(CitizenRoles.get(resident.entity).orElse(null) == Profession.FARMER, "Farmer role must survive reload");
     }
 
-    private static void assertReplanted(GameTestHelper helper, BlockPos crop) {
+    private static boolean replanted(GameTestHelper helper, BlockPos crop) {
         var state = helper.getBlockState(crop);
-        helper.assertTrue(state.is(Blocks.WHEAT) && !((CropBlock) Blocks.WHEAT).isMaxAge(state),
-                "Crop at " + crop + " must be harvested and replanted, got " + state);
+        return state.is(Blocks.WHEAT) && !((CropBlock) Blocks.WHEAT).isMaxAge(state);
+    }
+
+    private static void assertReplanted(GameTestHelper helper, BlockPos crop) {
+        helper.assertTrue(replanted(helper, crop), "Crop at " + crop + " must be harvested and replanted, got " + helper.getBlockState(crop));
     }
 
     /** Вся пшеница в сундуке: ни в инвентаре, ни на земле, ни сверх ожидаемого. */
