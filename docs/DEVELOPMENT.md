@@ -50,13 +50,16 @@ CI настроен для Ubuntu/Windows, устанавливает Temurin 21
   "citizens": {"aiEnabled": true, "maxUpdatesPerTick": 20, "lumberjacksPerVillage": 1, "farmersPerVillage": 1},
   "economy": {"enabled": true},
   "construction": {"enabled": false},
-  "worldGeneration": {"glassWarehouses": true}
+  "worldGeneration": {"glassWarehouses": true},
+  "simulation": {"keepActiveVillagesLoaded": false, "maxLoadedVillages": 4, "tickingRadiusChunks": 2, "maxLoadedChunks": 324}
 }
 ```
 
 Работают сохранения реестра, [ограниченное обнаружение](DISCOVERY.md), [генерация складов](WAREHOUSE_IMPLEMENTATION_PLAN.md), назначение ролей и [рабочий цикл лесоруба](PROFESSIONS.md). Экономика и стройка запланированы. При `general.enabled=false` команды и загрузка данных доступны в диагностических целях, симуляция остановлена. `autoDiscovery=false` отключает обнаружение. `aiEnabled=false` отключает обработку ролей и работ. Отсутствующее поле `glassWarehouses` включает генерацию, явное `false` и неверный тип значения выключают её.
 
 Версия схемы строго поддерживаемая. Отсутствующие поля получают значения по умолчанию. Допустимы `maxVillagesPerDimension` 1–1000, `discoveryIntervalTicks` 20–72000, `maxUpdatesPerTick` 1–200 , `lumberjacksPerVillage` и `farmersPerVillage` 0–16. Значение неверного типа заменяется запасным значением с предупреждением. Исходный файл сохраняется целиком, включая неизвестные поля.
+
+Секция `simulation` — удержание областей ACTIVE-поселений без игроков рядом, по умолчанию выключено. `maxLoadedVillages` 1–64, `tickingRadiusChunks` 0–4 (радиус тикающих сущностей вокруг центрального чанка; FULL-область тикета на 2 чанка шире), `maxLoadedChunks` 1–4096 (сумма FULL-чанков всех областей). Неверное значение `keepActiveVillagesLoaded` выключает опцию. На выделенном сервере пауза `pause-when-empty-seconds` (по умолчанию 60) останавливает весь тик; мод её не меняет. Подробности — [«Симуляция без игроков»](VILLAGE_CORE_RUNTIME_REPORT.md#симуляция-без-игроков).
 
 Повреждённый JSON, корневой null/массив или неподдерживаемая схема не перезаписываются. Процесс использует безопасный конфиг с отключённой симуляцией и диагностикой. Defaults создаются через `CREATE_NEW`: уже появившийся файл нельзя заменить. В отличие от первоначального плана атомарный rename не используется, поскольку он может затереть одновременно созданную цель. При прерывании первоначальной записи возможен неполный новый файл; следующий запуск отключит симуляцию и сохранит его для исправления. Ошибка I/O не валит сервер: диагностический режим и явное предупреждение.
 
