@@ -2,6 +2,6 @@
   "required": true,
   "package": "net.aulcolonies.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["ChunkGeneratorMixin"],
+  "mixins": ["BlockItemMixin", "ChunkGeneratorMixin", "LevelChunkMixin"],
   "injectors": {"defaultRequire": 1}
 }

@@ -142,7 +142,7 @@ final class LumberjackWork implements CitizenJob {
                     cursor.set(x, origin.getY() + dy, z);
                     if (!level.getBlockState(cursor).is(BlockTags.LOGS)) continue;
                     var base = cursor.immutable();
-                    if (blacklist.containsKey(base) || !isTreeBase(level, base)) continue;
+                    if (blacklist.containsKey(base) || ProtectedBlocks.isProtected(level, base) || !isTreeBase(level, base)) continue;
                     best = base;
                     bestDistance = distance;
                     break;
@@ -181,7 +181,7 @@ final class LumberjackWork implements CitizenJob {
         seen.add(base);
         while (!queue.isEmpty()) {
             var pos = queue.removeFirst();
-            if (logs.size() >= MAX_LOGS || touchesBuilding(level, pos)) return false;
+            if (logs.size() >= MAX_LOGS || ProtectedBlocks.isProtected(level, pos) || touchesBuilding(level, pos)) return false;
             logs.add(pos);
             for (var next : BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1))) {
                 var immutable = next.immutable();
