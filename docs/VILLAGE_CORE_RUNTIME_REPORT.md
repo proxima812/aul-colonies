@@ -143,3 +143,11 @@
 ```
 
 Итог в `chest-final.log`. Задачи сборки и проверки успешны, 50 unit-тестов и 13 обязательных серверных Game Tests прошли. Из обязательных Game Tests 12 принадлежат AUL Colonies, включая четыре сценария с лесорубами. Из ресурсов добавлена тестовая площадка `worker_arena.snbt`.
+
+## Строительство: чертежи и первый дом (A5)
+
+2026-12-07, Windows. Добавлен пакет `construction` и оригинальный дом `aul_colonies:small_cottage` на две кровати; описание — [CONSTRUCTION.md](CONSTRUCTION.md). Строитель и расход материалов не реализованы: дом ставится напрямую.
+
+Проверено: `gradlew --offline test compileGametestJava --warning-mode fail` — 69 unit-тестов, из них 17 новых (`BlueprintParserTest` 4, `BlueprintTransformTest` 4, `BuildOrderTest` 3, `MaterialListTest` 2, `SiteCheckTest` 4), без ошибок. `gradlew --offline -PgameTests=true runGameTest` — `All 26 required tests passed` (25 методов проекта, из них 3 новых в `ConstructionGameTest`). Лог `build/validation/construction/server-gametest.log`. Game Test подтвердил загрузку дома из data-пака, 200 предметов материалов по реальному реестру (настенный факел → `minecraft:torch`), точное совпадение каждого блока в четырёх ориентациях с отражением, `canSurvive` для всех блоков, парность кроватей и двери, а также отказ площадки из-за сундука, дыры и воды под фундаментом и занятого объёма.
+
+Дефектов не обнаружено. Не проверены: установка в естественной деревне, неровный рельеф, выгрузка чанка во время установки, клиентский вид дома.
