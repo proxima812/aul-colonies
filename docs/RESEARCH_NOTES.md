@@ -1,5 +1,26 @@
 # Изученные решения сторонних проектов
 
+## Сохранение резервов между перезапусками — 2026-12-07
+
+Изучены [StandardRequestManager](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/manager/StandardRequestManager.java) (`serializeNBT`/`deserializeNBT`, `executeDeserializationStepOrMarkForUpdate`, `updateIfRequired`, `reset`) и [UpdateHandler](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/handlers/UpdateHandler.java) (`UPDATE_STEPS`, `getCurrentVersion`, `handleUpdate`) ветки `version/main`.
+
+Как это устроено в MineColonies. Система запросов сохраняется целиком внутри данных колонии: номер версии, хранилища запросов и резолверов, назначения. Если какой-то ключ не читается, менеджер помечает себя к обновлению (`version = -1`). Если версия ниже текущей, `reset` пересоздаёт хранилища с нуля и прогоняет шаги `UpdateHandler` — на практике данные запросов теряются. После чтения удаляются запросы без назначенного резолвера.
+
+Что взяли:
+
+- Резервы хранятся вместе с остальными данными поселения, а не в отдельном файле.
+- После загрузки — обязательная очистка и перепроверка. У нас это сверка с фактическими остатками.
+- Версия формата и последовательные шаги обновления.
+
+Что сделали иначе:
+
+- Нет молчаливого сброса: ошибочные и будущие схемы переводят сохранения в защитный режим, исходный файл и копия не меняются (принято в проекте с первой схемы).
+- Миграция 3→4 сохраняет все данные.
+- Сохраняются только резервы задач. Резервы потребностей пересчитываются детерминированным планировщиком, поэтому не нужна сериализация резолверов и их назначений.
+- ID — монотонный счётчик в файле, а не токены-UUID. Счётчик задаёт порядок создания и детерминированный порядок урезания.
+
+Реализацию токенов (`StandardToken`) по ожидаемому пути найти не удалось: в `core/colony/requestsystem` нет каталога `token`, поэтому способ генерации токенов не подтверждён. Код MineColonies не копировался (GPL-3.0, у нас MIT).
+
 ## Потребности и резервирование — 2026-12-07
 
 Изучены [RequestState](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/api/colony/requestsystem/request/RequestState.java), [IRequestResolver](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/api/colony/requestsystem/resolver/IRequestResolver.java) (`getPriority`, `getSuitabilityMetric`, `canResolveRequest`), запросы [Food](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/api/colony/requestsystem/requestable/Food.java)/[Stack](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/api/colony/requestsystem/requestable/Stack.java)/[Burnable](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/api/colony/requestsystem/requestable/Burnable.java) и [AbstractWarehouseRequestResolver](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/core/AbstractWarehouseRequestResolver.java). Оттуда взяты идеи: запрос — это вид предмета, количество и минимум; исполнитель выбирается по приоритету; склад суммирует остатки всех складов колонии. Не перенесены 13 состояний жизненного цикла, токены, цепочки последующих запросов и резолверы-объекты: у нас один журнал резервов поверх фактических остатков и детерминированный планировщик. Код MineColonies не копировался.

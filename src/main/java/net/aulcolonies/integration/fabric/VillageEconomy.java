@@ -4,10 +4,16 @@ import net.aulcolonies.economy.ItemCatalog;
 import net.aulcolonies.economy.MaterialRequest;
 import net.aulcolonies.economy.NeedPlanner;
 import net.aulcolonies.economy.NeedPolicy;
+import net.aulcolonies.economy.ReservationJournal;
 import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
+import net.aulcolonies.village.VillageManager;
+import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.warehouse.WarehouseJournal;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -22,10 +28,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Тонкий адаптер экономики к миру: фактические остатки из {@link WarehouseStock}, число жителей
- * из загруженных сущностей, журналы резервов по поселениям. Журналы живут только в памяти сессии.
+ * из загруженных сущностей, журналы резервов по поселениям. Резервы задач сохраняются через
+ * {@link ReservationJournal} единого SavedData; после загрузки они сверяются с остатками, только когда
+ * все склады поселения загружены (чанки принудительно не загружаются).
  */
 public final class VillageEconomy {
     /** Явно вредная еда не засчитывается в запас; список минимальный и будет уточняться. */
@@ -48,14 +57,64 @@ public final class VillageEconomy {
      * посчитанное в этой сессии число жителей (0, если поселение ещё не видели загруженным).
      */
     public record Report(Village village, int population, boolean residentsLoaded, WarehouseStock.Snapshot stock,
-                         NeedPlanner.Result plan, ReservationLedger ledger) {}
+                         NeedPlanner.Result plan, ReservationLedger ledger) {
+        /** Все склады загружены: остатки известны полностью и сверка допустима. */
+        public boolean stockComplete() { return stock.unloaded() == 0; }
+    }
 
-    private final Map<VillageId, ReservationLedger> ledgers = new HashMap<>();
+    /** Состояние сверки восстановленных резервов: ещё ждёт складов или выполнена с такими изменениями. */
+    public record LoadCheck(boolean pending, List<ReservationLedger.Trim> trims) {
+        public LoadCheck { trims = List.copyOf(trims); }
+    }
+
+    /** Период фоновой попытки сверки восстановленных резервов, тики. */
+    static final int LOAD_CHECK_INTERVAL = 20;
+
+    private final ReservationJournal journal;
     private final Map<VillageId, List<MaterialRequest>> construction = new HashMap<>();
     private final Map<VillageId, Integer> population = new HashMap<>();
+    private final Map<VillageId, List<ReservationLedger.Trim>> loadTrims = new HashMap<>();
+    private int ticks;
+
+    /** Журнал только в памяти (изолированные тесты). */
+    public VillageEconomy() { this(new ReservationJournal()); }
+
+    public VillageEconomy(ReservationJournal journal) { this.journal = Objects.requireNonNull(journal, "journal"); }
 
     public ReservationLedger ledger(VillageId id) {
-        return ledgers.computeIfAbsent(Objects.requireNonNull(id, "id"), ignored -> new ReservationLedger());
+        return journal.ledger(Objects.requireNonNull(id, "id").value());
+    }
+
+    /** Попадут ли резервы задач в файл мира. */
+    public boolean persistent() { return journal.persistent(); }
+
+    /** Результат сверки после загрузки; пустой, если у поселения не было сохранённых резервов. */
+    public Optional<LoadCheck> loadCheck(VillageId id) {
+        if (journal.unverified().contains(id.value())) return Optional.of(new LoadCheck(true, List.of()));
+        return Optional.ofNullable(loadTrims.get(id)).map(trims -> new LoadCheck(false, trims));
+    }
+
+    /**
+     * Фоновая сверка восстановленных резервов. Для каждого непроверенного поселения остатки читаются без
+     * загрузки чанков; пока хоть одна пара выгружена, резервы не трогаются.
+     */
+    public void tick(MinecraftServer server, VillageManager villages, WarehouseJournal warehouses) {
+        if (++ticks % LOAD_CHECK_INTERVAL != 0 || !warehouses.writable()) return;
+        for (UUID pending : journal.unverified()) {
+            var village = villages.find(new VillageId(pending));
+            if (village.isEmpty()) continue;
+            var id = Identifier.tryParse(village.get().center().dimension());
+            var level = id == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
+            if (level != null) verifyAfterLoad(village.get(), WarehouseStock.read(level, village.get(), warehouses));
+        }
+    }
+
+    private void verifyAfterLoad(Village village, WarehouseStock.Snapshot stock) {
+        if (stock.unloaded() > 0 || !journal.unverified().contains(village.id().value())) return;
+        var trims = ledger(village.id()).reconcile(stockById(stock));
+        journal.verified(village.id().value());
+        loadTrims.put(village.id(), trims);
+        ModConstants.LOGGER.info("[AUL Colonies] Restored reservations reconciled for {}: {} change(s)", village.id().value(), trims.size());
     }
 
     /** Точка подключения будущего строителя: текущая ведомость материалов поселения. */
@@ -73,7 +132,8 @@ public final class VillageEconomy {
         int residents = population.getOrDefault(village.id(), 0);
         var needs = NeedPolicy.needs(residents, CATALOG, construction(village.id()));
         var ledger = ledger(village.id());
-        var plan = NeedPlanner.plan(needs, stockById(stock), ledger);
+        verifyAfterLoad(village, stock);
+        var plan = NeedPlanner.plan(needs, stockById(stock), ledger, stock.unloaded() == 0);
         return new Report(village, residents, loaded, stock, plan, ledger);
     }
 

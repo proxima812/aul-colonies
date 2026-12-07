@@ -46,6 +46,29 @@ class NeedPlannerTest {
         assertTrue(result.trims().isEmpty());
     }
 
+    @Test void incompleteStockNeverTrimsOrPreempts() {
+        var ledger = new ReservationLedger();
+        var full = Map.of("minecraft:bread", 10L, "minecraft:oak_log", 20L);
+        ledger.reserve("task:build:1", 400, "minecraft:oak_log", 15, full);
+        NeedPlanner.plan(NeedPolicy.needs(1, CATALOG, List.of()), full, ledger);
+        assertEquals(4, ledger.reservedBy("need:food"));
+        var before = ledger.reservations();
+        // Склад с брёвнами выгружен: известна только часть остатков.
+        var partial = Map.of("minecraft:bread", 10L);
+        var construction = NeedPolicy.needs(1, CATALOG, List.of(new MaterialRequest("x", "minecraft:bread", 9, 500)));
+        var result = NeedPlanner.plan(construction, partial, ledger, false);
+        assertTrue(result.trims().isEmpty(), "Unknown stock must not trim");
+        assertEquals(15, ledger.reservedBy("task:build:1"), "Task reservation survives incomplete stock");
+        assertEquals(4, ledger.reservedBy("need:food"), "No preemption without complete stock");
+        assertEquals(6, ledger.reservedBy("need:construction/x"), "Only free known stock is taken");
+        assertTrue(ledger.reservations().containsAll(before));
+        // Склады снова загружены: обычная сверка и вытеснение.
+        NeedPlanner.plan(construction, full, ledger, true);
+        assertEquals(9, ledger.reservedBy("need:construction/x"));
+        assertEquals(1, ledger.reservedBy("need:food"));
+        assertEquals(15, ledger.reservedBy("task:build:1"));
+    }
+
     @Test void repeatedPlanningIsIdempotent() {
         var ledger = new ReservationLedger();
         var stock = Map.of("minecraft:bread", 50L, "minecraft:oak_log", 50L);

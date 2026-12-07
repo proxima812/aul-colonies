@@ -109,7 +109,7 @@ class ContainerRegistryTest {
     }
 
     @Test void schema3RoundTripsContainersAndRejectsInvalidEntries() {
-        var snapshot = new VillageSnapshot(3, List.of(village(HOME, OVERWORLD), village(OTHER, OVERWORLD)), List.of(),
+        var snapshot = new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of(village(HOME, OVERWORLD), village(OTHER, OVERWORLD)), List.of(),
                 List.of(pair(HOME, 0, 0), single(OTHER, 4, 4)));
         var json = encoded(snapshot);
         assertEquals(snapshot, VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
@@ -137,7 +137,7 @@ class ContainerRegistryTest {
     @Test void schema3RejectsTooManyContainersForOneVillage() {
         var containers = new java.util.ArrayList<SettlementContainer>();
         for (int i = 0; i <= ContainerRegistry.MAX_PER_VILLAGE; i++) containers.add(single(HOME, i * 2, 0));
-        var json = encoded(new VillageSnapshot(3, List.of(village(HOME, OVERWORLD)), List.of(), containers.subList(0, ContainerRegistry.MAX_PER_VILLAGE)));
+        var json = encoded(new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of(village(HOME, OVERWORLD)), List.of(), containers.subList(0, ContainerRegistry.MAX_PER_VILLAGE)));
         assertTrue(VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, json).isSuccess());
         var extra = VillageSnapshot.CONTAINER.encodeStart(JsonOps.INSTANCE, containers.getLast()).getOrThrow();
         json.getAsJsonArray("containers").add(extra);
@@ -150,8 +150,8 @@ class ContainerRegistryTest {
         assertFalse(json.has("containers"));
         assertEquals(v2, VillageSnapshot.V2_CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
         assertTrue(VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, json).isError(), "current reader must not accept schema 2");
-        var current = encoded(new VillageSnapshot(3, List.of(village(HOME, OVERWORLD)), List.of(), List.of()));
-        assertTrue(VillageSnapshot.V2_CODEC.parse(JsonOps.INSTANCE, current).isError(), "schema 2 reader must not accept schema 3");
+        var current = encoded(new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of(village(HOME, OVERWORLD)), List.of(), List.of()));
+        assertTrue(VillageSnapshot.V2_CODEC.parse(JsonOps.INSTANCE, current).isError(), "schema 2 reader must not accept the current schema");
         assertTrue(VillageSnapshot.LEGACY_CODEC.parse(JsonOps.INSTANCE, json).isError());
     }
 

@@ -305,12 +305,14 @@ public final class AulCommands {
             return 0;
         }
         var report = economy.orElseThrow().evaluate(source.getLevel(), found.orElseThrow(), session.warehouses());
+        String storage = economy.orElseThrow().persistent() ? "резервы задач в файле мира, need — пересчёт" : "только память сессии";
         var stock = report.stock();
         var reservations = report.ledger().reservations();
         source.sendSuccess(() -> Component.literal("AUL Colonies: потребности " + report.village().id().value()
                 + " | жителей=" + report.population() + (report.residentsLoaded() ? "" : " (центр выгружен, последнее значение)")
                 + " | пар доступно=" + stock.available() + " | выгружено=" + stock.unloaded() + " | недоступно=" + stock.unavailable()
-                + " | резервов=" + reservations.size() + " | хранение резервов: только память сессии"), false);
+                + " | резервов=" + reservations.size() + " | хранение резервов: " + storage), false);
+        reportLoadCheck(source, economy.orElseThrow().loadCheck(report.village().id()), stock);
         for (var status : report.plan().needs()) {
             var need = status.need();
             source.sendSuccess(() -> Component.literal(need.kind() + " " + need.id() + " [приоритет " + need.priority() + "] ("
@@ -332,6 +334,22 @@ public final class AulCommands {
             source.sendSuccess(() -> Component.literal("... ещё резервов: " + (reservations.size() - MAX_RESERVATION_LINES)), false);
         }
         return Command.SINGLE_SUCCESS;
+    }
+
+    /** Сверка резервов, восстановленных из файла: ожидание складов или итог с изменениями. */
+    private static void reportLoadCheck(CommandSourceStack source, java.util.Optional<net.aulcolonies.integration.fabric.VillageEconomy.LoadCheck> check,
+                                        WarehouseStock.Snapshot stock) {
+        if (check.isEmpty()) return;
+        if (check.get().pending()) {
+            source.sendSuccess(() -> Component.literal("сверка после загрузки: ожидает загрузки складов (выгружено=" + stock.unloaded()
+                    + "), резервы не урезаются"), false);
+            return;
+        }
+        if (check.get().trims().isEmpty()) source.sendSuccess(() -> Component.literal("сверка после загрузки: расхождений нет"), false);
+        for (var trim : check.get().trims()) {
+            source.sendSuccess(() -> Component.literal("сверка после загрузки: " + trim.before().owner() + " " + trim.before().itemId()
+                    + " " + trim.before().count() + " -> " + trim.after()), false);
+        }
     }
 
     private static long distanceSquared(VillageLocation center, VillageLocation point) {

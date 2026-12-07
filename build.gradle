@@ -155,6 +155,21 @@ if (roleTagProbePhase.isPresent()) {
     }
 }
 
+// Резервы задач между отдельными JVM (схема 4, миграция настоящего файла схемы 3); только build/run/reservationProbe.
+def reservationProbePhase = providers.gradleProperty('reservationProbe')
+if (reservationProbePhase.isPresent()) {
+    def phase = reservationProbePhase.get()
+    if (!(phase in ['seed', 'write', 'read', 'reconcile'])) throw new GradleException('Unknown reservationProbe phase')
+    loom.runs {
+        reservationProbe {
+            server()
+            source sourceSets.gametest
+            runDir 'build/run/reservationProbe'
+            vmArg "-Daul.reservationProbe=${phase}"
+        }
+    }
+}
+
 //Маршрут от складов к дороге и сравнение соседних ванильных кусков с миром без складов; только build/run.
 def neighborProbePhase = providers.gradleProperty('warehouseNeighborProbe')
 if (neighborProbePhase.isPresent()) {

@@ -25,13 +25,13 @@ public final class ModBootstrap {
     private final Map<MinecraftServer, ServerSession> sessions = new IdentityHashMap<>();
     private final Function<MinecraftServer, ServerSession> sessionFactory;
     private final Map<MinecraftServer, DiscoveryQueue<VillageDiscovery.ChunkRef>> pendingChunks = new IdentityHashMap<>();
-    /** Резервы только в памяти: освобождаются вместе с сессией, persistence пока нет. */
+    /** Адаптер экономики сессии; резервы задач хранятся в журнале сессии (SavedData), а не здесь. */
     private final Map<MinecraftServer, VillageEconomy> economies = new IdentityHashMap<>();
 
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
         this(config, version, minecraftVersion, server -> {
             var loaded = VillageSavedData.open(server);
-            return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic(), loaded.warehouses());
+            return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic(), loaded.warehouses(), loaded.reservations());
         });
     }
 
@@ -51,7 +51,7 @@ public final class ModBootstrap {
         }
         var session = sessionFactory.apply(server);
         sessions.put(server, session);
-        economies.put(server, new VillageEconomy());
+        economies.put(server, new VillageEconomy(session.reservations()));
         var pending = pendingChunks.remove(server);
         if (pending != null) pending.snapshot().forEach(ref -> {
             session.discovery().loaded(ref); session.warehouseMonitor().loaded(ref);
@@ -102,6 +102,8 @@ public final class ModBootstrap {
     public void tick(MinecraftServer server) {
         var session = sessions.get(server);
         if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
+        var economy = economies.get(server);
+        if (session != null && economy != null) economy.tick(server, session.villages(), session.warehouses());
     }
 
     public Optional<VillageEconomy> economy(MinecraftServer server) {
