@@ -8,6 +8,10 @@
 
 В [MineColonies Tree.java](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/src/main/java/com/minecolonies/core/entity/ai/workers/util/Tree.java#L3186) проверка естественной листвы и поиск связанных брёвен выполняются отдельно. Поэтому признак естественного дерева проверяется независимо от разрешения на удаление всех найденных брёвен. В AUL Colonies добавлена собственная проверка связанных брёвен перед изменением блока, в том числе на соприкосновение с материалами построек из расширяемого тега. Определение тега сверено с [Fabric Wiki для 1.21.11](https://wiki.fabricmc.net/tutorial:tags).
 
+## Застревание в пути и недостижимые цели — 2026-12-07
+
+В [MineColonies PathingStuckHandler.java](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/pathfinding/navigation/PathingStuckHandler.java) застревание определяется по отсутствию продвижения по узлам пути, а общий срок растёт с расстоянием до цели. Дальше идёт эскалация: пропуск узла, перерасчёт, отход в сторону, телепорт, лестницы и мосты из листвы, ломание блоков. Лесоруб из [EntityAIWorkLumberjack.java](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIWorkLumberjack.java) считает листву проходимой и срубает её на пути. Явного списка недостижимых деревьев в просмотренной части файла нет. Для AUL Colonies взята только идея признака «нет продвижения»: собственный `WalkProgress` прекращает переход, если житель не приблизился к цели на блок, после чего цель временно исключается. Телепорт, установка и ломание блоков не переносились: житель не меняет чужие блоки. Ванильная память `CANT_REACH_WALK_TARGET_SINCE` не подходит, потому что путь к твёрдой цели (бревно, сундук) никогда не достигает самого блока. Код MineColonies не копировался.
+
 ## Идентичность поселения и доступность — 2026-11-16
 
 В том же закреплённом MineColonies `3438c06fc92947b28bbd2fda29f00e207b967a22` изучен
