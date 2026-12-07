@@ -3,10 +3,15 @@ package net.aulcolonies;
 import net.aulcolonies.persistence.VillageSavedData;
 import net.aulcolonies.persistence.VillageSnapshot;
 import net.aulcolonies.village.*;
+import net.aulcolonies.warehouse.ContainerRegistry;
+import net.aulcolonies.warehouse.SettlementContainer;
+import net.aulcolonies.warehouse.WarehousePlan;
+import net.aulcolonies.worldgen.WarehousePlanner;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.world.level.storage.DimensionDataStorage;
@@ -16,6 +21,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -51,7 +58,7 @@ public final class VillagePersistenceGameTest {
             if (expected) {
                 var saved = Files.readAllBytes(file);
                 var nextRoot = NbtIo.readCompressed(file, net.minecraft.nbt.NbtAccounter.create(1_048_576));
-                helper.assertTrue(nextRoot.getCompound("data").orElseThrow().getIntOr("schemaVersion", -1) == 2, "Migration must actually write schema 2");
+                helper.assertTrue(nextRoot.getCompound("data").orElseThrow().getIntOr("schemaVersion", -1) == VillageSnapshot.SCHEMA_VERSION, "Migration must actually write the current schema");
                 try (var storage = storage(helper, directory)) {
                     helper.assertTrue(VillageSavedData.open(storage, file).available(), "Schema 2 must reopen");
                     storage.saveAndJoin();
@@ -66,6 +73,69 @@ public final class VillagePersistenceGameTest {
         }
         helper.succeed();
     }
+    @GameTest
+    public void realSchema2MigrationKeepsPlansAndPersistsContainers(GameTestHelper helper) throws IOException {
+        var base = FabricLoader.getInstance().getGameDir().resolve("migration-v2-cases");
+        Files.createDirectories(base);
+        var dimension = "minecraft:overworld";
+        var village = new Village(new VillageId(new UUID(41, 42)), new VillageLocation(dimension, 2, 63, 2), 32, Set.of(), VillageState.ACTIVE, 7);
+        var layout = new WarehousePlanner.Result(List.of(new WarehousePlanner.Site(0, 63, 0, 0, 0),
+                new WarehousePlanner.Site(20, 64, 0, 1, 1), new WarehousePlanner.Site(40, 65, 0, 2, 2)),
+                WarehousePlanner.Reason.READY, Map.of(), 3, 165, 156);
+        var plan = new WarehousePlan(WarehousePlan.keyId(dimension, "minecraft:village_plains", 0, 0), dimension, "minecraft:village_plains",
+                0, 0, 1, 2, 63, 2, layout, List.of(WarehousePlan.Inspection.VERIFIED, WarehousePlan.Inspection.UNCHECKED,
+                WarehousePlan.Inspection.DAMAGED), Optional.of(village.id().value()));
+        var container = new SettlementContainer(village.id().value(),
+                List.of(new VillageLocation(dimension, 5, 64, 9), new VillageLocation(dimension, 6, 64, 9)));
+        for (String kind : List.of("clean", "matching-backup", "different-backup", "v2-with-containers")) {
+            var directory = Files.createTempDirectory(base, kind + "-");
+            var file = directory.resolve(VillageSavedData.ID + ".dat");
+            var payload = (CompoundTag) VillageSnapshot.V2_CODEC.encodeStart(NbtOps.INSTANCE,
+                    new VillageSnapshot(2, List.of(village), List.of(plan))).getOrThrow();
+            if (kind.equals("v2-with-containers")) payload.put("containers", new ListTag());
+            var root = new CompoundTag(); root.put("data", payload); NbtIo.writeCompressed(root, file);
+            var original = Files.readAllBytes(file);
+            var backup = VillageSavedData.backupPath(file, 2);
+            if (kind.equals("matching-backup")) Files.write(backup, original);
+            if (kind.equals("different-backup")) Files.write(backup, new byte[]{9, 8, 7});
+            boolean expected = kind.equals("clean") || kind.equals("matching-backup");
+            try (var storage = storage(helper, directory)) {
+                var loaded = VillageSavedData.open(storage, file);
+                helper.assertTrue(loaded.available() == expected && loaded.warehouses().containers().writable() == expected,
+                        "Schema 2 migration availability: " + kind + " / " + loaded.diagnostic());
+                if (expected) {
+                    helper.assertTrue(loaded.diagnostic().equals("migrated 2->3"), "Diagnostic: " + loaded.diagnostic());
+                    helper.assertTrue(loaded.villages().villages().equals(List.of(village)) && loaded.warehouses().plans().equals(List.of(plan))
+                            && loaded.warehouses().containers().containers().isEmpty(), "Migration must keep villages and plans exactly");
+                    helper.assertTrue(Arrays.equals(original, Files.readAllBytes(file)), "Opening must not overwrite v2 before save");
+                    helper.assertTrue(Arrays.equals(original, Files.readAllBytes(backup)), "Backup must be byte-identical v2");
+                    helper.assertTrue(loaded.warehouses().containers().register(container) == ContainerRegistry.Change.ADDED, "Register after migration");
+                }
+                storage.saveAndJoin();
+            }
+            if (expected) {
+                var nextRoot = NbtIo.readCompressed(file, net.minecraft.nbt.NbtAccounter.create(1_048_576));
+                helper.assertTrue(nextRoot.getCompound("data").orElseThrow().getIntOr("schemaVersion", -1) == 3, "Migration must write schema 3");
+                var saved = Files.readAllBytes(file);
+                try (var storage = storage(helper, directory)) {
+                    var reopened = VillageSavedData.open(storage, file);
+                    helper.assertTrue(reopened.available() && reopened.diagnostic().equals("ready"), "Schema 3 must reopen");
+                    helper.assertTrue(reopened.warehouses().containers().containers().equals(List.of(container))
+                            && reopened.warehouses().plans().equals(List.of(plan)), "Containers and plans must survive the disk round trip");
+                    storage.saveAndJoin();
+                }
+                helper.assertTrue(Arrays.equals(saved, Files.readAllBytes(file)), "Read-only reopen must not rewrite schema 3");
+                helper.assertTrue(Arrays.equals(original, Files.readAllBytes(backup)), "Restart must not replace the v2 backup");
+                helper.assertTrue(Files.notExists(VillageSavedData.backupPath(file)), "Schema 2 migration must not create a v1 backup");
+            } else {
+                helper.assertTrue(Arrays.equals(original, Files.readAllBytes(file)), "Failed migration must preserve original: " + kind);
+                if (kind.equals("different-backup")) helper.assertTrue(Arrays.equals(new byte[]{9, 8, 7}, Files.readAllBytes(backup)), "Different backup must survive");
+                if (kind.equals("v2-with-containers")) helper.assertTrue(Files.notExists(backup), "Invalid v2 must not produce a trusted backup");
+            }
+        }
+        helper.succeed();
+    }
+
     @GameTest
     public void diskRoundTripAndCorruptOriginalProtection(GameTestHelper helper) throws IOException {
         var base = FabricLoader.getInstance().getGameDir().resolve("persistence-cases");

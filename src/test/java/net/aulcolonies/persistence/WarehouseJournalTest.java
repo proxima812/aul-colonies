@@ -74,7 +74,7 @@ class WarehouseJournalTest {
         }
     }
     @Test void rootRequiresPlansAndRejectsDuplicatesUnknownLinksAndFutureSchemas() {
-        var snapshot = new VillageSnapshot(2, List.of(), List.of(fixture()));
+        var snapshot = new VillageSnapshot(3, List.of(), List.of(fixture()));
         var encoded = VillageSnapshot.CODEC.encodeStart(JsonOps.INSTANCE, snapshot).getOrThrow().getAsJsonObject();
         assertEquals(snapshot, VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow());
         var missing = encoded.deepCopy(); missing.remove("warehousePlans");
@@ -83,13 +83,13 @@ class WarehouseJournalTest {
         assertTrue(VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, duplicate).isError());
         var linked = encoded.deepCopy(); linked.getAsJsonArray("warehousePlans").get(0).getAsJsonObject().addProperty("villageId", new UUID(8, 9).toString());
         assertTrue(VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, linked).isError());
-        var future = encoded.deepCopy(); future.addProperty("schemaVersion", 3);
+        var future = encoded.deepCopy(); future.addProperty("schemaVersion", 4);
         assertTrue(VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, future).isError());
         assertTrue(VillageSnapshot.LEGACY_CODEC.parse(JsonOps.INSTANCE, encoded).isError());
         var villageId = new UUID(9, 10);
         var village = new net.aulcolonies.village.Village(new net.aulcolonies.village.VillageId(villageId),
                 new net.aulcolonies.village.VillageLocation("minecraft:overworld", 2, 63, 2), 32, java.util.Set.of(), net.aulcolonies.village.VillageState.ACTIVE, 0);
-        var validAssociation = new VillageSnapshot(2, List.of(village), List.of(fixture().withVillage(Optional.of(villageId))));
+        var validAssociation = new VillageSnapshot(3, List.of(village), List.of(fixture().withVillage(Optional.of(villageId))));
         var validJson = VillageSnapshot.CODEC.encodeStart(JsonOps.INSTANCE, validAssociation).getOrThrow().getAsJsonObject();
         assertEquals(validAssociation, VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, validJson).getOrThrow());
         validJson.getAsJsonArray("villages").get(0).getAsJsonObject().getAsJsonObject("center").addProperty("dimension", "minecraft:the_nether");

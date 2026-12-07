@@ -7,6 +7,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Blocks;
 import net.aulcolonies.citizen.CitizenRoles;
 import net.minecraft.world.entity.Display;
 import net.minecraft.server.level.FullChunkStatus;
@@ -31,6 +34,10 @@ public final class FabricEventHandlers {
             for (var passenger : java.util.List.copyOf(entity.getPassengers())) {
                 if (passenger instanceof Display.TextDisplay text && text.getTags().contains(CitizenRoles.DISPLAY_MARKER)) text.discard();
             }
+        });
+        // Остальные виды разрушения контейнеров обнаруживаются при следующем обращении.
+        PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
+            if (world instanceof ServerLevel level && state.is(Blocks.CHEST)) bootstrap.chestBroken(level, pos);
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 AulCommands.register(dispatcher, bootstrap));

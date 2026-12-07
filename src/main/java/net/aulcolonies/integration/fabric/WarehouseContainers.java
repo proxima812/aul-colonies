@@ -15,11 +15,16 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 
-/** Общие адреса и правила доступа для учёта и доставки. */
-record WarehouseContainers(List<Pair> pairs, List<Box> reserved) {
+/**
+ * Общие адреса и правила доступа для учёта и доставки: пары сундуков сгенерированных складов
+ * и вручную зарегистрированные контейнеры. Склады и контейнеры других поселений — запретная зона.
+ */
+record WarehouseContainers(List<Pair> pairs, List<Box> reserved, Set<BlockPos> foreign) {
     static WarehouseContainers forVillage(Village village, WarehouseJournal journal) {
         var pairs = new LinkedHashMap<BlockPos, Pair>();
         var reserved = new ArrayList<Box>();
@@ -44,11 +49,31 @@ record WarehouseContainers(List<Pair> pairs, List<Box> reserved) {
                 }
             }
         }
-        return new WarehouseContainers(List.copyOf(pairs.values()), List.copyOf(reserved));
+        var foreign = new HashSet<BlockPos>();
+        for (var container : journal.containers().containers()) {
+            if (!container.dimension().equals(dimension)) continue;
+            var blocks = container.blocks().stream().map(block -> new BlockPos(block.x(), block.y(), block.z())).toList();
+            if (!container.villageId().equals(owner)) {
+                foreign.addAll(blocks);
+                continue;
+            }
+            var first = blocks.getFirst();
+            if (!pairs.containsKey(first)) pairs.put(first, Pair.registered(first, blocks.getLast()));
+        }
+        return new WarehouseContainers(List.copyOf(pairs.values()), List.copyOf(reserved), Set.copyOf(foreign));
     }
 
     boolean isReserved(BlockPos pos) {
-        return reserved.stream().anyMatch(box -> contains(box, pos));
+        return foreign.contains(pos) || reserved.stream().anyMatch(box -> contains(box, pos));
+    }
+
+    /** Блок входит в сгенерированный склад любого поселения (такие сундуки нельзя регистрировать вручную). */
+    static boolean insideGeneratedWarehouse(WarehouseJournal journal, String dimension, BlockPos pos) {
+        for (var plan : journal.plans()) {
+            if (!plan.dimension().equals(dimension)) continue;
+            for (var site : plan.layout().sites()) if (contains(site.box(), pos)) return true;
+        }
+        return false;
     }
 
     static boolean contains(Box box, BlockPos pos) {
@@ -64,11 +89,42 @@ record WarehouseContainers(List<Pair> pairs, List<Box> reserved) {
         var leftChunk = level.getChunkSource().getChunkNow(left.getX() >> 4, left.getZ() >> 4);
         var rightChunk = level.getChunkSource().getChunkNow(right.getX() >> 4, right.getZ() >> 4);
         if (leftChunk == null || rightChunk == null) return Access.UNLOADED;
+        if (pair.registered()) return openRegistered(level, pair, leftChunk, rightChunk);
         if (!validHalf(leftChunk, left, pair.facing(), ChestType.LEFT)
                 || !validHalf(rightChunk, right, pair.facing(), ChestType.RIGHT)) return Access.UNAVAILABLE;
         var container = ChestBlock.getContainer((ChestBlock) Blocks.CHEST, leftChunk.getBlockState(left), level, left, false);
         return container != null && container.getContainerSize() == 54
                 ? new Access(Status.AVAILABLE, container) : Access.UNAVAILABLE;
+    }
+
+    /**
+     * Зарегистрированный сундук проверяется при каждом обращении: разрушенный, заменённый,
+     * сундук с таблицей лута или пристроенная незарегистрированная половина дают UNAVAILABLE.
+     */
+    private static Access openRegistered(ServerLevel level, Pair pair, LevelChunk leftChunk, LevelChunk rightChunk) {
+        var left = pair.left();
+        var state = leftChunk.getBlockState(left);
+        if (!usableChest(leftChunk, left)) return Access.UNAVAILABLE;
+        if (pair.single()) {
+            if (state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) return Access.UNAVAILABLE;
+        } else {
+            var right = pair.right();
+            if (state.getValue(ChestBlock.TYPE) == ChestType.SINGLE || !usableChest(rightChunk, right)
+                    || !left.relative(ChestBlock.getConnectedDirection(state)).equals(right)
+                    || !right.relative(ChestBlock.getConnectedDirection(rightChunk.getBlockState(right))).equals(left)) {
+                return Access.UNAVAILABLE;
+            }
+        }
+        var container = ChestBlock.getContainer((ChestBlock) Blocks.CHEST, state, level, left, false);
+        return container != null && container.getContainerSize() == (pair.single() ? 27 : 54)
+                ? new Access(Status.AVAILABLE, container) : Access.UNAVAILABLE;
+    }
+
+    /** Ванильный сундук без неразвёрнутой таблицы лута (чтение не должно её открывать). */
+    static boolean usableChest(LevelChunk chunk, BlockPos position) {
+        return chunk.getBlockState(position).is(Blocks.CHEST)
+                && chunk.getBlockEntity(position, LevelChunk.EntityCreationType.CHECK) instanceof ChestBlockEntity chest
+                && chest.getLootTable() == null;
     }
 
     private static boolean validHalf(LevelChunk chunk, BlockPos position, Direction facing, ChestType type) {
@@ -80,8 +136,12 @@ record WarehouseContainers(List<Pair> pairs, List<Box> reserved) {
                 && chest.getLootTable() == null;
     }
 
-    record Pair(BlockPos left, BlockPos right, Direction facing) {
+    /** Для зарегистрированного контейнера {@code facing == null}; у одиночного сундука {@code left == right}. */
+    record Pair(BlockPos left, BlockPos right, Direction facing, boolean registered) {
+        Pair(BlockPos left, BlockPos right, Direction facing) { this(left, right, facing, false); }
+        static Pair registered(BlockPos first, BlockPos second) { return new Pair(first, second, null, true); }
         boolean includes(BlockPos pos) { return left.equals(pos) || right.equals(pos); }
+        boolean single() { return left.equals(right); }
     }
 
     enum Status { AVAILABLE, UNLOADED, UNAVAILABLE }

@@ -20,7 +20,8 @@
       "net.aulcolonies.VillageSimulationAnchorsGameTest",
       "net.aulcolonies.ConstructionGameTest",
       "net.aulcolonies.ProtectedBlocksGameTest",
-      "net.aulcolonies.LumberjackPathGameTest"
+      "net.aulcolonies.LumberjackPathGameTest",
+      "net.aulcolonies.SettlementContainerGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
