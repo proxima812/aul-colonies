@@ -3,6 +3,7 @@ package net.aulcolonies.core;
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.persistence.VillageSavedData;
 import net.aulcolonies.integration.fabric.VillageDiscovery;
+import net.aulcolonies.integration.fabric.VillageEconomy;
 import net.aulcolonies.village.DiscoveryQueue;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -22,6 +23,8 @@ public final class ModBootstrap {
     private final Map<MinecraftServer, ServerSession> sessions = new IdentityHashMap<>();
     private final Function<MinecraftServer, ServerSession> sessionFactory;
     private final Map<MinecraftServer, DiscoveryQueue<VillageDiscovery.ChunkRef>> pendingChunks = new IdentityHashMap<>();
+    /** Резервы только в памяти: освобождаются вместе с сессией, persistence пока нет. */
+    private final Map<MinecraftServer, VillageEconomy> economies = new IdentityHashMap<>();
 
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
         this(config, version, minecraftVersion, server -> {
@@ -46,6 +49,7 @@ public final class ModBootstrap {
         }
         var session = sessionFactory.apply(server);
         sessions.put(server, session);
+        economies.put(server, new VillageEconomy());
         var pending = pendingChunks.remove(server);
         if (pending != null) pending.snapshot().forEach(ref -> {
             session.discovery().loaded(ref); session.warehouseMonitor().loaded(ref);
@@ -60,6 +64,7 @@ public final class ModBootstrap {
 
     public void stop(MinecraftServer server) {
         pendingChunks.remove(server);
+        economies.remove(server);
         if (sessions.remove(server) != null) {
             ModConstants.LOGGER.info("[AUL Colonies] Server session released");
         }
@@ -89,6 +94,10 @@ public final class ModBootstrap {
     public void tick(MinecraftServer server) {
         var session = sessions.get(server);
         if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
+    }
+
+    public Optional<VillageEconomy> economy(MinecraftServer server) {
+        return Optional.ofNullable(economies.get(server));
     }
 
     public String version() { return version; }
