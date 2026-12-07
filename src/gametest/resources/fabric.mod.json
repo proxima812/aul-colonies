@@ -6,7 +6,7 @@
   "environment": "*",
   "license": "MIT",
   "entrypoints": {
-    "main": ["net.aulcolonies.PersistenceProcessProbe", "net.aulcolonies.NaturalVillageProbe", "net.aulcolonies.WarehouseProcessProbe", "net.aulcolonies.WarehouseJournalProcessProbe"],
+    "main": ["net.aulcolonies.PersistenceProcessProbe", "net.aulcolonies.NaturalVillageProbe", "net.aulcolonies.WarehouseProcessProbe", "net.aulcolonies.WarehouseJournalProcessProbe", "net.aulcolonies.RoleTagProcessProbe"],
     "fabric-gametest": [
       "net.aulcolonies.FoundationGameTest",
       "net.aulcolonies.VillageRegistryGameTest",
@@ -15,11 +15,13 @@
       "net.aulcolonies.GlassWarehouseGameTest",
       "net.aulcolonies.WarehousePlannerGameTest",
       "net.aulcolonies.LumberjackGameTest",
-      "net.aulcolonies.FarmerGameTest"
+      "net.aulcolonies.FarmerGameTest",
+      "net.aulcolonies.RoleTagGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
-      "net.aulcolonies.GlassWarehouseClientGameTest"
+      "net.aulcolonies.GlassWarehouseClientGameTest",
+      "net.aulcolonies.RoleTagClientGameTest"
     ]
   },
   "depends": {

@@ -122,3 +122,20 @@ if (warehouseProbePhase.isPresent()) {
         }
     }
 }
+
+// Роль, имя и тег жителя: выгрузка чанка и отдельная JVM dedicated server, только build/run/roleTagProbe.
+def roleTagProbePhase = providers.gradleProperty('roleTagProbe')
+if (roleTagProbePhase.isPresent()) {
+    def phase = roleTagProbePhase.get()
+    if (!(phase in ['write', 'read'])) throw new GradleException('Unknown roleTagProbe phase')
+    loom.runs {
+        roleTagProbe {
+            server()
+            source sourceSets.gametest
+            runDir 'build/run/roleTagProbe'
+            vmArg "-Daul.roleTagProbe=${phase}"
+            // Журнал загрузки классов: проверка, что серверный путь не трогает client-only классы.
+            vmArg "-Xlog:class+load=info:file=class-load-${phase}.log"
+        }
+    }
+}
