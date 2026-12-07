@@ -28,8 +28,9 @@ interface CitizenJob {
         villager.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
     }
 
-    static Optional<CitizenJob> create(Profession profession) {
+    static Optional<CitizenJob> create(Profession profession, ConstructionSites sites) {
         return switch (profession) {
+            case BUILDER -> Optional.of(new BuilderWork(sites));
             case LUMBERJACK -> Optional.of(new LumberjackWork());
             case FARMER -> Optional.of(new FarmerWork());
             default -> Optional.empty();

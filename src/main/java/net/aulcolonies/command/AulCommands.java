@@ -85,6 +85,7 @@ public final class AulCommands {
                 .then(Commands.literal("village")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("needs").executes(context -> villageNeeds(context.getSource(), bootstrap))))
+                .then(BuildCommands.node(bootstrap))
                 .then(Commands.literal("citizen")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("role").then(Commands.argument("targets", EntityArgument.entities())
@@ -201,7 +202,7 @@ public final class AulCommands {
                 + " | отказов импорта планов=" + active.warehouseMonitor().rejectedPlans()
                 + " | роли/теги жителей=" + (active.citizens().enabled() ? "enabled" : "disabled")
                 + " | лесорубов в работе=" + active.citizens().workers()
-                + " | остатки: /aul warehouses stock UUID_поселения | строительство: не реализовано."), false);
+                + " | остатки: /aul warehouses stock UUID_поселения | строительство: /aul build status."), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -318,7 +319,7 @@ public final class AulCommands {
                     + ", не хватает " + status.missing()), false);
         }
         if (report.plan().needs().stream().noneMatch(status -> status.need().kind() == net.aulcolonies.economy.NeedKind.CONSTRUCTION)) {
-            source.sendSuccess(() -> Component.literal("CONSTRUCTION: запросов нет (строитель не реализован)"), false);
+            source.sendSuccess(() -> Component.literal("CONSTRUCTION: нехватки материалов для строек нет"), false);
         }
         for (var trim : report.plan().trims()) {
             source.sendSuccess(() -> Component.literal("сверка: " + trim.before().owner() + " " + trim.before().itemId()

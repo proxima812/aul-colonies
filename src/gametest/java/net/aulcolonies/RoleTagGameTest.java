@@ -107,7 +107,10 @@ public final class RoleTagGameTest {
         }
         helper.runAtTickTime(285, () -> {
             assertLabel(helper, villager, Profession.BUILDER);
-            helper.assertTrue(session.citizens().workers() == 0, "Builder has no work loop; old worker must be released");
+            // Лесоруб снят, вместо него зарегистрирован строитель; без стройки он простаивает.
+            helper.assertTrue(session.citizens().workers() == 1
+                            && session.citizens().jobStage(villager.getUUID()).orElse("").equals("IDLE"),
+                    "Old lumberjack must be released and an idle builder registered: " + session.citizens().jobStage(villager.getUUID()));
             helper.succeed();
         });
     }

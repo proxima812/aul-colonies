@@ -46,6 +46,7 @@ public final class CitizenController {
     private final SequencedMap<UUID, Worker> workers = new LinkedHashMap<>();
     /** Загруженные теги ролей: имя жителя могут сменить вне поселения, где нет периодического обхода. */
     private final Map<UUID, ResourceKey<Level>> labels = new LinkedHashMap<>();
+    private final ConstructionSites constructions = new ConstructionSites();
     private long tick;
 
     public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses) {
@@ -55,6 +56,9 @@ public final class CitizenController {
     }
 
     public int workers() { return workers.size(); }
+
+    /** Стройки поселений, заданные оператором; живут в памяти сессии. */
+    public ConstructionSites constructions() { return constructions; }
 
     public void labelLoaded(ServerLevel level, Display.TextDisplay display) {
         if (display.getTags().contains(CitizenRoles.DISPLAY_MARKER)) labels.put(display.getUUID(), level.dimension());
@@ -110,7 +114,7 @@ public final class CitizenController {
             updateDisplay(level, villager);
             var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
             if (workers.containsKey(villager.getUUID())) continue;
-            CitizenJob.create(role).ifPresent(job ->
+            CitizenJob.create(role, constructions).ifPresent(job ->
                     workers.put(villager.getUUID(), new Worker(level.dimension(), village.id(), role, job)));
         }
         removeOrphanDisplays(level, village);
