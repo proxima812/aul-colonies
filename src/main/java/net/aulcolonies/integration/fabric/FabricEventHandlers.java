@@ -26,12 +26,16 @@ public final class FabricEventHandlers {
         });
         ServerTickEvents.END_SERVER_TICK.register(bootstrap::tick);
         // Тег профессии не должен пережить жителя.
-        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
-            for (var passenger : java.util.List.copyOf(entity.getPassengers())) {
-                if (passenger instanceof Display.TextDisplay text && text.getTags().contains(CitizenRoles.DISPLAY_MARKER)) text.discard();
-            }
-        });
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
+        // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.
+        ServerLivingEntityEvents.MOB_CONVERSION.register((previous, converted, params) -> discardRoleLabels(converted));
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 AulCommands.register(dispatcher, bootstrap));
+    }
+
+    private static void discardRoleLabels(net.minecraft.world.entity.Entity entity) {
+        for (var passenger : java.util.List.copyOf(entity.getPassengers())) {
+            if (passenger instanceof Display.TextDisplay text && text.getTags().contains(CitizenRoles.DISPLAY_MARKER)) text.discard();
+        }
     }
 }
