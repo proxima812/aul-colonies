@@ -44,3 +44,7 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 
 Корневая лицензия исследованного MineColonies — [GPL-3.0](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/LICENSE).
 Исследование не меняет лицензию AUL Colonies и не означает перенос его реализаций.
+
+### Лесоруб и постройки игрока (MineColonies)
+
+В `src/main/java/com/minecolonies/core/entity/ai/workers/util/Tree.java` ([version/main](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/util/Tree.java)) дерево определяется по листве. `hasEnoughLeavesAndIsSupposedToCut` требует минимум три непостоянных листа у основания, а `supposedToCut` и `checkTree` игнорируют `LeavesBlock.PERSISTENT`. Кроме того, брёвна внутри зданий колонии отсекает `addAndSearch` через `building.isInBuilding`, а `maxTreeSize` ограничивает размер ствола. Координаты брёвен, поставленных игроком, не учитываются. Поэтому столб из брёвен с естественной листвой вне зданий колонии MineColonies тоже примет за дерево. AUL Colonies дополнительно хранит такие координаты во вложении чанка Fabric (см. [отчёт](VILLAGE_CORE_RUNTIME_REPORT.md#защищённые-координаты-построек)). Код MineColonies не переносился.
