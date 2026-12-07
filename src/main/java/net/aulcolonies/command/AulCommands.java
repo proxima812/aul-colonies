@@ -66,6 +66,9 @@ public final class AulCommands {
                                 .then(Commands.argument("page", IntegerArgumentType.integer(1))
                                         .executes(context -> warehouseStock(context.getSource(), bootstrap,
                                                 UuidArgument.getUuid(context, "village"), IntegerArgumentType.getInteger(context, "page")))))))
+                .then(Commands.literal("village")
+                        .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                        .then(Commands.literal("needs").executes(context -> villageNeeds(context.getSource(), bootstrap))))
                 .then(Commands.literal("citizen")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("role").then(Commands.argument("targets", EntityArgument.entities())
@@ -95,7 +98,7 @@ public final class AulCommands {
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
-                + "/aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -259,5 +262,65 @@ public final class AulCommands {
             source.sendSuccess(() -> Component.literal(entry.getKey() + " = " + entry.getValue()), false);
         }
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static final int MAX_RESERVATION_LINES = 20;
+
+    /** Потребности и резервы поселения, содержащего источник, иначе ближайшего в его измерении. */
+    private static int villageNeeds(CommandSourceStack source, ModBootstrap bootstrap) {
+        var session = warehouseSession(source, bootstrap);
+        if (session == null) return 0;
+        var economy = bootstrap.economy(source.getServer());
+        if (economy.isEmpty() || !session.villages().writable()) {
+            source.sendFailure(Component.literal("AUL Colonies: учёт потребностей недоступен; см. /aul status."));
+            return 0;
+        }
+        var dimension = source.getLevel().dimension().identifier().toString();
+        var position = source.getPosition();
+        var point = new VillageLocation(dimension, Mth.floor(position.x), Mth.floor(position.y), Mth.floor(position.z));
+        var found = session.villages().findContaining(point).or(() -> session.villages().villages().stream()
+                .filter(village -> village.center().dimension().equals(dimension))
+                .min(Comparator.comparingLong((Village village) -> distanceSquared(village.center(), point))
+                        .thenComparing(village -> village.id().value())));
+        if (found.isEmpty()) {
+            source.sendFailure(Component.literal("AUL Colonies: в этом измерении нет зарегистрированных поселений."));
+            return 0;
+        }
+        var report = economy.orElseThrow().evaluate(source.getLevel(), found.orElseThrow(), session.warehouses());
+        var stock = report.stock();
+        var reservations = report.ledger().reservations();
+        source.sendSuccess(() -> Component.literal("AUL Colonies: потребности " + report.village().id().value()
+                + " | жителей=" + report.population() + (report.residentsLoaded() ? "" : " (центр выгружен, последнее значение)")
+                + " | пар доступно=" + stock.available() + " | выгружено=" + stock.unloaded() + " | недоступно=" + stock.unavailable()
+                + " | резервов=" + reservations.size() + " | хранение резервов: только память сессии"), false);
+        for (var status : report.plan().needs()) {
+            var need = status.need();
+            source.sendSuccess(() -> Component.literal(need.kind() + " " + need.id() + " [приоритет " + need.priority() + "] ("
+                    + need.filter().label() + "): нужно " + need.count() + ", резерв " + status.reserved()
+                    + ", не хватает " + status.missing()), false);
+        }
+        if (report.plan().needs().stream().noneMatch(status -> status.need().kind() == net.aulcolonies.economy.NeedKind.CONSTRUCTION)) {
+            source.sendSuccess(() -> Component.literal("CONSTRUCTION: запросов нет (строитель не реализован)"), false);
+        }
+        for (var trim : report.plan().trims()) {
+            source.sendSuccess(() -> Component.literal("сверка: " + trim.before().owner() + " " + trim.before().itemId()
+                    + " " + trim.before().count() + " -> " + trim.after()), false);
+        }
+        for (var reservation : reservations.subList(0, Math.min(MAX_RESERVATION_LINES, reservations.size()))) {
+            source.sendSuccess(() -> Component.literal("резерв #" + reservation.id() + " " + reservation.owner() + " "
+                    + reservation.itemId() + " = " + reservation.count()), false);
+        }
+        if (reservations.size() > MAX_RESERVATION_LINES) {
+            source.sendSuccess(() -> Component.literal("... ещё резервов: " + (reservations.size() - MAX_RESERVATION_LINES)), false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static long distanceSquared(VillageLocation center, VillageLocation point) {
+        long dx = (long) center.x() - point.x();
+        long dz = (long) center.z() - point.z();
+        // Разности до 2^32 по модулю: квадрат до 2^64 переполнил бы long, поэтому насыщаем.
+        if (Math.abs(dx) > 2_000_000_000L || Math.abs(dz) > 2_000_000_000L) return Long.MAX_VALUE;
+        return dx * dx + dz * dz;
     }
 }
