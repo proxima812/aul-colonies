@@ -5,6 +5,9 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.PrimitiveCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.aulcolonies.economy.Reservation;
+import net.aulcolonies.economy.ReservationJournal;
+import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
@@ -21,13 +24,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** Текущий формат 3; форматы 1 и 2 читаются только через явную миграцию. */
+/** Текущий формат 4; форматы 1–3 читаются только через явную последовательную миграцию. */
 public record VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans,
-                              List<SettlementContainer> containers) {
-    public static final int SCHEMA_VERSION = 3;
+                              List<SettlementContainer> containers, List<ReservationJournal.Saved> reservations) {
+    public static final int SCHEMA_VERSION = 4;
     public VillageSnapshot(int schemaVersion, List<Village> villages) { this(schemaVersion, villages, List.of()); }
     public VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans) {
         this(schemaVersion, villages, warehousePlans, List.of());
+    }
+    public VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans,
+                           List<SettlementContainer> containers) {
+        this(schemaVersion, villages, warehousePlans, containers, List.of());
     }
     static final Codec<Integer> INTEGER = new PrimitiveCodec<>() {
         @Override public <T> DataResult<Integer> read(DynamicOps<T> ops, T input) {
@@ -96,13 +103,41 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
                     .map(block -> new VillageLocation(raw.dimension, block.x(), block.y(), block.z())).toList()));
         } catch (IllegalArgumentException e) { return DataResult.error(e::getMessage); }
     }, container -> new RawContainer(container.villageId(), container.dimension(), container.blocks()));
+    private static final Codec<String> ITEM_ID = Codec.STRING.validate(value -> value.matches("[a-z0-9_.-]+:[a-z0-9/._-]+")
+            ? DataResult.success(value) : DataResult.error(() -> "Invalid item ID"));
+    private static final Codec<String> OWNER = Codec.STRING.validate(value -> !value.isEmpty()
+            && value.length() <= ReservationJournal.MAX_OWNER_LENGTH && ReservationLedger.persistent(value)
+            ? DataResult.success(value) : DataResult.error(() -> "Invalid or non-persistent reservation owner"));
+    private static final Codec<Long> POSITIVE_LONG = LONG.validate(value -> value > 0
+            ? DataResult.success(value) : DataResult.error(() -> "Expected positive long"));
+    /** Порядок создания задаётся ID: счётчик монотонный, а записи хранятся по возрастанию ID. */
+    private static final Codec<Reservation> RESERVATION = RecordCodecBuilder.create(instance -> instance.group(
+            POSITIVE_LONG.fieldOf("id").forGetter(Reservation::id),
+            OWNER.fieldOf("owner").forGetter(Reservation::owner),
+            INTEGER.fieldOf("priority").forGetter(Reservation::priority),
+            ITEM_ID.fieldOf("item").forGetter(Reservation::itemId),
+            POSITIVE_LONG.fieldOf("count").forGetter(Reservation::count)
+    ).apply(instance, (id, owner, priority, item, count) -> new Reservation(id, owner, item, count, priority)));
+    private static final Codec<ReservationJournal.Saved> LEDGER = RecordCodecBuilder.create(instance -> instance.group(
+            UUID_CODEC.fieldOf("village").forGetter(ReservationJournal.Saved::village),
+            POSITIVE_LONG.fieldOf("nextId").forGetter(ReservationJournal.Saved::nextId),
+            RESERVATION.listOf(0, ReservationJournal.MAX_PER_VILLAGE).fieldOf("entries").forGetter(ReservationJournal.Saved::reservations)
+    ).apply(instance, ReservationJournal.Saved::new));
     private static final Codec<VillageSnapshot> RAW_CODEC = RecordCodecBuilder.create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
             VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages),
             WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans),
-            CONTAINER.listOf(0, ContainerRegistry.MAX_TOTAL).fieldOf("containers").forGetter(VillageSnapshot::containers)
+            CONTAINER.listOf(0, ContainerRegistry.MAX_TOTAL).fieldOf("containers").forGetter(VillageSnapshot::containers),
+            LEDGER.listOf().fieldOf("reservations").forGetter(VillageSnapshot::reservations)
     ).apply(instance, VillageSnapshot::new));
     public static final Codec<VillageSnapshot> CODEC = RAW_CODEC.validate(snapshot -> validate(snapshot, SCHEMA_VERSION));
+    /** Формат 3 без резервов; только для миграции 3→4 и тестов. */
+    public static final Codec<VillageSnapshot> V3_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
+            INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
+            VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages),
+            WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans),
+            CONTAINER.listOf(0, ContainerRegistry.MAX_TOTAL).fieldOf("containers").forGetter(VillageSnapshot::containers)
+    ).apply(instance, VillageSnapshot::new)).validate(snapshot -> validate(snapshot, 3));
     /** Формат 2 без контейнеров; только для миграции 2→3 и тестов. */
     public static final Codec<VillageSnapshot> V2_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
@@ -118,6 +153,7 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
         if (snapshot.schemaVersion != version) return DataResult.error(() -> "Unsupported village schema: " + snapshot.schemaVersion);
         if (version == 1 && !snapshot.warehousePlans.isEmpty()) return DataResult.error(() -> "Schema 1 cannot contain warehouse plans");
         if (version < 3 && !snapshot.containers.isEmpty()) return DataResult.error(() -> "Schema " + version + " cannot contain containers");
+        if (version < 4 && !snapshot.reservations.isEmpty()) return DataResult.error(() -> "Schema " + version + " cannot contain reservations");
         var validator = new VillageManager();
         try {
             for (var village : snapshot.villages) validator.register(village);
@@ -143,14 +179,26 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
                 return DataResult.error(() -> "Too many containers for one village");
             }
         }
+        var ledgers = new ReservationJournal();
+        for (var saved : snapshot.reservations) {
+            if (!villages.contains(saved.village())) return DataResult.error(() -> "Unknown reservation village");
+            try { ledgers.restore(saved); }
+            catch (IllegalArgumentException e) { return DataResult.error(e::getMessage); }
+        }
         return DataResult.success(snapshot);
     }
 
     public VillageSnapshot {
         villages = List.copyOf(villages); warehousePlans = List.copyOf(warehousePlans); containers = List.copyOf(containers);
+        reservations = List.copyOf(reservations);
     }
 
-    public static VillageSnapshot of(VillageManager manager, WarehouseJournal journal) {
-        return new VillageSnapshot(SCHEMA_VERSION, manager.villages(), journal.plans(), journal.containers().containers());
+    /** Те же данные под другой версией схемы: шаг последовательной миграции n→n+1. */
+    public VillageSnapshot upgradedTo(int version) {
+        return new VillageSnapshot(version, villages, warehousePlans, containers, reservations);
+    }
+
+    public static VillageSnapshot of(VillageManager manager, WarehouseJournal journal, ReservationJournal reservations) {
+        return new VillageSnapshot(SCHEMA_VERSION, manager.villages(), journal.plans(), journal.containers().containers(), reservations.saved());
     }
 }

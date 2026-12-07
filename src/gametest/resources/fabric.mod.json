@@ -22,7 +22,8 @@
       "net.aulcolonies.ProtectedBlocksGameTest",
       "net.aulcolonies.LumberjackPathGameTest",
       "net.aulcolonies.SettlementContainerGameTest",
-      "net.aulcolonies.RoleTagGameTest"
+      "net.aulcolonies.RoleTagGameTest",
+      "net.aulcolonies.ReservationPersistenceGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",

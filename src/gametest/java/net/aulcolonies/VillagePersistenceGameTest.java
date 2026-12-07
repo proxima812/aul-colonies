@@ -104,7 +104,7 @@ public final class VillagePersistenceGameTest {
                 helper.assertTrue(loaded.available() == expected && loaded.warehouses().containers().writable() == expected,
                         "Schema 2 migration availability: " + kind + " / " + loaded.diagnostic());
                 if (expected) {
-                    helper.assertTrue(loaded.diagnostic().equals("migrated 2->3"), "Diagnostic: " + loaded.diagnostic());
+                    helper.assertTrue(loaded.diagnostic().equals("migrated 2->" + VillageSnapshot.SCHEMA_VERSION), "Diagnostic: " + loaded.diagnostic());
                     helper.assertTrue(loaded.villages().villages().equals(List.of(village)) && loaded.warehouses().plans().equals(List.of(plan))
                             && loaded.warehouses().containers().containers().isEmpty(), "Migration must keep villages and plans exactly");
                     helper.assertTrue(Arrays.equals(original, Files.readAllBytes(file)), "Opening must not overwrite v2 before save");
@@ -115,11 +115,11 @@ public final class VillagePersistenceGameTest {
             }
             if (expected) {
                 var nextRoot = NbtIo.readCompressed(file, net.minecraft.nbt.NbtAccounter.create(1_048_576));
-                helper.assertTrue(nextRoot.getCompound("data").orElseThrow().getIntOr("schemaVersion", -1) == 3, "Migration must write schema 3");
+                helper.assertTrue(nextRoot.getCompound("data").orElseThrow().getIntOr("schemaVersion", -1) == VillageSnapshot.SCHEMA_VERSION, "Migration must write the current schema");
                 var saved = Files.readAllBytes(file);
                 try (var storage = storage(helper, directory)) {
                     var reopened = VillageSavedData.open(storage, file);
-                    helper.assertTrue(reopened.available() && reopened.diagnostic().equals("ready"), "Schema 3 must reopen");
+                    helper.assertTrue(reopened.available() && reopened.diagnostic().equals("ready"), "Current schema must reopen");
                     helper.assertTrue(reopened.warehouses().containers().containers().equals(List.of(container))
                             && reopened.warehouses().plans().equals(List.of(plan)), "Containers and plans must survive the disk round trip");
                     storage.saveAndJoin();

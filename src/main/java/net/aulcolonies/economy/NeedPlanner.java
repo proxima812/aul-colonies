@@ -32,6 +32,15 @@ public final class NeedPlanner {
      * только у потребностей со строго меньшим приоритетом.
      */
     public static Result plan(List<Need> needs, Map<String, Long> stock, ReservationLedger ledger) {
+        return plan(needs, stock, ledger, true);
+    }
+
+    /**
+     * {@code stockComplete=false}: часть складов не загружена и остатки известны не полностью. Тогда
+     * сверка и вытеснение не выполняются (резервы не урезаются по неполным данным), а потребности только
+     * добирают свободное из известной части остатков.
+     */
+    public static Result plan(List<Need> needs, Map<String, Long> stock, ReservationLedger ledger, boolean stockComplete) {
         Objects.requireNonNull(needs, "needs");
         Objects.requireNonNull(stock, "stock");
         Objects.requireNonNull(ledger, "ledger");
@@ -39,7 +48,7 @@ public final class NeedPlanner {
         for (var need : needs) {
             if (byOwner.put(need.owner(), need) != null) throw new IllegalArgumentException("Duplicate need: " + need.id());
         }
-        var trims = ledger.reconcile(stock);
+        var trims = stockComplete ? ledger.reconcile(stock) : List.<ReservationLedger.Trim>of();
         for (var entry : ledger.reservations()) {
             if (!entry.owner().startsWith(OWNER_PREFIX)) continue;
             var need = byOwner.get(entry.owner());
@@ -61,7 +70,7 @@ public final class NeedPlanner {
                     remaining -= ledger.reserve(need.owner(), need.priority(), item, remaining, stock);
                 }
             }
-            if (remaining > 0) remaining -= preempt(ledger, need, remaining, stock);
+            if (remaining > 0 && stockComplete) remaining -= preempt(ledger, need, remaining, stock);
             long reserved = ledger.reservedBy(need.owner());
             statuses.add(new NeedStatus(need, reserved, Math.max(0, need.count() - reserved)));
         }
