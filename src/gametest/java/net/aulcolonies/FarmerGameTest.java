@@ -180,6 +180,7 @@ public final class FarmerGameTest {
     @GameTest(structure = ARENA, maxTicks = 900)
     public void resumesAfterUnloadWhileWalking(GameTestHelper helper) {
         var chest = prepareGroundAndChest(helper);
+        // Выгрузка на первом тике этапа: ванильный ИИ может сам подвести жителя к грядке, и переход длится один тик.
         // Стены на блок выше обычных: с сундука у стены житель не должен выбраться из загона.
         for (int x = 0; x <= 8; x++) {
             wall(helper, x, 0);
@@ -200,7 +201,7 @@ public final class FarmerGameTest {
         spawned.getInventory().setItem(1, new ItemStack(Items.WHEAT_SEEDS, 4));
         var resident = new Resident(spawned);
         var session = session(helper, 0, 1);
-        var pending = unloadDuring(helper, session, resident, 890, 5, "WALK_TO_CHEST", "WALK_TO_FIELD");
+        var pending = unloadDuring(helper, session, resident, 890, 1, "WALK_TO_CHEST", "WALK_TO_FIELD");
 
         helper.succeedWhen(() -> {
             helper.assertTrue(pending.isEmpty() && crops.stream().allMatch(crop -> replanted(helper, crop)),
