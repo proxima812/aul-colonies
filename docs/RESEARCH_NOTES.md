@@ -44,3 +44,9 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 
 Корневая лицензия исследованного MineColonies — [GPL-3.0](https://github.com/ldtteam/minecolonies/blob/3438c06fc92947b28bbd2fda29f00e207b967a22/LICENSE).
 Исследование не меняет лицензию AUL Colonies и не означает перенос его реализаций.
+
+## Регистрация контейнеров склада — 2026-12-07
+
+В MineColonies ([AbstractBuildingContainer.java](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/AbstractBuildingContainer.java)) контейнеры здания — простое множество позиций `containerList` с `addContainerPosition`/`removeContainerPosition`, сохраняемое списком BlockPos в NBT здания. Регистрация идёт через `registerBlockPosition` при установке блока в здании; явной проверки, что позиция уже принадлежит другой колонии, там не найдено. [BlockMinecoloniesRack.java](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/blocks/BlockMinecoloniesRack.java) связывает соседние стеллажи одной высоты в двойной и возвращает половину в одиночное состояние при исчезновении соседа; `onRemove` выбрасывает содержимое, но не снимает позицию — недоступность, по-видимому, обнаруживается при обращении. В [EventHandler.java](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/event/EventHandler.java) регистрации ванильных сундуков не найдено.
+
+Применено в AUL Colonies (собственная реализация): реестр позиций с индексом «блок → контейнер», запрещающим второго владельца; двойной сундук хранится одной записью из двух соседних блоков одной высоты; разрушение игроком снимает блок сразу, остальные случаи — ленивой проверкой при каждом обращении, как у пар сгенерированных складов.
