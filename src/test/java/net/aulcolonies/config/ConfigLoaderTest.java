@@ -41,6 +41,24 @@ class ConfigLoaderTest {
         assertThrows(IllegalArgumentException.class, () -> new AulConfig.Villages(true, 100, 200, 7, 2, 2));
     }
 
+    @Test void simulationAnchorsAreOffByDefaultAndInvalidValuesFallBackConservatively() throws Exception {
+        var defaults = load("{}").simulation();
+        assertFalse(defaults.keepActiveVillagesLoaded());
+        assertEquals(4, defaults.maxLoadedVillages());
+        assertEquals(4, defaults.ticketRadius());
+        assertEquals(81, defaults.chunksPerAnchor());
+        var config = load("{\"simulation\":{\"keepActiveVillagesLoaded\":true,\"maxLoadedVillages\":64,"
+                + "\"tickingRadiusChunks\":0,\"maxLoadedChunks\":25}}").simulation();
+        assertEquals(new AulConfig.Simulation(true, 64, 0, 25), config);
+        assertEquals(25, config.chunksPerAnchor());
+        String invalid = "{\"simulation\":{\"keepActiveVillagesLoaded\":\"yes\",\"maxLoadedVillages\":0,"
+                + "\"tickingRadiusChunks\":5,\"maxLoadedChunks\":4097}}";
+        assertEquals(AulConfig.Simulation.defaults(), load(invalid).simulation());
+        assertEquals(invalid, Files.readString(directory.resolve("aul_colonies.json")));
+        assertEquals(4, warnings.size());
+        assertFalse(AulConfig.diagnosticDefaults().simulation().keepActiveVillagesLoaded());
+    }
+
     private AulConfig load(String content) throws Exception {
         Path file = directory.resolve("aul_colonies.json");
         Files.writeString(file, content);

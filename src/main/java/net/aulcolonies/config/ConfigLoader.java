@@ -70,6 +70,7 @@ public final class ConfigLoader {
         JsonObject economy = section(root, "economy");
         JsonObject construction = section(root, "construction");
         JsonObject worldGeneration = section(root, "worldGeneration");
+        JsonObject simulation = section(root, "simulation");
         return new AulConfig(AulConfig.SCHEMA_VERSION,
                 new AulConfig.General(bool(general, "enabled", defaults.general().enabled()),
                         bool(general, "debugLogging", defaults.general().debugLogging())),
@@ -86,7 +87,12 @@ public final class ConfigLoader {
                 new AulConfig.Feature(bool(economy, "enabled", defaults.economy().enabled())),
                 new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())),
                 new AulConfig.WorldGeneration(bool(worldGeneration, "glassWarehouses",
-                        defaults.worldGeneration().glassWarehouses(), false)));
+                        defaults.worldGeneration().glassWarehouses(), false)),
+                new AulConfig.Simulation(bool(simulation, "keepActiveVillagesLoaded",
+                        defaults.simulation().keepActiveVillagesLoaded(), false),
+                        integer(simulation, "maxLoadedVillages", 1, 64, defaults.simulation().maxLoadedVillages()),
+                        integer(simulation, "tickingRadiusChunks", 0, 4, defaults.simulation().tickingRadiusChunks()),
+                        integer(simulation, "maxLoadedChunks", 1, 4096, defaults.simulation().maxLoadedChunks())));
     }
 
     private JsonObject section(JsonObject root, String key) {
