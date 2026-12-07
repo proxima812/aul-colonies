@@ -53,6 +53,12 @@ public final class CitizenController {
 
     public int workers() { return workers.size(); }
 
+    /** Текущий этап работы жителя для диагностики; пусто, если работа не зарегистрирована. */
+    public Optional<String> jobStage(UUID citizen) {
+        var worker = workers.get(citizen);
+        return worker == null ? Optional.empty() : Optional.of(worker.job.stage());
+    }
+
     public boolean enabled() { return config.general().enabled() && config.citizens().aiEnabled(); }
 
     public void tick(MinecraftServer server) {
