@@ -3,5 +3,6 @@
   "package": "net.aulcolonies.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": ["BlockItemMixin", "ChunkGeneratorMixin", "LevelChunkMixin"],
+  "client": ["client.LanguageManagerMixin", "client.TextDisplayAccessor"],
   "injectors": {"defaultRequire": 1}
 }

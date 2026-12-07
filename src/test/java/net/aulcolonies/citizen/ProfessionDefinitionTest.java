@@ -52,7 +52,10 @@ class ProfessionDefinitionTest {
         assertTrue(Profession.byId("LUMBERJACK").isEmpty());
     }
 
-    /** У мода нет клиентского entrypoint: серверный путь не должен ссылаться на client-only классы. */
+    /**
+     * У мода нет клиентского entrypoint. Client-only ссылки допустимы только в пакете mixin.client,
+     * который подключён исключительно секцией client конфига mixin и не используется остальным кодом.
+     */
     @Test
     void modBytecodeHasNoClientOnlyReferences() throws IOException, URISyntaxException {
         var root = Path.of(Profession.class.getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -64,15 +67,31 @@ class ProfessionDefinitionTest {
         try (Stream<Path> files = Files.walk(root)) {
             for (var file : files.filter(path -> path.toString().endsWith(".class")).toList()) {
                 classes++;
+                var name = root.relativize(file).toString().replace('\\', '/');
+                if (name.startsWith(CLIENT_MIXINS)) continue;
                 var bytes = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
                 for (var reference : forbidden) {
-                    if (bytes.contains(reference)) offenders.add(root.relativize(file) + " -> " + reference);
+                    if (bytes.contains(reference)) offenders.add(name + " -> " + reference);
                 }
+                if (bytes.contains(CLIENT_MIXINS)) offenders.add(name + " -> " + CLIENT_MIXINS);
             }
         }
         assertTrue(classes > 10, "Too few classes scanned: " + classes);
         assertEquals(List.of(), offenders);
+        JsonObject mixins;
+        try (var stream = ProfessionDefinitionTest.class.getResourceAsStream("/aul_colonies.mixins.json")) {
+            assertNotNull(stream, "mixin config");
+            mixins = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+        for (var common : mixins.getAsJsonArray("mixins")) assertFalse(common.getAsString().startsWith("client."), common.getAsString());
+        for (var client : mixins.getAsJsonArray("client")) {
+            var mixin = client.getAsString();
+            assertTrue(mixin.startsWith("client."), mixin);
+            assertTrue(Files.isRegularFile(root.resolve(CLIENT_MIXINS + mixin.substring("client.".length()) + ".class")), mixin);
+        }
     }
+
+    private static final String CLIENT_MIXINS = "net/aulcolonies/mixin/client/";
 
     private static JsonObject lang(String code) throws IOException {
         var resource = "/assets/aul_colonies/lang/" + code + ".json";
