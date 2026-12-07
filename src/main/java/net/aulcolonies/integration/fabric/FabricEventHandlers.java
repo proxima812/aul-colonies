@@ -5,6 +5,7 @@ import net.aulcolonies.core.ModBootstrap;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
@@ -30,10 +31,14 @@ public final class FabricEventHandlers {
         ServerTickEvents.END_SERVER_TICK.register(bootstrap::tick);
         VillageSimulationAnchors.register(bootstrap);
         // Тег профессии не должен пережить жителя.
-        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
-            for (var passenger : java.util.List.copyOf(entity.getPassengers())) {
-                if (passenger instanceof Display.TextDisplay text && text.getTags().contains(CitizenRoles.DISPLAY_MARKER)) text.discard();
-            }
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
+        // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.
+        ServerLivingEntityEvents.MOB_CONVERSION.register((previous, converted, params) -> discardRoleLabels(converted));
+        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+            if (entity instanceof Display.TextDisplay text) bootstrap.session(level.getServer()).ifPresent(session -> session.citizens().labelLoaded(level, text));
+        });
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+            if (entity instanceof Display.TextDisplay text) bootstrap.session(level.getServer()).ifPresent(session -> session.citizens().labelUnloaded(text));
         });
         // Остальные виды разрушения контейнеров обнаруживаются при следующем обращении.
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
@@ -41,5 +46,11 @@ public final class FabricEventHandlers {
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 AulCommands.register(dispatcher, bootstrap));
+    }
+
+    private static void discardRoleLabels(net.minecraft.world.entity.Entity entity) {
+        for (var passenger : java.util.List.copyOf(entity.getPassengers())) {
+            if (passenger instanceof Display.TextDisplay text && text.getTags().contains(CitizenRoles.DISPLAY_MARKER)) text.discard();
+        }
     }
 }

@@ -39,10 +39,13 @@ import java.util.function.Predicate;
 public final class CitizenController {
     private static final int SCAN_INTERVAL_TICKS = 40;
     private static final int MAX_RESIDENTS = 256;
+    private static final int LABEL_REFRESH_TICKS = 20;
     private final AulConfig config;
     private final VillageManager villages;
     private final WarehouseJournal warehouses;
     private final SequencedMap<UUID, Worker> workers = new LinkedHashMap<>();
+    /** Загруженные теги ролей: имя жителя могут сменить вне поселения, где нет периодического обхода. */
+    private final Map<UUID, ResourceKey<Level>> labels = new LinkedHashMap<>();
     private long tick;
 
     public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses) {
@@ -53,12 +56,22 @@ public final class CitizenController {
 
     public int workers() { return workers.size(); }
 
+    public void labelLoaded(ServerLevel level, Display.TextDisplay display) {
+        if (display.getTags().contains(CitizenRoles.DISPLAY_MARKER)) labels.put(display.getUUID(), level.dimension());
+    }
+
+    public void labelUnloaded(Display.TextDisplay display) {
+        labels.remove(display.getUUID());
+    }
+
     public boolean enabled() { return config.general().enabled() && config.citizens().aiEnabled(); }
 
     public void tick(MinecraftServer server) {
         if (!enabled()) return;
         tickWorkers(server);
-        if (++tick % SCAN_INTERVAL_TICKS != 0) return;
+        ++tick;
+        if (tick % LABEL_REFRESH_TICKS == 0) refreshLabels(server);
+        if (tick % SCAN_INTERVAL_TICKS != 0) return;
         for (var village : villages.villages()) {
             if (village.state() != VillageState.ACTIVE) continue;
             var level = level(server, village);
@@ -129,6 +142,15 @@ public final class CitizenController {
         }
     }
 
+    private void refreshLabels(MinecraftServer server) {
+        for (var entry : List.copyOf(labels.entrySet())) {
+            var level = server.getLevel(entry.getValue());
+            var entity = level == null ? null : level.getEntity(entry.getKey());
+            if (entity == null || entity.isRemoved()) labels.remove(entry.getKey());
+            else if (entity.getVehicle() instanceof Villager villager) updateDisplay(level, villager);
+        }
+    }
+
     private record Worker(ResourceKey<Level> dimension, VillageId village, Profession profession, CitizenJob job) {}
 
     /** Взрослые живые жители внутри территории поселения. */
@@ -149,7 +171,10 @@ public final class CitizenController {
         return dx * dx + dz * dz <= (long) village.radius() * village.radius();
     }
 
-    /** Одна текстовая сущность-пассажир; имя жителя не трогаем. */
+    /**
+     * Одна текстовая сущность-пассажир; имя жителя не трогаем. Клиент не рисует имя сущности-«транспорта»
+     * (LivingEntityRenderer#shouldShowName проверяет isVehicle), поэтому копия имени показывается строкой над ролью.
+     */
     public static void updateDisplay(ServerLevel level, Villager villager) {
         var role = CitizenRoles.get(villager);
         Display.TextDisplay display = null;
@@ -161,9 +186,7 @@ public final class CitizenController {
         }
         if (role.isEmpty()) return;
         var profession = role.get();
-        Component label = Component.literal("[")
-                .append(Component.translatableWithFallback(profession.translationKey(), profession.englishName()))
-                .append("]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(profession.color())));
+        Component label = label(profession, villager.getCustomName());
         if (display == null) {
             if (!villager.getPassengers().isEmpty()) return;
             display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);
@@ -175,6 +198,19 @@ public final class CitizenController {
             if (!display.startRiding(villager, true, true)) { display.discard(); return; }
         }
         if (!label.equals(display.getText())) display.setText(label);
+    }
+
+    /** Текст тега: необязательная копия имени из бирки и цветная переводимая роль. */
+    public static Component label(Profession profession, Component customName) {
+        Component role = roleLabel(profession);
+        if (customName == null) return role;
+        return Component.empty().append(customName.copy()).append("\n").append(role);
+    }
+
+    public static Component roleLabel(Profession profession) {
+        return Component.literal("[")
+                .append(Component.translatableWithFallback(profession.translationKey(), profession.englishName()))
+                .append("]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(profession.color())));
     }
 
     /** Тег, оставшийся без жителя (смерть, выгрузка с потерей связи), удаляется. */
