@@ -112,6 +112,25 @@ public final class RoleTagGameTest {
         });
     }
 
+    @GameTest(structure = ARENA, maxTicks = 120)
+    public void renamedVillagerOutsideVillageUpdatesLabel(GameTestHelper helper) {
+        floor(helper);
+        // Настоящая сессия мода: тег отслеживается через ENTITY_LOAD без поселения рядом.
+        helper.assertTrue(AulColoniesMod.bootstrap().session(helper.getLevel().getServer()).isPresent(), "Mod session must run");
+        var villager = spawn(helper, 2, 3);
+        helper.assertTrue(run(helper, "aul citizen role " + villager.getUUID() + " farmer") == 1, "Command role");
+        assertLabel(helper, villager, Profession.FARMER, null);
+        applyNameTag(helper, villager);
+        helper.runAtTickTime(60, () -> {
+            assertLabel(helper, villager, Profession.FARMER, NAME);
+            villager.setCustomName(null);
+        });
+        helper.runAtTickTime(110, () -> {
+            assertLabel(helper, villager, Profession.FARMER, null);
+            helper.succeed();
+        });
+    }
+
     @GameTest(structure = ARENA, maxTicks = 60)
     public void labelDoesNotOutliveDeadVillager(GameTestHelper helper) {
         floor(helper);
@@ -149,6 +168,10 @@ public final class RoleTagGameTest {
     }
 
     static void assertLabel(GameTestHelper helper, Villager villager, Profession expected) {
+        assertLabel(helper, villager, expected, villager.hasCustomName() ? NAME : null);
+    }
+
+    static void assertLabel(GameTestHelper helper, Villager villager, Profession expected, String expectedName) {
         helper.assertTrue(CitizenRoles.get(villager).orElse(null) == expected, "Expected role " + expected + ", got " + CitizenRoles.get(villager));
         long roleTags = villager.getTags().stream().filter(tag -> tag.startsWith(CitizenRoles.ROLE_TAG_PREFIX)).count();
         helper.assertTrue(roleTags == 1, "Exactly one stored role ID expected, got " + villager.getTags());
@@ -158,12 +181,19 @@ public final class RoleTagGameTest {
                 "Exactly one label passenger expected, got " + villager.getPassengers());
         helper.assertTrue(markers(helper) == 1, "No leaked labels expected, got " + markers(helper));
         var text = ((Display.TextDisplay) labels.getFirst()).getText();
-        helper.assertTrue(containsKey(text, expected.translationKey()), "Label must be translatable " + expected.translationKey() + ": " + text);
-        var color = text.getStyle().getColor();
+        // У именованного жителя роль — последняя часть после копии имени.
+        var role = villager.hasCustomName() ? text.getSiblings().getLast() : text;
+        helper.assertTrue(containsKey(role, expected.translationKey()), "Label must be translatable " + expected.translationKey() + ": " + text);
+        var color = role.getStyle().getColor();
         helper.assertTrue(color != null && color.getValue() == expected.color(), "Label color must come from the role: " + color);
-        helper.assertTrue(text.getString().equals("[" + expected.englishName() + "]"), "Server fallback text: " + text.getString());
-        if (villager.hasCustomName()) {
-            helper.assertTrue(NAME.equals(villager.getCustomName().getString()), "Custom name must be kept: " + villager.getCustomName());
+        helper.assertTrue(role.getString().equals("[" + expected.englishName() + "]"), "Server fallback text: " + role.getString());
+        if (expectedName == null) {
+            helper.assertTrue(!villager.hasCustomName() && text.getString().equals(role.getString()), "Unnamed label has only the role: " + text.getString());
+        } else {
+            helper.assertTrue(villager.hasCustomName() && expectedName.equals(villager.getCustomName().getString()),
+                    "Custom name must be kept: " + villager.getCustomName());
+            // Клиент скрывает имя жителя с пассажиром, поэтому имя обязано быть первой строкой тега.
+            helper.assertTrue(text.getString().equals(expectedName + "\n" + role.getString()), "Label must show the name: " + text.getString());
         }
     }
 

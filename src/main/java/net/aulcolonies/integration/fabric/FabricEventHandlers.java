@@ -5,6 +5,7 @@ import net.aulcolonies.core.ModBootstrap;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.aulcolonies.citizen.CitizenRoles;
@@ -29,6 +30,12 @@ public final class FabricEventHandlers {
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.
         ServerLivingEntityEvents.MOB_CONVERSION.register((previous, converted, params) -> discardRoleLabels(converted));
+        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+            if (entity instanceof Display.TextDisplay text) bootstrap.session(level.getServer()).ifPresent(session -> session.citizens().labelLoaded(level, text));
+        });
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+            if (entity instanceof Display.TextDisplay text) bootstrap.session(level.getServer()).ifPresent(session -> session.citizens().labelUnloaded(text));
+        });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 AulCommands.register(dispatcher, bootstrap));
     }
