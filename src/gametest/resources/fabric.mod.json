@@ -19,6 +19,7 @@
       "net.aulcolonies.EconomyGameTest",
       "net.aulcolonies.VillageSimulationAnchorsGameTest",
       "net.aulcolonies.ConstructionGameTest",
+      "net.aulcolonies.BuilderGameTest",
       "net.aulcolonies.ProtectedBlocksGameTest",
       "net.aulcolonies.LumberjackPathGameTest",
       "net.aulcolonies.SettlementContainerGameTest",
