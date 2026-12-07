@@ -6,7 +6,7 @@
   "environment": "*",
   "license": "MIT",
   "entrypoints": {
-    "main": ["net.aulcolonies.PersistenceProcessProbe", "net.aulcolonies.NaturalVillageProbe", "net.aulcolonies.WarehouseProcessProbe", "net.aulcolonies.WarehouseJournalProcessProbe", "net.aulcolonies.OldWorldWarehouseProbe", "net.aulcolonies.RoleTagProcessProbe", "net.aulcolonies.WarehouseNeighborhoodProbe", "net.aulcolonies.ReservationProcessProbe"],
+    "main": ["net.aulcolonies.PersistenceProcessProbe", "net.aulcolonies.NaturalVillageProbe", "net.aulcolonies.WarehouseProcessProbe", "net.aulcolonies.WarehouseJournalProcessProbe", "net.aulcolonies.OldWorldWarehouseProbe", "net.aulcolonies.RoleTagProcessProbe", "net.aulcolonies.WarehouseNeighborhoodProbe", "net.aulcolonies.ReservationProcessProbe", "net.aulcolonies.VillagePlotProbe"],
     "fabric-gametest": [
       "net.aulcolonies.FoundationGameTest",
       "net.aulcolonies.VillageRegistryGameTest",
@@ -24,12 +24,14 @@
       "net.aulcolonies.LumberjackPathGameTest",
       "net.aulcolonies.SettlementContainerGameTest",
       "net.aulcolonies.RoleTagGameTest",
-      "net.aulcolonies.ReservationPersistenceGameTest"
+      "net.aulcolonies.ReservationPersistenceGameTest",
+      "net.aulcolonies.VillagePlotGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
       "net.aulcolonies.GlassWarehouseClientGameTest",
-      "net.aulcolonies.RoleTagClientGameTest"
+      "net.aulcolonies.RoleTagClientGameTest",
+      "net.aulcolonies.VillagePlotClientGameTest"
     ]
   },
   "depends": {
