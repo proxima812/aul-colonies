@@ -92,7 +92,7 @@ public final class PlotPlanner {
      */
     public record Settings(int maxHeightDelta, int houseClearance, int roadClearance, int roadReach, int step,
                            int maxCandidates, int maxColumns, int maxSiteChecks) {
-        public static final Settings DEFAULT = new Settings(2, 2, 1, 8, 2, 8192, 4096, 8);
+        public static final Settings DEFAULT = new Settings(2, 2, 1, 8, 2, 8192, 4096, 32);
         public Settings {
             if (maxHeightDelta < 0 || houseClearance < 0 || roadClearance < 0 || roadReach < 0 || step < 1
                     || maxCandidates < 1 || maxColumns < 1 || maxSiteChecks < 1) throw new IllegalArgumentException("Invalid plot settings");
