@@ -96,6 +96,21 @@ if (naturalProbePhase.isPresent()) {
     }
 }
 
+// Старый мир без ретрофита складов: три отдельные JVM в одном тестовом каталоге build/run.
+def oldWorldProbePhase = providers.gradleProperty('oldWorldProbe')
+if (oldWorldProbePhase.isPresent()) {
+    def phase = oldWorldProbePhase.get()
+    if (!(phase in ['partial', 'resume', 'reload'])) throw new GradleException('Unknown oldWorldProbe phase')
+    loom.runs {
+        oldWorldProbe {
+            server()
+            source sourceSets.gametest
+            runDir 'build/run/oldWorldProbe'
+            vmArg "-Daul.oldWorldProbe=${phase}"
+        }
+    }
+}
+
 // Проверка native worldgen-start и сундуков между отдельными JVM, только в build/run.
 def warehouseProbePhase = providers.gradleProperty('warehouseProbe')
 if (warehouseProbePhase.isPresent()) {
