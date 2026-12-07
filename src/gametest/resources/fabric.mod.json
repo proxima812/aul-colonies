@@ -31,7 +31,8 @@
       "net.aulcolonies.FoundationClientGameTest",
       "net.aulcolonies.GlassWarehouseClientGameTest",
       "net.aulcolonies.RoleTagClientGameTest",
-      "net.aulcolonies.VillagePlotClientGameTest"
+      "net.aulcolonies.VillagePlotClientGameTest",
+      "net.aulcolonies.WarehouseTerrainClientGameTest"
     ]
   },
   "depends": {

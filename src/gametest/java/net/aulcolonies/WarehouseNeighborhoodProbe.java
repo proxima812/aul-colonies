@@ -225,7 +225,7 @@ public final class WarehouseNeighborhoodProbe implements ModInitializer {
     }
 
     /** (а) Ванильный pathfinder жителя от центрального прохода склада до клетки над материалом ванильной улицы. */
-    private static boolean routeToRoad(ServerLevel level, String type, GlassWarehousePiece warehouse,
+    static boolean routeToRoad(ServerLevel level, String type, GlassWarehousePiece warehouse,
                                        List<StructurePiece> vanilla, List<GlassWarehousePiece> warehouses) {
         var porch = warehouse.worldPosition(3, 1, -1);
         var rigid = vanilla.stream().filter(piece -> !isRoad(piece)).map(StructurePiece::getBoundingBox).toList();
@@ -276,7 +276,7 @@ public final class WarehouseNeighborhoodProbe implements ModInitializer {
         return false;
     }
 
-    private static StructureStart locateStart(ServerLevel level, String type, List<ChunkPos> forced) {
+    static StructureStart locateStart(ServerLevel level, String type, List<ChunkPos> forced) {
         var key = ResourceKey.create(Registries.STRUCTURE, Identifier.withDefaultNamespace("village_" + type));
         var structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(key);
         var found = level.getChunkSource().getGenerator().findNearestMapStructure(level, HolderSet.direct(List.of(structure)), BlockPos.ZERO, 200, false);
@@ -313,11 +313,11 @@ public final class WarehouseNeighborhoodProbe implements ModInitializer {
     }
 
     /** Фундамент склада опускается до 8 блоков ниже пола; рамка куска его не включает. */
-    private static BoundingBox withFoundation(BoundingBox box) {
+    static BoundingBox withFoundation(BoundingBox box) {
         return new BoundingBox(box.minX(), box.minY() - 8, box.minZ(), box.maxX(), box.maxY(), box.maxZ());
     }
 
-    private static boolean isRoad(StructurePiece piece) {
+    static boolean isRoad(StructurePiece piece) {
         return piece instanceof PoolElementStructurePiece pool && pool.getElement().getProjection() == StructureTemplatePool.Projection.TERRAIN_MATCHING;
     }
 
