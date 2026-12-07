@@ -17,7 +17,8 @@
       "net.aulcolonies.LumberjackGameTest",
       "net.aulcolonies.FarmerGameTest",
       "net.aulcolonies.EconomyGameTest",
-      "net.aulcolonies.VillageSimulationAnchorsGameTest"
+      "net.aulcolonies.VillageSimulationAnchorsGameTest",
+      "net.aulcolonies.ConstructionGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",

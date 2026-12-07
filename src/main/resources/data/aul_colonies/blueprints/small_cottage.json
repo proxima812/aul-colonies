@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: small cottage for two citizens, 7x6x7, door in the south wall",
+  "size": { "x": 7, "y": 6, "z": 7 },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "C": "minecraft:cobblestone",
+    "F": "minecraft:spruce_planks",
+    "P": "minecraft:oak_planks",
+    "S": "minecraft:spruce_slab[type=bottom]",
+    "T": "minecraft:crafting_table",
+    "-": "minecraft:glass_pane[east=true,west=true]",
+    "|": "minecraft:glass_pane[north=true,south=true]",
+    "D": "minecraft:oak_door[facing=north,half=lower,hinge=left]",
+    "d": "minecraft:oak_door[facing=north,half=upper,hinge=left]",
+    "B": "minecraft:white_bed[facing=north,part=head]",
+    "b": "minecraft:white_bed[facing=north,part=foot]",
+    "R": "minecraft:red_bed[facing=north,part=head]",
+    "r": "minecraft:red_bed[facing=north,part=foot]",
+    "N": "minecraft:wall_torch[facing=south]",
+    "E": "minecraft:wall_torch[facing=east]",
+    "W": "minecraft:wall_torch[facing=west]"
+  },
+  "layers": [
+    [
+      "LCCCCCL",
+      "CFFFFFC",
+      "CFFFFFC",
+      "CFFFFFC",
+      "CFFFFFC",
+      "CFFFFFC",
+      "LCCCCCL"
+    ],
+    [
+      "LPPPPPL",
+      "PB.T.RP",
+      "Pb...rP",
+      "P.....P",
+      "P.....P",
+      "P.....P",
+      "LPPDPPL"
+    ],
+    [
+      "LP-P-PL",
+      "P..N..P",
+      "P.....P",
+      "|.....|",
+      "P.....P",
+      "PE...WP",
+      "L-PdP-L"
+    ],
+    [
+      "LPPPPPL",
+      "P.....P",
+      "P.....P",
+      "P.....P",
+      "P.....P",
+      "P.....P",
+      "LPPPPPL"
+    ],
+    [
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF"
+    ],
+    [
+      ".......",
+      ".SSSSS.",
+      ".SSSSS.",
+      ".SSSSS.",
+      ".SSSSS.",
+      ".SSSSS.",
+      "......."
+    ]
+  ]
+}
