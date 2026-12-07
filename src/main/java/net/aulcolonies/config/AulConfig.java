@@ -4,8 +4,14 @@ import java.util.Objects;
 
 /** Валидированный снимок настроек одной серверной сессии. */
 public record AulConfig(int schemaVersion, General general, Villages villages,
-                        Citizens citizens, Feature economy, Feature construction, WorldGeneration worldGeneration) {
+                        Citizens citizens, Feature economy, Feature construction, WorldGeneration worldGeneration,
+                        Simulation simulation) {
     public static final int SCHEMA_VERSION = 1;
+
+    public AulConfig(int schemaVersion, General general, Villages villages, Citizens citizens,
+                     Feature economy, Feature construction, WorldGeneration worldGeneration) {
+        this(schemaVersion, general, villages, citizens, economy, construction, worldGeneration, Simulation.defaults());
+    }
 
     public AulConfig(int schemaVersion, General general, Villages villages,
                      Citizens citizens, Feature economy, Feature construction) {
@@ -22,6 +28,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
         Objects.requireNonNull(economy, "economy");
         Objects.requireNonNull(construction, "construction");
         Objects.requireNonNull(worldGeneration, "worldGeneration");
+        Objects.requireNonNull(simulation, "simulation");
     }
 
     public static AulConfig defaults() {
@@ -63,6 +70,24 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     public record Feature(boolean enabled) {}
     public record WorldGeneration(boolean glassWarehouses) {}
+
+    /**
+     * Удержание загруженными областей ACTIVE-поселений без игроков рядом. Выключено по умолчанию:
+     * это постоянная нагрузка на сервер, а при паузе пустого сервера тики всё равно не идут.
+     */
+    public record Simulation(boolean keepActiveVillagesLoaded, int maxLoadedVillages, int tickingRadiusChunks,
+                             int maxLoadedChunks) {
+        public static Simulation defaults() { return new Simulation(false, 4, 2, 324); }
+        public Simulation {
+            requireRange(maxLoadedVillages, 1, 64, "maxLoadedVillages");
+            requireRange(tickingRadiusChunks, 0, 4, "tickingRadiusChunks");
+            requireRange(maxLoadedChunks, 1, 4096, "maxLoadedChunks");
+        }
+        /** Радиус тикета: сущности тикают на расстоянии до радиус−2 от центрального чанка. */
+        public int ticketRadius() { return tickingRadiusChunks + 2; }
+        /** Число полностью загруженных (FULL) чанков одной области. */
+        public int chunksPerAnchor() { int side = 2 * ticketRadius() + 1; return side * side; }
+    }
 
     private static void requireRange(int value, int min, int max, String field) {
         if (value < min || value > max) {

@@ -25,6 +25,7 @@ public final class FabricEventHandlers {
             else bootstrap.chunkUnloaded(level, chunk);
         });
         ServerTickEvents.END_SERVER_TICK.register(bootstrap::tick);
+        VillageSimulationAnchors.register(bootstrap);
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             for (var passenger : java.util.List.copyOf(entity.getPassengers())) {
