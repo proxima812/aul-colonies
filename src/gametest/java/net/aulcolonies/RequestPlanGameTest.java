@@ -126,7 +126,7 @@ public final class RequestPlanGameTest {
             helper.assertTrue(empty.player().get("minecraft:oak_planks") == 52 && empty.player().get("minecraft:spruce_planks") == 74
                     && empty.player().get("minecraft:cobblestone") == 20 && !empty.player().containsKey(OAK_LOG), "Player summary: " + empty.player());
             var logs = ItemSpec.tag("minecraft:logs");
-            helper.assertTrue(empty.orders().equals(List.of(new WorkOrder("plan/lumberjack/#minecraft:logs/200", Profession.LUMBERJACK, logs, 2, 200,
+            helper.assertTrue(empty.orders().equals(List.of(new WorkOrder("plan/lumberjack/#minecraft:logs", Profession.LUMBERJACK, logs, 2, 200,
                     "", "для need:wood"))), "Only the wood norm needs a lumberjack: " + empty.orders());
             helper.assertTrue(board.orders(id).equals(empty.orders()), "Orders are on the session board");
 
@@ -134,10 +134,10 @@ public final class RequestPlanGameTest {
             economy.setRecipes(PLANKS);
             var crafted = requests.evaluate(server, session, economy, village).orElseThrow().plan();
             var expected = List.of(
-                    new WorkOrder("plan/lumberjack/#minecraft:logs/200", Profession.LUMBERJACK, logs, 15, 200, "", "для need:wood"),
-                    new WorkOrder("plan/craft/aul_colonies_test:oak_planks/100", VillageRequests.CRAFTING, ItemSpec.item("minecraft:oak_planks"), 52, 100,
+                    new WorkOrder("plan/lumberjack/#minecraft:logs", Profession.LUMBERJACK, logs, 15, 200, "", "для need:wood"),
+                    new WorkOrder("plan/craft/aul_colonies_test:oak_planks", VillageRequests.CRAFTING, ItemSpec.item("minecraft:oak_planks"), 52, 100,
                             "aul_colonies_test:oak_planks", "для " + owner),
-                    new WorkOrder("plan/lumberjack/minecraft:spruce_log/100", Profession.LUMBERJACK, ItemSpec.item("minecraft:spruce_log"), 19, 100,
+                    new WorkOrder("plan/lumberjack/minecraft:spruce_log", Profession.LUMBERJACK, ItemSpec.item("minecraft:spruce_log"), 19, 100,
                             "", "для " + owner));
             helper.assertTrue(crafted.orders().equals(expected), "Crafting, gathering and the norm: " + crafted.orders());
             helper.assertTrue(board.orders(id).equals(expected) && board.orders(id, Profession.LUMBERJACK).size() == 2,
@@ -191,9 +191,9 @@ public final class RequestPlanGameTest {
             requests.tick(server, session, economy);
             helper.assertTrue(requests.stale(id).isEmpty(), "The interval tick recalculates the plan");
             var refreshed = board.orders(id, Profession.LUMBERJACK);
-            helper.assertTrue(refreshed.size() == 1 && refreshed.getFirst().id().equals("plan/lumberjack/#minecraft:logs/200")
+            helper.assertTrue(refreshed.size() == 1 && refreshed.getFirst().id().equals("plan/lumberjack/#minecraft:logs")
                     && board.orders(id, VillageRequests.CRAFTING).stream().map(WorkOrder::id).toList()
-                    .equals(List.of("plan/craft/aul_colonies_test:oak_planks/100", "plan/craft/aul_colonies_test:spruce_planks/100")),
+                    .equals(List.of("plan/craft/aul_colonies_test:oak_planks", "plan/craft/aul_colonies_test:spruce_planks")),
                     "Spruce logs arrived: both planks are crafted now, no spruce gathering: " + board.orders(id));
 
             // Настоящие рецепты: доски обеих пород — заказы ремесленнику по ванильным рецептам; булыжник — по-прежнему игроку.

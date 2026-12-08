@@ -40,6 +40,11 @@ public record Request(String id, String requester, NeedKind kind, ItemSpec item,
     /** ID запроса верхнего уровня: владелец и ключ предмета, например {@code task:build:<id>/minecraft:oak_planks}. */
     public static String idOf(String requester, ItemSpec item) { return requester + "/" + item.key(); }
 
+    /** Тот же запрос с другим приоритетом, например с надбавкой за ожидание ({@link RequestAging}). */
+    public Request withPriority(int priority) {
+        return priority == this.priority ? this : new Request(id, requester, kind, item, count, priority, norm);
+    }
+
     /** Вход рецепта: тот же владелец, категория и приоритет; входы всегда расходуются. */
     Request input(int index, ItemSpec input, long amount) {
         return new Request(id + ">" + index, requester, kind, input, amount, priority, false);
