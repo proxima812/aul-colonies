@@ -1,5 +1,31 @@
 # Изученные решения сторонних проектов
 
+## Лесоруб: выбор породы — 2026-12-08
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`: [EntityAIWorkLumberjack.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIWorkLumberjack.java) (`decide`, `findTrees`, `findTree`, `setNewTree`, `plantSapling`, `isCorrectSapling`, константы `SEARCH_RANGE`, `MAX_BLOCKS_MINED`, `WAIT_BEFORE_SEARCH`), [BuildingLumberjack.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingLumberjack.java) (настройки `REPLANT`, `RESTRICT`, `DEFOLIATE`, `getRequiredItemsAndAmount`), модуль `ITEMLIST_SAPLING` в [BuildingModules.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/BuildingModules.java), [PathJobFindTree.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/pathfinding/pathjobs/PathJobFindTree.java) и [Tree.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/util/Tree.java) (`checkTree`, `supposedToCut`, `calcSapling`, `getSaplingsForLeaf`).
+
+Как это устроено в MineColonies:
+
+- Породы задаёт игрок в хижине: `ITEMLIST_SAPLING` — список саженцев, деревья которых рубить **нельзя** (в коде `excludedTrees`, `treesToNotCut`). Дерево ищет путевая задача `PathJobFindTree` от жителя с эвристикой к хижине или к центру области `RESTRICT`. Дерево подходит, если саженец его листвы не исключён (`Tree.supposedToCut`). Порода определяется по листве через кэш «листва → саженец». Комментарий в коде признаёт: порода, которую колония встретила впервые, рубится без учёта настроек, пока её саженец не попал в кэш.
+- В изученных файлах выбор дерева не зависит от запросов колонии. `hasWorkToDo()` всегда `true`. В `decide()` и `findTrees()` лесоруб сначала выполняет задания изготовления (он ещё и ремесленник), а без них рубит любое разрешённое дерево. Если исключены все породы, он только изготавливает. Поиск `Lumberjack` в `core/colony/requestsystem` ничего не нашёл: связи запросов брёвен с рубкой там нет.
+- Радиус поиска 50 блоков. Если дерева нет, радиус растёт на 5 до 150, затем ожидание 400 тиков. Сдача — после 32 действий (`MAX_BLOCKS_MINED`, «полстопки»).
+- Пересадка: саженец дерева вычисляется из drops листвы. `getSaplingsForLeaf` до 99 раз бросает лут с деревянным топором и удачей 100, для мангровых деревьев сразу берётся пропагула. Сажается только этот саженец (`isCorrectSapling`), за недостающим лесоруб идёт в хижину. Хижина держит до стопки каждого разрешённого саженца (`getRequiredItemsAndAmount`).
+
+Что взяли:
+
+- Фильтр породы проверяется при поиске, до рубки, а не после.
+- Цель «сажать саженец своей породы». В AUL Colonies прежний код сажал первый подходящий саженец из инвентаря; теперь он предпочитает саженец породы срубленного бревна.
+
+Что сделали иначе и почему:
+
+- Породу выбирает план поселения через заказы `LUMBERJACK`, а не список игрока. Цель волны 3 — рубить то, что нужно поселению. Ручного списка пород и области рубки нет, потому что нет интерфейса хижины.
+- Порода определяется по предмету нижнего бревна, через `ItemSpec` заказа: точный ID, тег или `@wood`. Заказы — на брёвна, а бревно однозначно даёт свой предмет без вероятностного лута. Поэтому не нужен кэш и не бывает первой «неопознанной» породы.
+- Саженец для пересадки выводится из имени бревна: `<порода>_log` → `<порода>_sapling` или `_propagule`. Это детерминированно, лут не бросается. Если такого саженца нет, остаётся прежнее поведение — первый подходящий. За саженцем лесоруб не ходит: склада саженцев у нас нет.
+- Радиус 20 и пауза поиска 60 тиков не менялись. Простой без подходящих деревьев виден в этапе работы с причиной.
+- Сдача: у MineColonies порог — число действий. У нас прежний порог 48 брёвен, плюс досрочная сдача, когда груза хватает на заказ: план видит только склад.
+
+Код MineColonies (GPL-3.0) не копировался.
+
 ## Сохранение резервов между перезапусками — 2026-12-07
 
 Изучены [StandardRequestManager](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/manager/StandardRequestManager.java) (`serializeNBT`/`deserializeNBT`, `executeDeserializationStepOrMarkForUpdate`, `updateIfRequired`, `reset`) и [UpdateHandler](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/handlers/UpdateHandler.java) (`UPDATE_STEPS`, `getCurrentVersion`, `handleUpdate`) ветки `version/main`.

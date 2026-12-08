@@ -22,6 +22,7 @@
       "net.aulcolonies.BuilderGameTest",
       "net.aulcolonies.ProtectedBlocksGameTest",
       "net.aulcolonies.LumberjackPathGameTest",
+      "net.aulcolonies.LumberjackOrdersGameTest",
       "net.aulcolonies.SettlementContainerGameTest",
       "net.aulcolonies.RoleTagGameTest",
       "net.aulcolonies.ReservationPersistenceGameTest",

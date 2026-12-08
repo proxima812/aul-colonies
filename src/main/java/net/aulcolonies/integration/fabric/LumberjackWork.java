@@ -1,10 +1,15 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.economy.ItemSpec;
+import net.aulcolonies.economy.WorkOrder;
+import net.aulcolonies.economy.WorkOrderSource;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -14,6 +19,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -23,14 +29,23 @@ import net.minecraft.world.level.gamerules.GameRules;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
  * Рабочий цикл лесоруба: найти дерево → дойти → срубить (реальные drops в инвентарь жителя)
- * → посадить саженец → отнести брёвна в сундук склада. Движение идёт через штатную память WALK_TARGET,
+ * → посадить саженец той же породы → отнести брёвна в сундук склада. Движение идёт через штатную память WALK_TARGET,
  * поэтому ванильный мозг жителя сам строит путь. Работает только днём и только в загруженных чанках.
+ * <p>
+ * В поселении, которым управляет план запросов ({@link WorkOrderSource#managed}), рубится только порода из заказов
+ * {@code LUMBERJACK}: сначала для заказа с наибольшим приоритетом, а если в радиусе таких деревьев нет — для следующего.
+ * Без заказов лесоруб не рубит, а только сдаёт груз. Заказы он не захватывает и не уменьшает: их пересчитывает план
+ * по остаткам склада. В неуправляемом поселении рубится ближайшее дерево любой породы, как раньше.
  */
 final class LumberjackWork implements CitizenJob {
     private static final int SEARCH_RADIUS = 20;
@@ -45,7 +60,10 @@ final class LumberjackWork implements CitizenJob {
 
     private enum Stage { SEARCH, WALK_TO_TREE, CHOP, WALK_TO_CHEST }
 
+    private final WorkOrderSource orders;
     private Stage stage = Stage.SEARCH;
+    /** Почему лесоруб управляемого поселения не рубит; показывается вместо этапа SEARCH. {@code null} — причины нет. */
+    private String idle;
     private BlockPos target;
     private int timer;
     private final WalkProgress walk = new WalkProgress();
@@ -54,11 +72,16 @@ final class LumberjackWork implements CitizenJob {
     private final WarehouseDelivery delivery = new WarehouseDelivery(LumberjackWork::isCargo,
             stack -> stack.is(ItemTags.SAPLINGS) ? KEEP_SAPLINGS : 0);
 
+    LumberjackWork(WorkOrderSource orders) {
+        this.orders = Objects.requireNonNull(orders, "orders");
+    }
+
     @Override
     public void tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
         if (CitizenJob.offDuty(level, villager)) return;
         boolean mayHarvest = level.getGameRules().get(GameRules.MOB_GRIEFING);
-        if (!mayHarvest && (stage == Stage.WALK_TO_TREE || stage == Stage.CHOP)) {
+        // Запрет правила или снятый планом заказ прерывают путь и рубку: лишнего дерева не рубим.
+        if ((stage == Stage.WALK_TO_TREE || stage == Stage.CHOP) && (!mayHarvest || !wanted(level, village, target))) {
             release(villager);
             target = null;
             cooldown = 0;
@@ -77,9 +100,23 @@ final class LumberjackWork implements CitizenJob {
         cooldown = SEARCH_COOLDOWN;
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
+        idle = null;
         if (delivery.needed(villager, DEPOSIT_LOGS)) { startDeposit(level, villager, village, warehouses); return; }
-        var tree = mayHarvest ? findTree(level, villager.blockPosition(), village) : null;
+        List<Predicate<String>> species = List.of(id -> true);
+        List<WorkOrder> open = List.of();
+        if (orders.managed(village.id())) {
+            var all = orders.orders(village.id(), Profession.LUMBERJACK);
+            open = all.stream().filter(order -> carried(villager, order.item()) < order.count()).toList();
+            // Груза в руках уже хватает на заказ. План видит только склад, поэтому сначала сдать, а не рубить ещё.
+            if (open.size() < all.size() && delivery.needed(villager, 1)
+                    && startDeposit(level, villager, village, warehouses)) return;
+            if (all.isEmpty()) idle = "нет заказов";
+            else if (open.isEmpty()) idle = "груз покрывает заказы, сдать некуда";
+            species = open.stream().<Predicate<String>>map(order -> id -> order.item().matches(id, VillageEconomy.CATALOG)).toList();
+        }
+        var tree = mayHarvest && !species.isEmpty() ? findTree(level, villager.blockPosition(), village, species) : null;
         if (tree != null) { target = tree; walk.start(level); stage = Stage.WALK_TO_TREE; return; }
+        if (mayHarvest && !open.isEmpty()) idle = noTrees(open);
         if (delivery.needed(villager, 1)) startDeposit(level, villager, village, warehouses);
     }
 
@@ -95,8 +132,9 @@ final class LumberjackWork implements CitizenJob {
         CitizenJob.look(villager, target);
         if (timer % 10 == 0) villager.swing(InteractionHand.MAIN_HAND);
         if (--timer > 0) return;
+        var log = level.getBlockState(target).getBlock();
         if (!fell(level, villager, target)) { giveUp(level, target); return; }
-        replant(level, villager, target);
+        replant(level, villager, target, log);
         target = null;
         cooldown = 0;
         stage = Stage.SEARCH;
@@ -117,39 +155,104 @@ final class LumberjackWork implements CitizenJob {
         stage = Stage.SEARCH;
     }
 
-    private void startDeposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
-        if (delivery.start(level, villager, village, warehouses, blacklist.keySet())) stage = Stage.WALK_TO_CHEST;
+    private boolean startDeposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+        if (!delivery.start(level, villager, village, warehouses, blacklist.keySet())) return false;
+        stage = Stage.WALK_TO_CHEST;
+        return true;
     }
 
     private static boolean isCargo(ItemStack stack) {
         return stack.is(ItemTags.LOGS) || stack.is(ItemTags.SAPLINGS) || stack.is(Items.STICK) || stack.is(Items.APPLE);
     }
 
+    // --- заказы ---
+
+    /**
+     * Нужна ли порода дерева: в управляемом поселении — хотя бы одному заказу лесоруба. Выгруженное дерево не читается
+     * (чанк не подгружается), его отбрасывает следующая проверка {@link #isTreeBase}.
+     */
+    private boolean wanted(ServerLevel level, Village village, BlockPos base) {
+        if (!orders.managed(village.id()) || !level.isLoaded(base)) return true;
+        var id = itemId(level.getBlockState(base).getBlock().asItem());
+        for (var order : orders.orders(village.id(), Profession.LUMBERJACK)) {
+            if (order.item().matches(id, VillageEconomy.CATALOG)) return true;
+        }
+        return false;
+    }
+
+    /** Сколько груза в инвентаре подходит под выбор предметов заказа. */
+    private static long carried(Villager villager, ItemSpec spec) {
+        var inventory = villager.getInventory();
+        long count = 0;
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            if (isCargo(stack) && spec.matches(itemId(stack.getItem()), VillageEconomy.CATALOG)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    private static String noTrees(List<WorkOrder> open) {
+        var keys = open.stream().map(order -> order.item().key()).distinct().toList();
+        return (keys.size() == 1 ? "нет деревьев для заказа " : "нет деревьев для заказов ") + String.join(", ", keys);
+    }
+
+    private static String itemId(Item item) { return BuiltInRegistries.ITEM.getKey(item).toString(); }
+
     // --- деревья ---
 
-    private BlockPos findTree(ServerLevel level, BlockPos origin, Village village) {
-        BlockPos best = null;
-        long bestDistance = Long.MAX_VALUE;
+    /**
+     * Ближайшее основание дерева для первого фильтра породы, у которого такое дерево есть в радиусе. Фильтры идут
+     * в порядке приоритета заказов; неуправляемое поселение передаёт один фильтр «любое бревно».
+     */
+    private BlockPos findTree(ServerLevel level, BlockPos origin, Village village, List<Predicate<String>> species) {
+        var best = new BlockPos[species.size()];
+        var bestDistance = new long[species.size()];
+        Arrays.fill(bestDistance, Long.MAX_VALUE);
+        var accepted = new HashMap<Block, boolean[]>();
         var cursor = new BlockPos.MutableBlockPos();
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx, z = origin.getZ() + dz;
                 long distance = (long) dx * dx + (long) dz * dz;
-                if (distance >= bestDistance || distance > (long) SEARCH_RADIUS * SEARCH_RADIUS) continue;
+                // Для главного фильтра дерево уже есть: более дальние столбцы ответ не изменят.
+                if (distance >= bestDistance[0] || distance > (long) SEARCH_RADIUS * SEARCH_RADIUS) continue;
                 if (!CitizenController.inside(village, x, z) && !nearEdge(village, x, z)) continue;
                 if (level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) continue;
                 for (int dy = -6; dy <= 8; dy++) {
                     cursor.set(x, origin.getY() + dy, z);
-                    if (!level.getBlockState(cursor).is(BlockTags.LOGS)) continue;
+                    var state = level.getBlockState(cursor);
+                    if (!state.is(BlockTags.LOGS)) continue;
+                    var accepts = accepted.computeIfAbsent(state.getBlock(), log -> accepts(log, species));
+                    if (!closer(accepts, distance, bestDistance)) continue;
                     var base = cursor.immutable();
                     if (blacklist.containsKey(base) || ProtectedBlocks.isProtected(level, base) || !isTreeBase(level, base)) continue;
-                    best = base;
-                    bestDistance = distance;
-                    break;
+                    for (int i = 0; i < accepts.length; i++) {
+                        if (accepts[i] && distance < bestDistance[i]) {
+                            best[i] = base;
+                            bestDistance[i] = distance;
+                        }
+                    }
                 }
             }
         }
-        return best;
+        for (var tree : best) {
+            if (tree != null) return tree;
+        }
+        return null;
+    }
+
+    private static boolean[] accepts(Block log, List<Predicate<String>> species) {
+        var id = itemId(log.asItem());
+        var result = new boolean[species.size()];
+        for (int i = 0; i < result.length; i++) result[i] = species.get(i).test(id);
+        return result;
+    }
+
+    private static boolean closer(boolean[] accepts, long distance, long[] bestDistance) {
+        for (int i = 0; i < accepts.length; i++) {
+            if (accepts[i] && distance < bestDistance[i]) return true;
+        }
+        return false;
     }
 
     /** Лес вокруг деревни тоже годится: до 24 блоков за границей территории. */
@@ -239,21 +342,43 @@ final class LumberjackWork implements CitizenJob {
         }
     }
 
-    private static void replant(ServerLevel level, Villager villager, BlockPos base) {
+    /** Сажает саженец породы срубленного бревна, а если его нет в инвентаре — первый подходящий, как раньше. */
+    private static void replant(ServerLevel level, Villager villager, BlockPos base, Block log) {
         if (!level.getBlockState(base).isAir() || !level.getBlockState(base.below()).is(BlockTags.DIRT)) return;
+        var own = sapling(log);
         var inventory = villager.getInventory();
+        int chosen = -1;
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             var stack = inventory.getItem(slot);
             if (!stack.is(ItemTags.SAPLINGS) || !(stack.getItem() instanceof BlockItem item)) continue;
-            var sapling = item.getBlock().defaultBlockState();
-            if (!sapling.canSurvive(level, base)) continue;
-            level.setBlockAndUpdate(base, sapling);
-            stack.shrink(1);
-            inventory.setChanged();
-            return;
+            if (!item.getBlock().defaultBlockState().canSurvive(level, base)) continue;
+            if (chosen < 0) chosen = slot;
+            if (stack.getItem() == own) { chosen = slot; break; }
         }
+        if (chosen < 0) return;
+        var stack = inventory.getItem(chosen);
+        level.setBlockAndUpdate(base, ((BlockItem) stack.getItem()).getBlock().defaultBlockState());
+        stack.shrink(1);
+        inventory.setChanged();
+    }
+
+    /**
+     * Саженец породы по имени бревна в том же пространстве имён: {@code <порода>_log} → {@code <порода>_sapling}
+     * или {@code <порода>_propagule} (мангровое дерево). {@code null}, если такого саженца нет.
+     */
+    private static Item sapling(Block log) {
+        var id = BuiltInRegistries.BLOCK.getKey(log);
+        if (!id.getPath().endsWith("_log")) return null;
+        var wood = id.getPath().substring(0, id.getPath().length() - "_log".length());
+        for (var suffix : List.of("_sapling", "_propagule")) {
+            var candidate = Identifier.fromNamespaceAndPath(id.getNamespace(), wood + suffix);
+            if (!BuiltInRegistries.ITEM.containsKey(candidate)) continue;
+            var item = BuiltInRegistries.ITEM.getValue(candidate);
+            if (item.getDefaultInstance().is(ItemTags.SAPLINGS)) return item;
+        }
+        return null;
     }
 
     @Override
-    public String stage() { return stage.name(); }
+    public String stage() { return stage == Stage.SEARCH && idle != null ? idle : stage.name(); }
 }
