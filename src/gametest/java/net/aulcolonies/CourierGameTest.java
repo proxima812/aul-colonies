@@ -200,6 +200,42 @@ public final class CourierGameTest {
     }
 
     /**
+     * Еду забрали со склада, пока курьер шёл за ней («игрок» вынул весь хлеб): курьер ничего не берёт, снимает резерв
+     * поездки и ждёт с причиной, где названо, чего не хватило; затем видит пустой склад.
+     */
+    @GameTest(structure = ARENA, maxTicks = 1200)
+    public void foodTakenFromTheWarehouseCancelsTheTrip(GameTestHelper helper) {
+        var world = World.prepare(helper, 1200, 4);
+        world.put(Items.BREAD, 10);
+        var before = world.totals();
+        var takenAt = new AtomicInteger(-1);
+        var reasons = new TreeSet<String>();
+        for (int tick = 1; tick <= 1150; tick++) {
+            int now = tick;
+            helper.runAtTickTime(tick, () -> {
+                world.tick();
+                var stage = world.stage(world.courier);
+                if (stage.startsWith("WAIT: ")) reasons.add(stage);
+                if (takenAt.get() >= 0 || !stage.startsWith("FETCH 0/2")) return;
+                helper.assertTrue(world.economy.ledger(world.village.id()).find("task:feed:" + world.courier.getUUID(), BREAD)
+                        .orElseThrow().count() == 6, "Trip food is reserved: " + world.describe());
+                for (int slot = 0; slot < world.chest.getContainerSize(); slot++) world.chest.setItem(slot, ItemStack.EMPTY);
+                takenAt.set(now);
+            });
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(takenAt.get() > 0, "Courier never went for the food: " + world.describe());
+            helper.assertTrue(reasons.contains("WAIT: склад не отдаёт еду для поездки: не хватает {minecraft:bread=6}")
+                    && reasons.contains("WAIT: не хватает еды на складе"), "Courier must name what was missing: " + reasons);
+            world.assertChest(Map.of());
+            world.assertIdle();
+            for (var resident : world.residents) helper.assertTrue(count(resident.getInventory(), Items.BREAD) == 0, "Nothing given");
+            world.assertBalanced(before, Map.of(BREAD, -10L));
+            world.assertStatistics(0, 0);
+        });
+    }
+
+    /**
      * Свободная кровать пропала, пока курьер нёс еду (игрок убрал четвёртую кровать): перед передачей курьер проверяет
      * кровать заново, никому ничего не отдаёт и возвращает весь груз на склад; дальше ждёт с причиной.
      */

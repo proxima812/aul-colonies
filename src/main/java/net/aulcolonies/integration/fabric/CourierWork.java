@@ -199,8 +199,9 @@ final class CourierWork implements CitizenJob {
             return;
         }
         // Склад больше не отдаёт нужное (забрали раньше, пара недоступна): поездка отменяется, взятое уйдёт на склад.
+        var missing = wants;
         endBatch();
-        waitFor(now, "склад не отдаёт еду для поездки: не хватает " + wants, Stage.IDLE);
+        waitFor(now, "склад не отдаёт еду для поездки: не хватает " + missing, Stage.IDLE);
     }
 
     private void fetch(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
