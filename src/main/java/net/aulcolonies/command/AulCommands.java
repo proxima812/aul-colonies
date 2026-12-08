@@ -85,6 +85,8 @@ public final class AulCommands {
                 .then(Commands.literal("village")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("needs").executes(context -> villageNeeds(context.getSource(), bootstrap)))
+                        .then(VillagePriorityCommand.node(bootstrap))
+                        .then(VillageStatsCommand.node(bootstrap))
                         .then(VillagePlotCommand.node(bootstrap))
                         .then(VillagePlanCommand.node(bootstrap)))
                 .then(BuildCommands.node(bootstrap))
@@ -117,6 +119,7 @@ public final class AulCommands {
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
+                + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
                 + "/aul village needs, /aul village plot [чертёж], /aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
