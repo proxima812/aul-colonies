@@ -34,7 +34,7 @@ interface CitizenJob {
         return switch (profession) {
             case BUILDER -> Optional.of(new BuilderWork(sites));
             case LUMBERJACK -> Optional.of(new LumberjackWork(orders));
-            case FARMER -> Optional.of(new FarmerWork());
+            case FARMER -> Optional.of(new FarmerWork(orders));
             case CRAFTER -> Optional.of(new CraftingWork(sites, orders));
             default -> Optional.empty();
         };

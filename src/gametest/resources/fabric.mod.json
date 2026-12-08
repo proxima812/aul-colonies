@@ -16,6 +16,7 @@
       "net.aulcolonies.WarehousePlannerGameTest",
       "net.aulcolonies.LumberjackGameTest",
       "net.aulcolonies.FarmerGameTest",
+      "net.aulcolonies.FarmerOrdersGameTest",
       "net.aulcolonies.EconomyGameTest",
       "net.aulcolonies.VillageSimulationAnchorsGameTest",
       "net.aulcolonies.ConstructionGameTest",
