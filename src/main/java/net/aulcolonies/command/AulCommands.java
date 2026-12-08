@@ -35,6 +35,8 @@ import java.util.UUID;
 
 public final class AulCommands {
     private static final int PAGE_SIZE = 10;
+    /** {@code /aul citizen role <жители> auto}: снять закрепление, роль снова выбирает планировщик. */
+    private static final String AUTO_ROLE = "auto";
     private AulCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, ModBootstrap bootstrap) {
@@ -92,25 +94,32 @@ public final class AulCommands {
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("role").then(Commands.argument("targets", EntityArgument.entities())
                                 .then(Commands.argument("role", StringArgumentType.word())
-                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                                java.util.Arrays.stream(Profession.values()).map(Profession::id), builder))
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(java.util.stream.Stream.concat(
+                                                java.util.Arrays.stream(Profession.values()).map(Profession::id), java.util.stream.Stream.of(AUTO_ROLE)), builder))
                                         .executes(context -> setRole(context.getSource(), EntityArgument.getEntities(context, "targets"),
                                                 StringArgumentType.getString(context, "role"))))))));
     }
 
+    /**
+     * Роль из команды закрепляется: планировщик рабочей силы её не меняет. {@code auto} снимает закрепление, не меняя
+     * роль: дальше роль выбирает планировщик (оставит её, если она нужна поселению).
+     */
     private static int setRole(CommandSourceStack source, java.util.Collection<? extends net.minecraft.world.entity.Entity> targets, String id) {
-        var role = Profession.byId(id);
-        if (role.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: неизвестная роль " + id)); return 0; }
+        boolean auto = AUTO_ROLE.equals(id);
+        var role = auto ? java.util.Optional.<Profession>empty() : Profession.byId(id);
+        if (!auto && role.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: неизвестная роль " + id)); return 0; }
         int changed = 0;
         for (var entity : targets) {
             if (!(entity instanceof Villager villager) || villager.isBaby()) continue;
-            CitizenRoles.set(villager, role.get());
+            if (!auto) CitizenRoles.set(villager, role.get());
+            CitizenRoles.setPinned(villager, !auto);
             CitizenController.updateDisplay((net.minecraft.server.level.ServerLevel) villager.level(), villager);
             changed++;
         }
         int count = changed;
         if (count == 0) { source.sendFailure(Component.literal("AUL Colonies: среди целей нет взрослых жителей.")); return 0; }
-        source.sendSuccess(() -> Component.literal("AUL Colonies: роль " + id + " назначена жителям: " + count), true);
+        source.sendSuccess(() -> Component.literal(auto ? "AUL Colonies: роль жителей (" + count + ") снова выбирает планировщик рабочей силы."
+                : "AUL Colonies: роль " + id + " назначена и закреплена жителям: " + count), true);
         return count;
     }
 
@@ -118,7 +127,7 @@ public final class AulCommands {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village plot [чертёж], /aul citizen role <жители> <роль> — для операторов. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village plot [чертёж], /aul citizen role <жители> <роль|auto> — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 
