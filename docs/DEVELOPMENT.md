@@ -47,7 +47,7 @@ CI настроен для Ubuntu/Windows, устанавливает Temurin 21
     "minimumVillagers": 2,
     "minimumBeds": 2
   },
-  "citizens": {"aiEnabled": true, "maxUpdatesPerTick": 20, "lumberjacksPerVillage": 1, "farmersPerVillage": 1},
+  "citizens": {"aiEnabled": true, "maxUpdatesPerTick": 20, "lumberjacksPerVillage": 1, "farmersPerVillage": 1, "buildersPerVillage": 1},
   "economy": {"enabled": true},
   "construction": {"enabled": false},
   "worldGeneration": {"glassWarehouses": true},
@@ -57,7 +57,9 @@ CI настроен для Ubuntu/Windows, устанавливает Temurin 21
 
 Работают сохранения реестра, [ограниченное обнаружение](DISCOVERY.md), [генерация складов](WAREHOUSE_IMPLEMENTATION_PLAN.md), назначение ролей и [рабочий цикл лесоруба](PROFESSIONS.md). Экономика и стройка запланированы. При `general.enabled=false` команды и загрузка данных доступны в диагностических целях, симуляция остановлена. `autoDiscovery=false` отключает обнаружение. `aiEnabled=false` отключает обработку ролей и работ. Отсутствующее поле `glassWarehouses` включает генерацию, явное `false` и неверный тип значения выключают её.
 
-Версия схемы строго поддерживаемая. Отсутствующие поля получают значения по умолчанию. Допустимы `maxVillagesPerDimension` 1–1000, `discoveryIntervalTicks` 20–72000, `maxUpdatesPerTick` 1–200 , `lumberjacksPerVillage` и `farmersPerVillage` 0–16. Значение неверного типа заменяется запасным значением с предупреждением. Исходный файл сохраняется целиком, включая неизвестные поля.
+Версия схемы строго поддерживаемая. Отсутствующие поля получают значения по умолчанию. Допустимы `maxVillagesPerDimension` 1–1000, `discoveryIntervalTicks` 20–72000, `maxUpdatesPerTick` 1–200 , `lumberjacksPerVillage` и `farmersPerVillage` 0–16, `buildersPerVillage` 0–4. Значение неверного типа заменяется запасным значением с предупреждением. Исходный файл сохраняется целиком, включая неизвестные поля.
+
+Квоты `citizens.*PerVillage` — наибольшее число работников профессии в поселении. Лесорубы и фермеры назначаются до квоты всегда, строитель — только по спросу (открытая стройка или нехватка кроватей) и не больше `buildersPerVillage`; `0` запрещает автоматического строителя, и план развития дом не начнёт. Ключ `buildersPerVillage` добавлен 2026-12-08 без смены `schemaVersion`: в старом файле его нет, и действует значение по умолчанию 1. Правила назначения — в [реестре профессий](PROFESSIONS.md#назначение-ролей-по-спросу).
 
 Секция `simulation` — удержание областей ACTIVE-поселений без игроков рядом, по умолчанию выключено. `maxLoadedVillages` 1–64, `tickingRadiusChunks` 0–4 (радиус тикающих сущностей вокруг центрального чанка; FULL-область тикета на 2 чанка шире), `maxLoadedChunks` 1–4096 (сумма FULL-чанков всех областей). Неверное значение `keepActiveVillagesLoaded` выключает опцию. На выделенном сервере пауза `pause-when-empty-seconds` (по умолчанию 60) останавливает весь тик; мод её не меняет. Подробности — [«Симуляция без игроков»](VILLAGE_CORE_RUNTIME_REPORT.md#симуляция-без-игроков).
 
