@@ -58,15 +58,29 @@ final class CraftingWork implements CitizenJob {
 
     private enum Stage { IDLE, FETCH, CRAFT, DEPOSIT, WAIT }
 
-    private record Claim(UUID crafter, long seen) {}
+    /**
+     * Заказ в памяти сессии: сколько по этому заявлению уже изготовлено (всеми ремесленниками поселения) и кто его сейчас
+     * выполняет (захват). Тот же ID с другими полями — новое заявление поселения, счёт начинается заново.
+     */
+    private static final class OrderState {
+        WorkOrder order;
+        long produced;
+        UUID crafter;
+        long seen;
+
+        /** Заказ выполняет другой ремесленник, который подтверждал захват не дольше {@link #CLAIM_TIMEOUT} тиков назад. */
+        boolean claimedByOther(UUID me, long now) {
+            return crafter != null && !crafter.equals(me) && now - seen <= CLAIM_TIMEOUT;
+        }
+    }
 
     /**
-     * Захваты заказов по журналам резервов поселений: владелец резерва → ремесленник и тик последнего подтверждения.
-     * Только память: журнал принадлежит сессии сервера, ключ слабый, и захваты уходят вместе с сессией. Резерв
+     * Заказы по журналам резервов поселений: владелец резерва {@code task:craft:<id>} → счёт изготовленного и захват.
+     * Только память: журнал принадлежит сессии сервера, ключ слабый, и состояние уходит вместе с сессией. Резерв
      * {@code task:craft:*} без живого захвата (после рестарта или выгрузки ремесленника) снимает ремесленник поселения.
      * Серверный поток.
      */
-    private static final Map<ReservationLedger, Map<String, Claim>> CLAIMS = new WeakHashMap<>();
+    private static final Map<ReservationLedger, Map<String, OrderState>> STATES = new WeakHashMap<>();
 
     /** Резервы одного заказа в журнале поселения. */
     private record OrderTask(ReservationLedger ledger, String owner) implements WarehouseWithdrawal.Task {
@@ -91,9 +105,6 @@ final class CraftingWork implements CitizenJob {
         }
     }
 
-    /** Сколько предметов заказа ремесленник уже изготовил, пока заказ на доске не менялся. */
-    private record Progress(WorkOrder order, long produced) {}
-
     private final ConstructionSites sites;
     private final WorkOrderSource orders;
     private VanillaRecipeBook book;
@@ -105,9 +116,9 @@ final class CraftingWork implements CitizenJob {
     private int timer;
     private Batch batch;
     private SortedMap<String, Long> wants = new TreeMap<>();
+    private UUID me;
     private String claimed;
     private ReservationLedger claimLedger;
-    private final Map<String, Progress> progress = new HashMap<>();
     /** Предметы заказов этого ремесленника: уходят на склад, даже если ванильный житель считает их своей едой. */
     private final Set<Item> handled = new HashSet<>();
     /** Сколько каких предметов оставить себе при доставке посреди партии (входы); пусто — отдать всё. */
@@ -125,6 +136,7 @@ final class CraftingWork implements CitizenJob {
     @Override
     public void tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
         long now = level.getGameTime();
+        me = villager.getUUID();
         var economy = sites.economy();
         if (economy == null) {
             reason = "экономика сессии не подключена";
@@ -132,7 +144,7 @@ final class CraftingWork implements CitizenJob {
         }
         var ledger = economy.ledger(village.id());
         // Захват подтверждается и ночью: ремесленник жив и загружен, просто не работает.
-        if (claimed != null && !renew(ledger, villager.getUUID(), now)) lose(villager);
+        if (claimed != null && !renew(ledger, now)) lose(villager);
         if (CitizenJob.offDuty(level, villager)) return;
         blacklist.values().removeIf(until -> until < now);
         if (book == null) book = new VanillaRecipeBook(level.getServer());
@@ -184,22 +196,26 @@ final class CraftingWork implements CitizenJob {
     private Batch choose(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, ReservationLedger ledger,
                          long now) {
         var list = orders.orders(village.id(), Profession.CRAFTER);
-        var claims = claims(ledger);
-        var me = villager.getUUID();
-        claims.entrySet().removeIf(entry -> !entry.getKey().equals(claimed) && now - entry.getValue().seen() > CLAIM_TIMEOUT);
+        var states = states(ledger);
+        var onBoard = new HashSet<String>();
+        for (var order : list) onBoard.add(OWNER_PREFIX + order.id());
+        // Истёкший захват ничей; исчезнувший с доски заказ, который никто не выполняет, забывается вместе со счётом.
+        states.entrySet().removeIf(entry -> {
+            var state = entry.getValue();
+            if (state.crafter != null && !entry.getKey().equals(claimed) && now - state.seen > CLAIM_TIMEOUT) state.crafter = null;
+            return state.crafter == null && !onBoard.contains(entry.getKey());
+        });
         // Резерв заказа без живого захвата никому не нужен: ремесленник выгружен, умер или сервер перезапущен.
         var owners = new TreeSet<String>();
         for (var entry : ledger.reservations()) if (entry.owner().startsWith(OWNER_PREFIX)) owners.add(entry.owner());
         for (var owner : owners) {
             if (owner.equals(claimed)) continue;
-            var claim = claims.get(owner);
-            if (claim == null || claim.crafter().equals(me)) {
+            var state = states.get(owner);
+            if (state == null || state.crafter == null || state.crafter.equals(me)) {
                 ledger.releaseOwner(owner);
-                claims.remove(owner);
+                if (state != null) state.crafter = null;
             }
         }
-        // Изменившийся или исчезнувший заказ — новое заявление поселения: прежний счёт изготовленного не действует.
-        progress.values().removeIf(entry -> !list.contains(entry.order()));
         reason = "";
         if (list.isEmpty()) {
             releaseClaim(true);
@@ -210,9 +226,9 @@ final class CraftingWork implements CitizenJob {
         String shortage = null;
         for (var order : list) {
             var owner = OWNER_PREFIX + order.id();
-            var claim = claims.get(owner);
-            if (claim != null && !claim.crafter().equals(me) && now - claim.seen() <= CLAIM_TIMEOUT) continue;
-            long remaining = order.count() - produced(order);
+            var state = state(ledger, order);
+            if (state.claimedByOther(me, now)) continue;
+            long remaining = order.count() - state.produced;
             if (remaining <= 0) continue;
             if (owner.length() > ReservationJournal.MAX_OWNER_LENGTH) {
                 // Такой владелец резерва не записался бы в сохранение (схема 4): заказ не берётся.
@@ -315,9 +331,24 @@ final class CraftingWork implements CitizenJob {
 
     private static String first(String current, String candidate) { return current != null ? current : candidate; }
 
-    private long produced(WorkOrder order) {
-        var entry = progress.get(order.id());
-        return entry != null && entry.order().equals(order) ? entry.produced() : 0;
+    private static Map<String, OrderState> states(ReservationLedger ledger) {
+        return STATES.computeIfAbsent(ledger, ignored -> new HashMap<>());
+    }
+
+    /** Состояние заказа на доске; другое заявление с тем же ID начинает счёт изготовленного заново. */
+    private static OrderState state(ReservationLedger ledger, WorkOrder order) {
+        var state = states(ledger).computeIfAbsent(OWNER_PREFIX + order.id(), ignored -> new OrderState());
+        if (!order.equals(state.order)) {
+            state.order = order;
+            state.produced = 0;
+        }
+        return state;
+    }
+
+    /** Сколько по этому заявлению изготовлено всеми ремесленниками; 0, если на доске уже другое заявление с тем же ID. */
+    private static long produced(ReservationLedger ledger, WorkOrder order) {
+        var state = states(ledger).get(OWNER_PREFIX + order.id());
+        return state != null && order.equals(state.order) ? state.produced : 0;
     }
 
     // --- партия ---
@@ -325,9 +356,11 @@ final class CraftingWork implements CitizenJob {
     /** Заказ захвачен этим ремесленником до выполнения или паузы: другой ремесленник его не возьмёт. */
     private void start(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, Batch next, long now) {
         if (claimed != null && !claimed.equals(next.task.owner())) releaseClaim(true);
+        var state = state(next.task.ledger(), next.order);
+        state.crafter = me;
+        state.seen = now;
         claimed = next.task.owner();
         claimLedger = next.task.ledger();
-        claims(claimLedger).put(claimed, new Claim(villager.getUUID(), now));
         batch = next;
         handled.add(item(next.entry.recipe().output()));
         next.inputs.keySet().forEach(id -> handled.add(item(id)));
@@ -405,7 +438,7 @@ final class CraftingWork implements CitizenJob {
             stage = Stage.IDLE;
             return;
         }
-        if (batch.crafted >= batch.crafts || produced(batch.order) >= batch.order.count()) {
+        if (batch.crafted >= batch.crafts || produced(batch.task.ledger(), batch.order) >= batch.order.count()) {
             endBatch(true);
             return;
         }
@@ -476,8 +509,10 @@ final class CraftingWork implements CitizenJob {
         }
         inventory.setChanged();
         batch.crafted++;
-        if (VanillaRecipeBook.itemId(result.getItem()).equals(batch.order.item().id())) {
-            progress.put(batch.order.id(), new Progress(batch.order, produced(batch.order) + result.getCount()));
+        var state = states(batch.task.ledger()).get(batch.task.owner());
+        // Счёт ведётся только по тому заявлению, для которого делается партия: изменившийся заказ считается заново.
+        if (state != null && batch.order.equals(state.order) && VanillaRecipeBook.itemId(result.getItem()).equals(batch.order.item().id())) {
+            state.produced += result.getCount();
         }
         villager.swing(InteractionHand.MAIN_HAND);
     }
@@ -488,7 +523,7 @@ final class CraftingWork implements CitizenJob {
      */
     private void endBatch(boolean keepClaim) {
         batch.task.ledger().releaseOwner(batch.task.owner());
-        boolean done = produced(batch.order) >= batch.order.count();
+        boolean done = produced(batch.task.ledger(), batch.order) >= batch.order.count();
         if (done || !keepClaim) releaseClaim(true);
         batch = null;
         wants = new TreeMap<>();
@@ -537,17 +572,13 @@ final class CraftingWork implements CitizenJob {
 
     // --- захват заказа ---
 
-    private static Map<String, Claim> claims(ReservationLedger ledger) {
-        return CLAIMS.computeIfAbsent(ledger, ignored -> new HashMap<>());
-    }
-
     /** Подтверждает свой захват; {@code false} — захват истёк и его уже взял другой ремесленник. */
-    private boolean renew(ReservationLedger ledger, UUID me, long now) {
+    private boolean renew(ReservationLedger ledger, long now) {
         if (ledger != claimLedger) return false;
-        var claims = claims(ledger);
-        var current = claims.get(claimed);
-        if (current != null && !current.crafter().equals(me) && now - current.seen() <= CLAIM_TIMEOUT) return false;
-        claims.put(claimed, new Claim(me, now));
+        var state = states(ledger).computeIfAbsent(claimed, ignored -> new OrderState());
+        if (state.claimedByOther(me, now)) return false;
+        state.crafter = me;
+        state.seen = now;
         return true;
     }
 
@@ -566,10 +597,11 @@ final class CraftingWork implements CitizenJob {
         keep = Map.of();
     }
 
+    /** Снимает свой захват; счёт изготовленного по заказу остаётся для других ремесленников. */
     private void releaseClaim(boolean dropReservation) {
         if (claimed != null && claimLedger != null) {
-            var claims = CLAIMS.get(claimLedger);
-            if (claims != null) claims.remove(claimed);
+            var state = states(claimLedger).get(claimed);
+            if (state != null && me != null && me.equals(state.crafter)) state.crafter = null;
             if (dropReservation) claimLedger.releaseOwner(claimed);
         }
         claimed = null;
@@ -579,6 +611,7 @@ final class CraftingWork implements CitizenJob {
     /** Житель больше не ремесленник (смерть, смена роли): резерв и захват снимаются, взятое остаётся у него. */
     @Override
     public void release(Villager villager) {
+        me = villager.getUUID();
         CitizenJob.super.release(villager);
         withdrawal.clear();
         delivery.clear();

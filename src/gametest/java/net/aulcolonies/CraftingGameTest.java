@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -195,6 +196,42 @@ public final class CraftingGameTest {
         });
     }
 
+    /**
+     * Два ремесленника и два заказа: захват не даёт второму взять заказ, который выполняет первый, а общий счёт
+     * изготовленного — повторить уже выполненный. Без них оба взялись бы за плиты (высший приоритет), а освободившийся
+     * ремесленник сделал бы лишние доски из оставшихся брёвен.
+     */
+    @GameTest(structure = ARENA, maxTicks = 2400)
+    public void twoCraftersTakeDifferentOrders(GameTestHelper helper) {
+        var world = World.prepare(helper, 2400, 2);
+        world.put(Items.SPRUCE_LOG, 10);
+        world.put(Items.SPRUCE_PLANKS, 3);
+        var before = world.totals();
+        world.publish(order("test/slabs", "minecraft:spruce_slab", 6, 200, ""), order("test/planks", PLANKS, 20, 100, PLANKS));
+        // Кто за какой заказ брался: ID заказа → жители.
+        var workers = new TreeMap<String, Set<UUID>>();
+        for (int tick = 1; tick <= 2350; tick++) {
+            helper.runAtTickTime(tick, () -> {
+                world.tick();
+                for (var villager : world.crafters) {
+                    var stage = world.stage(villager);
+                    if (stage.startsWith("FETCH ") || stage.startsWith("CRAFT ")) {
+                        workers.computeIfAbsent(stage.split(" ")[1], ignored -> new TreeSet<>()).add(villager.getUUID());
+                    }
+                }
+            });
+        }
+        helper.succeedWhen(() -> {
+            world.assertChest(Map.of(LOG, 5L, PLANKS, 20L, "minecraft:spruce_slab", 6L));
+            world.assertIdle();
+            world.assertBalanced(before, Map.of(LOG, -5L, PLANKS, 17L, "minecraft:spruce_slab", 6L));
+            var slabs = workers.getOrDefault("test/slabs", Set.of());
+            var planks = workers.getOrDefault("test/planks", Set.of());
+            helper.assertTrue(slabs.size() == 1 && planks.size() == 1 && !slabs.equals(planks),
+                    "Each order must be done by its own crafter: " + workers);
+        });
+    }
+
     @GameTest(structure = ARENA, maxTicks = 800)
     public void pausesWhileTheWarehouseIsFull(GameTestHelper helper) {
         var world = World.prepare(helper, 800);
@@ -290,20 +327,25 @@ public final class CraftingGameTest {
         final ServerSession session;
         final VillageEconomy economy;
         final Village village;
+        /** Первый ремесленник сценария. */
         final Villager crafter;
+        final List<Villager> crafters;
         final ChestBlockEntity chest;
 
-        private World(GameTestHelper helper, ServerSession session, VillageEconomy economy, Village village, Villager crafter,
+        private World(GameTestHelper helper, ServerSession session, VillageEconomy economy, Village village, List<Villager> crafters,
                       ChestBlockEntity chest) {
             this.helper = helper;
             this.session = session;
             this.economy = economy;
             this.village = village;
-            this.crafter = crafter;
+            this.crafter = crafters.getFirst();
+            this.crafters = List.copyOf(crafters);
             this.chest = chest;
         }
 
-        static World prepare(GameTestHelper helper, int ticks) {
+        static World prepare(GameTestHelper helper, int ticks) { return prepare(helper, ticks, 1); }
+
+        static World prepare(GameTestHelper helper, int ticks, int count) {
             // Ремесленник работает только днём; время переводится, только если до вечера меньше длины сценария.
             var level = helper.getLevel();
             if (level.getDayTime() % 24000 > 11500 - ticks - 600) level.setDayTime(1000);
@@ -312,22 +354,27 @@ public final class CraftingGameTest {
             }
             helper.setBlock(CHEST, Blocks.CHEST);
             var chest = (ChestBlockEntity) level.getBlockEntity(helper.absolutePos(CHEST));
-            var crafter = helper.spawn(EntityType.VILLAGER, SPAWN);
-            CitizenRoles.set(crafter, Profession.CRAFTER);
+            var crafters = new ArrayList<Villager>();
+            for (int index = 0; index < count; index++) {
+                var crafter = helper.spawn(EntityType.VILLAGER, SPAWN.offset(2 * index, 0, 0));
+                CitizenRoles.set(crafter, Profession.CRAFTER);
+                crafters.add(crafter);
+            }
             var center = helper.absolutePos(new BlockPos(8, 1, 8));
             var village = new Village(VillageId.create(), new VillageLocation(level.dimension().identifier().toString(),
                     center.getX(), center.getY(), center.getZ()), 16, Set.of(), VillageState.ACTIVE, 0);
-            return bind(helper, new ServerSession(config()), village, crafter, chest);
+            return bind(helper, new ServerSession(config()), village, crafters, chest);
         }
 
         /** Сессия с поселением, зарегистрированным сундуком и экономикой, привязанной как на первом тике сессии. */
-        private static World bind(GameTestHelper helper, ServerSession session, Village village, Villager crafter, ChestBlockEntity chest) {
+        private static World bind(GameTestHelper helper, ServerSession session, Village village, List<Villager> crafters,
+                                  ChestBlockEntity chest) {
             session.villages().register(village);
             var registration = SettlementContainers.register(helper.getLevel(), village, session.warehouses(), helper.absolutePos(CHEST));
             helper.assertTrue(registration.outcome().success(), "Chest must be registered: " + registration);
             var economy = new VillageEconomy(session.reservations());
             session.citizens().constructions().restore(helper.getLevel().getServer(), session.villages(), economy);
-            return new World(helper, session, economy, village, crafter, chest);
+            return new World(helper, session, economy, village, crafters, chest);
         }
 
         /** Новая сессия: из прежней переходит только сохраняемая часть журнала резервов, как после чтения файла мира. */
@@ -335,7 +382,7 @@ public final class CraftingGameTest {
             var journal = new ReservationJournal();
             for (var saved : session.reservations().saved()) journal.restore(saved);
             var next = new ServerSession(config(), new VillageManager(), false, "restart", new WarehouseJournal(), journal);
-            return bind(helper, next, village, crafter, chest);
+            return bind(helper, next, village, crafters, chest);
         }
 
         private static AulConfig config() {
@@ -368,10 +415,13 @@ public final class CraftingGameTest {
             return VillageEconomy.stockById(WarehouseStock.read(helper.getLevel(), village, session.warehouses()));
         }
 
-        String stage() { return session.citizens().jobStage(crafter.getUUID()).orElse("none"); }
+        String stage() { return stage(crafter); }
+
+        String stage(Villager villager) { return session.citizens().jobStage(villager.getUUID()).orElse("none"); }
 
         String describe() {
-            return "stage=" + stage() + ", crafter=" + crafter.blockPosition() + ", carried=" + carried() + ", chest=" + chestItems()
+            var stages = crafters.stream().map(villager -> stage(villager) + " @" + villager.blockPosition()).toList();
+            return "stages=" + stages + ", carried=" + carried() + ", chest=" + chestItems()
                     + ", reservations=" + economy.ledger(village.id()).reservations();
         }
 
@@ -381,17 +431,18 @@ public final class CraftingGameTest {
             return result;
         }
 
+        /** Что несут все ремесленники сценария. */
         Map<String, Long> carried() {
             var result = new TreeMap<String, Long>();
-            add(result, crafter.getInventory());
+            for (var villager : crafters) add(result, villager.getInventory());
             return result;
         }
 
-        /** Все предметы сценария: сундук, инвентарь ремесленника и предметы на земле вокруг площадки. */
+        /** Все предметы сценария: сундук, инвентари ремесленников и предметы на земле вокруг площадки. */
         Map<String, Long> totals() {
             var result = new TreeMap<String, Long>();
             add(result, chest);
-            add(result, crafter.getInventory());
+            for (var villager : crafters) add(result, villager.getInventory());
             var area = new AABB(helper.absolutePos(new BlockPos(-2, -1, -2)).getCenter(), helper.absolutePos(new BlockPos(18, 8, 18)).getCenter());
             for (var drop : helper.getLevel().getEntitiesOfClass(ItemEntity.class, area)) {
                 var stack = drop.getItem();
@@ -408,7 +459,7 @@ public final class CraftingGameTest {
         void assertIdle() {
             helper.assertTrue(carried().isEmpty(), "Crafter must deliver everything: " + describe());
             helper.assertTrue(economy.ledger(village.id()).reservations().isEmpty(), "Reservations must be released: " + describe());
-            helper.assertTrue(stage().equals("IDLE"), "Crafter must be idle: " + describe());
+            for (var villager : crafters) helper.assertTrue(stage(villager).equals("IDLE"), "Crafter must be idle: " + describe());
         }
 
         /** После = до + изменение по рецептам; на земле и в инвентаре предметов не остаётся (проверяется вместе). */
