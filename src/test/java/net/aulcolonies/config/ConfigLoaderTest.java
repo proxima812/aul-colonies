@@ -92,6 +92,22 @@ class ConfigLoaderTest {
         assertEquals(new AulConfig.Citizens(true, 20, 1, 1, 1, 1), new AulConfig.Citizens(true, 20, 1, 1, 1));
     }
 
+    @Test void courierQuotaDefaultsToOneIsAdditiveAndValidated() throws Exception {
+        assertEquals(1, load("{}").citizens().couriersPerVillage());
+        assertEquals(1, load("{\"citizens\":{\"craftersPerVillage\":2}}").citizens().couriersPerVillage(),
+                "Old configs without the key get the default courier quota");
+        assertEquals(0, load("{\"citizens\":{\"couriersPerVillage\":0}}").citizens().couriersPerVillage());
+        assertEquals(4, load("{\"citizens\":{\"couriersPerVillage\":4}}").citizens().couriersPerVillage());
+        assertTrue(warnings.isEmpty());
+        for (String invalid : List.of("5", "-1", "\"2\"")) {
+            assertEquals(1, load("{\"citizens\":{\"couriersPerVillage\":" + invalid + "}}").citizens().couriersPerVillage(), invalid);
+        }
+        assertEquals(3, warnings.size());
+        assertThrows(IllegalArgumentException.class, () -> new AulConfig.Citizens(true, 20, 1, 1, 1, 1, 5));
+        assertEquals(new AulConfig.Citizens(true, 20, 1, 1, 1, 1, 1), new AulConfig.Citizens(true, 20, 1, 1, 1, 1));
+        assertEquals(1, AulConfig.defaults().citizens().couriersPerVillage());
+    }
+
     private AulConfig load(String content) throws Exception {
         Path file = directory.resolve("aul_colonies.json");
         Files.writeString(file, content);
