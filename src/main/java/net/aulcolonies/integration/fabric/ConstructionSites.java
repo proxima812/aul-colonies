@@ -46,6 +46,12 @@ public final class ConstructionSites {
     /** {@code false}: задания строек не попадут в файл (защитный режим или изолированная сессия). */
     public boolean persistent() { return journal.persistent(); }
 
+    /**
+     * Экономика сессии, привязанная {@link #restore} на первом тике сессии ({@code ModBootstrap.tick}); {@code null}, пока
+     * привязки не было. Через неё ремесленник резервирует входы заказов ({@link CraftingWork}).
+     */
+    VillageEconomy economy() { return restoredEconomy; }
+
     /** Стройки только в памяти (изолированные тесты). */
     public ConstructionSites() { this(new ConstructionJournal()); }
 
