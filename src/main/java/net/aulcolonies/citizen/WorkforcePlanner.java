@@ -26,6 +26,8 @@ import java.util.UUID;
  *   профессии с избытком (сверх её доли) за проход и не чаще {@link Input#reassignInterval()} тиков.</li>
  *   <li>Работник без спроса сохраняет роль: смена роли бросает текущую работу вместе с грузом в инвентаре,
  *   поэтому он остаётся резервом, который планировщик переназначит, когда его доля понадобится другой профессии.</li>
+ *   <li>Профессии вне списка спроса планировщик не трогает: жители с такой ролью не получают и не теряют её
+ *   автоматически, пока для профессии нет строки спроса.</li>
  * </ol>
  */
 public final class WorkforcePlanner {
@@ -115,27 +117,22 @@ public final class WorkforcePlanner {
         Objects.requireNonNull(input, "input");
         var citizens = new ArrayList<>(input.citizens());
         citizens.sort(Comparator.comparing(Citizen::id));
-        // Приоритет: профессии списка спроса по порядку, затем остальные (цель 0) в порядке enum.
+        // Приоритет — порядок списка спроса; профессий вне списка планировщик не касается.
         var order = new ArrayList<Profession>();
         var target = new EnumMap<Profession, Integer>(Profession.class);
         for (var demand : input.demand()) {
             order.add(demand.profession());
             target.put(demand.profession(), demand.target());
         }
-        for (var profession : Profession.values()) {
-            if (profession != Profession.UNASSIGNED && !target.containsKey(profession)) {
-                order.add(profession);
-                target.put(profession, 0);
-            }
-        }
         var fixed = new EnumMap<Profession, Integer>(Profession.class);
         var flexible = new ArrayList<Citizen>();
         var roles = new HashMap<UUID, Profession>();
         for (var citizen : citizens) {
-            if (citizen.flexible()) {
+            boolean managed = citizen.role() == Profession.UNASSIGNED || target.containsKey(citizen.role());
+            if (citizen.flexible() && managed) {
                 flexible.add(citizen);
                 roles.put(citizen.id(), citizen.role());
-            } else if (citizen.role() != Profession.UNASSIGNED) {
+            } else if (citizen.role() != Profession.UNASSIGNED && managed) {
                 fixed.merge(citizen.role(), 1, Integer::sum);
             }
         }

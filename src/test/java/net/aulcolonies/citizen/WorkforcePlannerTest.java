@@ -143,9 +143,18 @@ class WorkforcePlannerTest {
         // Двое лесорубов при квоте 1 работают оба, пока их доля не нужна другой профессии.
         var twoLumberjacks = plan(List.of(worker(1, LUMBERJACK), worker(2, LUMBERJACK)), demand(0, 1, 0));
         assertTrue(twoLumberjacks.assignments().isEmpty());
-        // Профессия без спроса в списке — тоже резерв: при недоборе лесорубов её работник переходит к ним.
-        var unknown = plan(List.of(worker(1, BUILDER)), List.of(new Demand(LUMBERJACK, 1, 1)));
-        assertEquals(List.of(new Assignment(id(1), BUILDER, LUMBERJACK, Reason.REASSIGN)), unknown.assignments());
+        // Строитель без спроса — резерв: при недоборе лесорубов он переходит к ним.
+        var reserve = plan(List.of(worker(1, BUILDER)), demand(0, 1, 0));
+        assertEquals(List.of(new Assignment(id(1), BUILDER, LUMBERJACK, Reason.REASSIGN)), reserve.assignments());
+    }
+
+    @Test void professionsOutsideTheDemandListAreLeftAlone() {
+        // Профессия без строки спроса (например, новая роль до подключения её спроса) не отдаёт и не получает работников.
+        var unknown = plan(List.of(worker(1, BUILDER), free(2)), List.of(new Demand(LUMBERJACK, 2, 2)));
+        assertEquals(List.of(assign(2, LUMBERJACK)), unknown.assignments());
+        assertEquals(Map.of(LUMBERJACK, 1), unknown.unmet());
+        var none = plan(List.of(free(1)), List.of());
+        assertTrue(none.assignments().isEmpty() && none.unmet().isEmpty(), "Empty demand assigns nothing: " + none);
     }
 
     @Test void donorIsTheLeastImportantSurplusAndKeepsItsPreferredWorker() {
