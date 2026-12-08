@@ -5,6 +5,7 @@ import net.aulcolonies.economy.MaterialRequest;
 import net.aulcolonies.economy.NeedPlanner;
 import net.aulcolonies.economy.NeedPolicy;
 import net.aulcolonies.economy.PriorityTable;
+import net.aulcolonies.economy.RecipeBook;
 import net.aulcolonies.economy.ReservationJournal;
 import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.village.Village;
@@ -82,6 +83,8 @@ public final class VillageEconomy {
     private final Map<VillageId, List<MaterialRequest>> construction = new HashMap<>();
     private final Map<VillageId, Integer> population = new HashMap<>();
     private final Map<VillageId, List<ReservationLedger.Trim>> loadTrims = new HashMap<>();
+    private final VillageRequests requests = new VillageRequests();
+    private RecipeBook recipes = RecipeBook.EMPTY;
     private int ticks;
 
     /** Журнал только в памяти (изолированные тесты). */
@@ -95,6 +98,14 @@ public final class VillageEconomy {
 
     /** Попадут ли резервы задач в файл мира. */
     public boolean persistent() { return journal.persistent(); }
+
+    /** План запросов поселений этой сессии (последние планы — только в памяти). */
+    public VillageRequests requests() { return requests; }
+
+    /** Книга рецептов плана запросов; пока адаптер рецептов игры не подключён — {@link RecipeBook#EMPTY}. */
+    public RecipeBook recipes() { return recipes; }
+
+    public void setRecipes(RecipeBook recipes) { this.recipes = Objects.requireNonNull(recipes, "recipes"); }
 
     /** Результат сверки после загрузки; пустой, если у поселения не было сохранённых резервов. */
     public Optional<LoadCheck> loadCheck(VillageId id) {

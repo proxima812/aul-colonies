@@ -26,7 +26,8 @@
       "net.aulcolonies.RoleTagGameTest",
       "net.aulcolonies.ReservationPersistenceGameTest",
       "net.aulcolonies.VillagePlotGameTest",
-      "net.aulcolonies.VillageDevelopmentGameTest"
+      "net.aulcolonies.VillageDevelopmentGameTest",
+      "net.aulcolonies.RequestPlanGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
