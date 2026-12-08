@@ -307,8 +307,9 @@ public final class AulCommands {
             source.sendFailure(Component.literal("AUL Colonies: в этом измерении нет зарегистрированных поселений."));
             return 0;
         }
-        var report = economy.orElseThrow().evaluate(source.getLevel(), found.orElseThrow(), session.warehouses());
-        String storage = economy.orElseThrow().persistent() ? "резервы задач в файле мира, need — пересчёт" : "только память сессии";
+        var report = economy.orElseThrow().evaluate(source.getLevel(), found.orElseThrow(), session.warehouses(),
+                session.priorities().table(found.orElseThrow().id()));
+        String storage = economy.orElseThrow().persistent() ? "резервы задач в файле мира" : "только память сессии";
         var stock = report.stock();
         var reservations = report.ledger().reservations();
         source.sendSuccess(() -> Component.literal("AUL Colonies: потребности " + report.village().id().value()
@@ -319,9 +320,11 @@ public final class AulCommands {
         for (var status : report.plan().needs()) {
             var need = status.need();
             source.sendSuccess(() -> Component.literal(need.kind() + " " + need.id() + " [приоритет " + need.priority() + "] ("
-                    + need.filter().label() + "): нужно " + need.count() + ", резерв " + status.reserved()
+                    + need.filter().label() + "): нужно " + need.count() + ", на складе " + status.inStock()
                     + ", не хватает " + status.missing()), false);
         }
+        source.sendSuccess(() -> Component.literal("нормы еды и брёвен — цели производства, а не резервы: запас ниже нормы даёт заказы"
+                + " (/aul village requests), задачи берут его свободно"), false);
         if (report.plan().needs().stream().noneMatch(status -> status.need().kind() == net.aulcolonies.economy.NeedKind.CONSTRUCTION)) {
             source.sendSuccess(() -> Component.literal("CONSTRUCTION: нехватки материалов для строек нет"), false);
         }

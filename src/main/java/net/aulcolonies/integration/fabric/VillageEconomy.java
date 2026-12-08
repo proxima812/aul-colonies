@@ -4,6 +4,7 @@ import net.aulcolonies.economy.ItemCatalog;
 import net.aulcolonies.economy.MaterialRequest;
 import net.aulcolonies.economy.NeedPlanner;
 import net.aulcolonies.economy.NeedPolicy;
+import net.aulcolonies.economy.PriorityTable;
 import net.aulcolonies.economy.ReservationJournal;
 import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.village.Village;
@@ -131,13 +132,16 @@ public final class VillageEconomy {
 
     public List<MaterialRequest> construction(VillageId id) { return construction.getOrDefault(id, List.of()); }
 
-    /** Читает остатки без загрузки чанков, сверяет журнал и распределяет резервы по потребностям. */
-    public Report evaluate(ServerLevel level, Village village, WarehouseJournal journal) {
+    /**
+     * Читает остатки без загрузки чанков, сверяет журнал (при полных остатках) и показывает, какую часть потребностей
+     * покрывает свободный остаток. Резервов потребностей нет; приоритеты — из таблицы поселения.
+     */
+    public Report evaluate(ServerLevel level, Village village, WarehouseJournal journal, PriorityTable priorities) {
         var stock = WarehouseStock.read(level, village, journal);
         boolean loaded = CitizenController.centerLoaded(level, village);
         if (loaded) population.put(village.id(), CitizenController.residents(level, village).size());
         int residents = population.getOrDefault(village.id(), 0);
-        var needs = NeedPolicy.needs(residents, CATALOG, construction(village.id()));
+        var needs = NeedPolicy.needs(residents, CATALOG, construction(village.id()), priorities);
         var ledger = ledger(village.id());
         verifyAfterLoad(village, stock);
         var plan = NeedPlanner.plan(needs, stockById(stock), ledger, stock.unloaded() == 0);

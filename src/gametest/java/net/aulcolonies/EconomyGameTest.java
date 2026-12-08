@@ -7,6 +7,8 @@ import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.MaterialRequest;
+import net.aulcolonies.economy.NeedKind;
+import net.aulcolonies.economy.TaskReservations;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
@@ -38,12 +40,12 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Потребности и резервы считаются по настоящим сундукам и жителям; фикстуры живут в отдельном bootstrap.
+ * Потребности и сверка резервов задач считаются по настоящим сундукам и жителям; фикстуры живут в отдельном bootstrap.
  * Радиус 8 удерживает подсчёт жителей внутри арены 48x48, чтобы соседние тесты не влияли на число.
  */
 public final class EconomyGameTest {
     @GameTest(structure = "aul_colonies_test:worker_arena")
-    public void needsCommandReservesRealStockAndReconcilesAfterLoss(GameTestHelper helper) throws CommandSyntaxException {
+    public void needsCommandReportsRealStockWithoutReservingAndReconcilesTasks(GameTestHelper helper) throws CommandSyntaxException {
         var level = helper.getLevel();
         var server = level.getServer();
         var bootstrap = new ModBootstrap(AulConfig.defaults(), "1.0", "1.21.11", ignored -> new ServerSession(AulConfig.defaults()));
@@ -80,31 +82,46 @@ public final class EconomyGameTest {
             helper.assertTrue(dispatcher.execute("aul village needs", console) == 1, "Needs command must succeed");
             helper.assertTrue(output.messages.getFirst().contains("жителей=2") && output.messages.getFirst().contains("пар доступно=1"),
                     "Header must report real residents and the owned pair: " + output.messages);
-            helper.assertTrue(output.messages.contains("FOOD food [приоритет 300] (еда): нужно 8, резерв 5, не хватает 3"),
-                    "Food must reserve real bread and ignore rotten flesh: " + output.messages);
-            helper.assertTrue(output.messages.contains("WOOD wood [приоритет 200] (брёвна): нужно 24, резерв 20, не хватает 4"),
-                    "Wood must reserve real logs: " + output.messages);
-            helper.assertTrue(ledger.reserved("minecraft:rotten_flesh") == 0, "Harmful food is not reserved");
+            helper.assertTrue(output.messages.contains("FOOD food [приоритет 300] (еда): нужно 8, на складе 5, не хватает 3"),
+                    "Food must count real bread and ignore rotten flesh: " + output.messages);
+            helper.assertTrue(output.messages.contains("WOOD wood [приоритет 200] (брёвна): нужно 24, на складе 20, не хватает 4"),
+                    "Wood must count real logs: " + output.messages);
+            helper.assertTrue(output.messages.stream().anyMatch(line -> line.startsWith("нормы еды и брёвен — цели производства")),
+                    "The report must explain that norms are not reservations: " + output.messages);
+            helper.assertTrue(ledger.reservations().isEmpty(), "Norms must not reserve anything: " + ledger.reservations());
             helper.assertTrue(level.getChunkSource().getLoadedChunksCount() == loaded, "Needs must not load chunks");
-            helper.assertTrue(left.getItem(0).getCount() == 5 && right.getItem(0).getCount() == 20, "Reserving must not move items");
+            helper.assertTrue(left.getItem(0).getCount() == 5 && right.getItem(0).getCount() == 20, "The report must not move items");
 
-            // Игрок забрал 12 брёвен: резерв урезается до фактического остатка, а не уходит в минус.
+            // Норма брёвен больше не держит запас: задача получает все брёвна, чужих резервов нет.
+            var stock = Map.of("minecraft:oak_log", 20L);
+            helper.assertTrue(ledger.reserve("task:test", 100, "minecraft:oak_log", 20, stock) == 20
+                            && TaskReservations.reservedByOthers(ledger, "task:test", "need:construction/test", "minecraft:oak_log") == 0,
+                    "A task must reserve every log despite the wood norm: " + ledger.reservations());
+            // Игрок забрал 12 брёвен: резерв задачи урезается до фактического остатка, а не уходит в минус.
             right.setItem(0, new ItemStack(Items.OAK_LOG, 8));
             output.messages.clear();
             helper.assertTrue(dispatcher.execute("aul village needs", console) == 1, "Repeated command must succeed");
-            helper.assertTrue(output.messages.contains("сверка: need:wood minecraft:oak_log 20 -> 8"),
+            helper.assertTrue(output.messages.contains("сверка: task:test minecraft:oak_log 20 -> 8"),
                     "Stock loss must be reconciled: " + output.messages);
+            helper.assertTrue(output.messages.contains("WOOD wood [приоритет 200] (брёвна): нужно 24, на складе 0, не хватает 24"),
+                    "Logs reserved by a task are not free for the norm: " + output.messages);
             helper.assertTrue(ledger.reserved("minecraft:oak_log") == 8, "Reservation must equal real stock");
+            ledger.releaseOwner("task:test");
 
-            // Запрос стройки с более высоким приоритетом вытесняет еду.
+            // Нехватка стройки покрывается раньше нормы, приоритет — категории поселения, а не самого запроса.
             bootstrap.economy(server).orElseThrow().submitConstruction(id,
                     List.of(new MaterialRequest("test/bread", "minecraft:bread", 4, 400)));
             output.messages.clear();
             helper.assertTrue(dispatcher.execute("aul village needs", console) == 1, "Construction request must succeed");
-            helper.assertTrue(output.messages.contains("CONSTRUCTION construction/test/bread [приоритет 400] (minecraft:bread): нужно 4, резерв 4, не хватает 0")
-                            && output.messages.contains("FOOD food [приоритет 300] (еда): нужно 8, резерв 1, не хватает 7"),
-                    "Higher priority construction must preempt food: " + output.messages);
-            helper.assertTrue(ledger.reserved("minecraft:bread") == 5, "Total reservation must not exceed five real bread");
+            helper.assertTrue(output.messages.contains("CONSTRUCTION construction/test/bread [приоритет 100] (minecraft:bread): нужно 4, на складе 4, не хватает 0")
+                            && output.messages.contains("FOOD food [приоритет 300] (еда): нужно 8, на складе 1, не хватает 7"),
+                    "Construction is covered before the food norm: " + output.messages);
+            helper.assertTrue(ledger.reserved("minecraft:bread") == 0, "Needs must not reserve bread");
+            session.priorities().set(id, NeedKind.CONSTRUCTION, 400);
+            output.messages.clear();
+            helper.assertTrue(dispatcher.execute("aul village needs", console) == 1
+                    && output.messages.contains("CONSTRUCTION construction/test/bread [приоритет 400] (minecraft:bread): нужно 4, на складе 4, не хватает 0"),
+                    "Village priorities must apply: " + output.messages);
 
             // Источник вне территории получает ближайшее поселение того же измерения.
             output.messages.clear();
