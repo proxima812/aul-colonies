@@ -2,11 +2,15 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.construction.BlueprintPlacer;
 import net.aulcolonies.construction.BlueprintTransform;
+import net.aulcolonies.construction.BlueprintLibrary;
 import net.aulcolonies.construction.Cell;
+import net.aulcolonies.construction.ConstructionJournal;
+import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.construction.ResolvedBlueprint;
 import net.aulcolonies.construction.SiteCheck;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
+import net.aulcolonies.village.VillageManager;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -20,8 +24,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Стройки, заданные оператором: не больше одной на поселение, только в памяти сессии. Отдельной записи в схеме
- * сохранений нет — после рестарта стройку снова задают командой, и она продолжается по состоянию мира.
+ * Стройки, заданные оператором: не больше одной на поселение. Задание открытой стройки хранится в {@link ConstructionJournal}
+ * (схема 5); после рестарта стройка восстанавливается на первом тике сессии и продолжается по состоянию мира.
  */
 public final class ConstructionSites {
     public enum State { ACTIVE, PAUSED, DONE, CANCELLED }
@@ -33,6 +37,62 @@ public final class ConstructionSites {
     public record Start(boolean started, String message) {}
 
     private final Map<VillageId, BuildSite> sites = new LinkedHashMap<>();
+    /** Сохранённые стройки, которые не удалось восстановить (например, чертёж пропал из data-пака), с причиной. */
+    private final Map<VillageId, String> unresolved = new LinkedHashMap<>();
+    private final ConstructionJournal journal;
+    private VillageEconomy restoredEconomy;
+    private boolean restored;
+
+    /** {@code false}: задания строек не попадут в файл (защитный режим или изолированная сессия). */
+    public boolean persistent() { return journal.persistent(); }
+
+    /** Стройки только в памяти (изолированные тесты). */
+    public ConstructionSites() { this(new ConstructionJournal()); }
+
+    public ConstructionSites(ConstructionJournal journal) { this.journal = java.util.Objects.requireNonNull(journal, "journal"); }
+
+    /**
+     * Один раз за сессию восстанавливает сохранённые стройки. Мир при этом не читается: площадка, резерв и прогресс
+     * проверяются строителем на его тиках. Невосстановленная стройка остаётся в журнале и видна в статусе.
+     */
+    public void restore(MinecraftServer server, VillageManager villages, VillageEconomy economy) {
+        if (restored) return;
+        restored = true;
+        restoredEconomy = economy;
+        var pending = journal.saved();
+        if (pending.isEmpty()) return;
+        var library = BlueprintLibrary.load(server.getResourceManager());
+        int count = 0;
+        for (var saved : pending) {
+            var villageId = new VillageId(saved.village());
+            if (sites.containsKey(villageId)) continue;
+            var village = villages.find(villageId);
+            var blueprint = library.blueprints().get(saved.blueprint());
+            String problem = village.isEmpty() ? "поселение не найдено"
+                    : blueprint == null ? "чертёж " + saved.blueprint() + (library.errors().containsKey(saved.blueprint())
+                    ? " отклонён: " + library.errors().get(saved.blueprint()) : " не найден")
+                    : !blueprint.materials().unobtainable().isEmpty() ? "чертёж содержит блоки без предмета" : null;
+            if (problem != null) {
+                unresolved.put(villageId, problem);
+                ModConstants.LOGGER.warn("[AUL Colonies] Construction of village {} not restored: {}", saved.village(), problem);
+                continue;
+            }
+            sites.put(villageId, new BuildSite(villageId, saved.dimension(), blueprint, new BlockPos(saved.x(), saved.y(), saved.z()),
+                    saved.transform(), economy));
+            count++;
+        }
+        ModConstants.LOGGER.info("[AUL Colonies] Constructions restored: {}, not restored: {}", count, unresolved.size());
+    }
+
+    private static ConstructionJournal.Saved saved(BuildSite site) {
+        var origin = site.origin();
+        return new ConstructionJournal.Saved(site.village().value(), site.dimension(), site.blueprint().id(), origin.getX(), origin.getY(),
+                origin.getZ(), site.transform().turns(), site.transform().mirror());
+    }
+
+    private static String id(ConstructionJournal.Saved saved) {
+        return BuildSite.id(new VillageId(saved.village()), saved.blueprint(), new BlockPos(saved.x(), saved.y(), saved.z()), saved.transform());
+    }
 
     /**
      * Проверяет площадку и материалы, затем регистрирует стройку и резервирует материалы. Та же стройка, заданная
@@ -47,6 +107,10 @@ public final class ConstructionSites {
             return new Start(false, "чертёж содержит блоки без предмета: " + blueprint.materials().unobtainable());
         }
         var site = new BuildSite(village.id(), dimension, blueprint, origin, transform, economy);
+        if (unresolved.containsKey(village.id())) {
+            var stored = this.journal.get(village.id().value()).map(ConstructionSites::id).orElse("");
+            if (!stored.equals(site.id())) return new Start(false, "у поселения уже есть стройка " + stored + "; сначала /aul build cancel");
+        }
         var existing = sites.get(village.id());
         if (existing != null && existing.open()) {
             if (existing.id().equals(site.id())) return new Start(true, "стройка " + existing.id() + " уже идёт и продолжается");
@@ -62,6 +126,8 @@ public final class ConstructionSites {
         var report = check(level, site, journal);
         if (!report.suitable()) return new Start(false, "площадка непригодна: " + describe(report));
         sites.put(village.id(), site);
+        unresolved.remove(village.id());
+        this.journal.put(saved(site));
         site.sync(level, village, journal, Map.of());
         return new Start(true, "стройка " + site.id() + " начата: " + blueprint.id() + ", материалов " + blueprint.materials().total()
                 + (site.missing().isEmpty() ? "" : ", не хватает " + site.missing()));
@@ -108,10 +174,29 @@ public final class ConstructionSites {
 
     /** Отменяет стройку: резерв снимается, уже поставленные блоки остаются, строитель относит материалы на склад. */
     public Optional<String> cancel(VillageId village) {
+        if (unresolved.containsKey(village)) {
+            var stored = journal.get(village.value());
+            unresolved.remove(village);
+            if (stored.isEmpty()) return Optional.empty();
+            journal.remove(village.value());
+            var id = id(stored.get());
+            if (restoredEconomy != null) {
+                restoredEconomy.ledger(village).releaseOwner("task:build:" + id);
+                restoredEconomy.submitConstruction(village, List.of());
+            }
+            return Optional.of(id);
+        }
         var site = sites.get(village);
         if (site == null || !site.open()) return Optional.empty();
         site.close(BuildSite.State.CANCELLED);
+        journal.remove(village.value());
         return Optional.of(site.id());
+    }
+
+    /** Все клетки как в чертеже: стройка закрывается и убирается из сохранений. */
+    void finish(BuildSite site) {
+        site.close(BuildSite.State.DONE);
+        if (sites.get(site.village()) == site) journal.remove(site.village().value());
     }
 
     /** Объёмы открытых строек измерения — запреты выбора участка, чтобы новый участок не лёг на начатую стройку. */
@@ -133,8 +218,14 @@ public final class ConstructionSites {
     }
 
     public Optional<Status> status(ServerLevel level, VillageId village) {
+        if (unresolved.containsKey(village)) return journal.get(village.value()).map(saved -> unresolvedStatus(saved, unresolved.get(village)));
         var site = sites.get(village);
         return site == null ? Optional.empty() : Optional.of(status(level, site));
+    }
+
+    private static Status unresolvedStatus(ConstructionJournal.Saved saved, String reason) {
+        return new Status(id(saved), new VillageId(saved.village()), saved.blueprint(), new BlockPos(saved.x(), saved.y(), saved.z()),
+                saved.turns(), saved.mirror(), State.PAUSED, "не восстановлена после загрузки: " + reason, -1, 0, Map.of());
     }
 
     /** Все известные стройки; прогресс считается только для загруженных площадок. */
@@ -147,6 +238,7 @@ public final class ConstructionSites {
             }
             result.add(status(level, site));
         }
+        unresolved.forEach((village, reason) -> journal.get(village.value()).ifPresent(saved -> result.add(unresolvedStatus(saved, reason))));
         return result;
     }
 

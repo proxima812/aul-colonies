@@ -58,7 +58,7 @@ class ReservationPersistenceTest {
 
     @Test void taskReservationsRoundTripAndNeedReservationsAreNotSaved() {
         var journal = filled(() -> {});
-        var snapshot = VillageSnapshot.of(villages(), new WarehouseJournal(), journal);
+        var snapshot = VillageSnapshot.of(villages(), new WarehouseJournal(), journal, new net.aulcolonies.construction.ConstructionJournal());
         var json = encode(snapshot);
         var parsed = VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
         assertEquals(snapshot, parsed);
@@ -76,7 +76,7 @@ class ReservationPersistenceTest {
     }
 
     @Test void encodingIsDeterministicAcrossInsertionOrder() {
-        var first = encode(VillageSnapshot.of(villages(), new WarehouseJournal(), filled(() -> {})));
+        var first = encode(VillageSnapshot.of(villages(), new WarehouseJournal(), filled(() -> {}), new net.aulcolonies.construction.ConstructionJournal()));
         var journal = new ReservationJournal(() -> {}, true);
         var stock = Map.of(LOG, 20L, BREAD, 5L);
         journal.ledger(OTHER).reserve("task:farm:1", 50, BREAD, 2, stock);
@@ -84,7 +84,7 @@ class ReservationPersistenceTest {
         home.reserve("task:build:7", 400, LOG, 6, stock);
         home.reserve(NeedPlanner.OWNER_PREFIX + "food", 300, BREAD, 5, stock);
         home.reserve("task:build:8", 100, LOG, 4, stock);
-        assertEquals(first, encode(VillageSnapshot.of(villages(), new WarehouseJournal(), journal)));
+        assertEquals(first, encode(VillageSnapshot.of(villages(), new WarehouseJournal(), journal, new net.aulcolonies.construction.ConstructionJournal())));
         // Повторная запись того же состояния даёт те же данные.
         var parsed = VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, first).getOrThrow();
         assertEquals(first, encode(parsed));
@@ -153,7 +153,7 @@ class ReservationPersistenceTest {
     }
 
     @Test void invalidReservationsRejectWholeSnapshot() {
-        var json = encode(VillageSnapshot.of(villages(), new WarehouseJournal(), filled(() -> {})));
+        var json = encode(VillageSnapshot.of(villages(), new WarehouseJournal(), filled(() -> {}), new net.aulcolonies.construction.ConstructionJournal()));
         var cases = new ArrayList<JsonObject>();
         var missing = json.deepCopy(); missing.remove("reservations"); cases.add(missing);
         var unknownVillage = json.deepCopy(); ledger(unknownVillage, 0).addProperty("village", new UUID(9, 9).toString()); cases.add(unknownVillage);

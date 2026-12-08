@@ -2,6 +2,7 @@ package net.aulcolonies.persistence;
 
 import com.mojang.serialization.Codec;
 import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.construction.ConstructionJournal;
 import net.aulcolonies.economy.ReservationJournal;
 import net.aulcolonies.village.VillageManager;
 import net.aulcolonies.warehouse.WarehouseJournal;
@@ -29,17 +30,19 @@ public final class VillageSavedData extends SavedData {
     public static final String ID = "aul_colonies_villages";
     private static final long MAX_NBT_BYTES = 32L * 1024 * 1024;
     private static final Codec<VillageSavedData> CODEC = VillageSnapshot.CODEC.xmap(VillageSavedData::new,
-            data -> VillageSnapshot.of(data.manager, data.warehouses, data.reservations));
+            data -> VillageSnapshot.of(data.manager, data.warehouses, data.reservations, data.constructions));
     private static final SavedDataType<VillageSavedData> TYPE = new SavedDataType<>(ID,
             () -> new VillageSavedData(new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of())), CODEC, null);
     private final VillageManager manager;
     private final WarehouseJournal warehouses;
     private final ReservationJournal reservations;
+    private final ConstructionJournal constructions;
 
     private VillageSavedData(VillageSnapshot snapshot) {
         manager = new VillageManager(this::setDirty, true);
         warehouses = new WarehouseJournal(this::setDirty, true);
         reservations = new ReservationJournal(this::setDirty, true);
+        constructions = new ConstructionJournal(this::setDirty, true);
         snapshot.villages().forEach(manager::register);
         snapshot.warehousePlans().forEach(warehouses::importPlan);
         for (var container : snapshot.containers()) {
@@ -48,6 +51,7 @@ public final class VillageSavedData extends SavedData {
             }
         }
         snapshot.reservations().forEach(reservations::restore);
+        snapshot.constructions().forEach(constructions::restore);
         setDirty(false);
     }
 
@@ -83,14 +87,16 @@ public final class VillageSavedData extends SavedData {
                     // Строгое чтение исходной схемы: поля более новых схем в старом файле означают порчу.
                     if (version < 2 && payload.contains("warehousePlans")) throw new IOException("Schema 1 contains unexpected warehouse plans");
                     if (version < 3 && payload.contains("containers")) throw new IOException("Schema " + version + " contains unexpected containers");
-                    if (payload.contains("reservations")) throw new IOException("Schema " + version + " contains unexpected reservations");
+                    if (version < 4 && payload.contains("reservations")) throw new IOException("Schema " + version + " contains unexpected reservations");
+                    if (payload.contains("constructions")) throw new IOException("Schema " + version + " contains unexpected constructions");
                     var codec = switch (version) {
                         case 1 -> VillageSnapshot.LEGACY_CODEC;
                         case 2 -> VillageSnapshot.V2_CODEC;
-                        default -> VillageSnapshot.V3_CODEC;
+                        case 3 -> VillageSnapshot.V3_CODEC;
+                        default -> VillageSnapshot.V4_CODEC;
                     };
                     var previous = codec.parse(NbtOps.INSTANCE, payload).getOrThrow();
-                    // Последовательные шаги n→n+1: 1→2 пустой журнал складов, 2→3 пустые контейнеры, 3→4 пустые резервы.
+                    // Последовательные шаги n→n+1: 1→2 пустой журнал складов, 2→3 пустые контейнеры, 3→4 пустые резервы, 4→5 пустые стройки.
                     for (int step = version + 1; step <= VillageSnapshot.SCHEMA_VERSION; step++) previous = previous.upgradedTo(step);
                     backup(path, original, version);
                     snapshot = previous;
@@ -108,11 +114,11 @@ public final class VillageSavedData extends SavedData {
             if (migrated) ModConstants.LOGGER.info("[AUL Colonies] Migrated village schema {} -> {}; backup: {}",
                     migratedFrom, VillageSnapshot.SCHEMA_VERSION, backupPath(path, migratedFrom));
             return new Loaded(data.manager, true, migrated ? "migrated " + migratedFrom + "->" + VillageSnapshot.SCHEMA_VERSION : "ready",
-                    data.warehouses, data.reservations);
+                    data.warehouses, data.reservations, data.constructions);
         } catch (IOException | RuntimeException e) {
             ModConstants.LOGGER.error("[AUL Colonies] Village persistence protected; original file untouched: {}", e.toString());
             return new Loaded(new VillageManager(() -> {}, false), false, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(),
-                    new WarehouseJournal(() -> {}, false), new ReservationJournal());
+                    new WarehouseJournal(() -> {}, false), new ReservationJournal(), new ConstructionJournal());
         }
     }
 
@@ -133,7 +139,7 @@ public final class VillageSavedData extends SavedData {
         if (!Arrays.equals(original, Files.readAllBytes(path))) throw new IOException("Village data changed during migration");
     }
 
-    /** {@code reservations} в защитном режиме — журнал только в памяти, файл не меняется. */
+    /** {@code reservations} и {@code constructions} в защитном режиме — журналы только в памяти, файл не меняется. */
     public record Loaded(VillageManager villages, boolean available, String diagnostic, WarehouseJournal warehouses,
-                         ReservationJournal reservations) {}
+                         ReservationJournal reservations, ConstructionJournal constructions) {}
 }

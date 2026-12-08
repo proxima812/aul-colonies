@@ -1,6 +1,7 @@
 package net.aulcolonies.core;
 
 import net.aulcolonies.config.AulConfig;
+import net.aulcolonies.construction.ConstructionJournal;
 import net.aulcolonies.economy.ReservationJournal;
 import net.aulcolonies.village.VillageManager;
 import net.aulcolonies.integration.fabric.CitizenController;
@@ -22,8 +23,12 @@ public record ServerSession(AulConfig config, VillageManager villages, boolean p
     }
     public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic, WarehouseJournal warehouses,
                          ReservationJournal reservations) {
+        this(config, villages, persistenceAvailable, diagnostic, warehouses, reservations, new ConstructionJournal());
+    }
+    public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic, WarehouseJournal warehouses,
+                         ReservationJournal reservations, ConstructionJournal constructions) {
         this(config, villages, persistenceAvailable, diagnostic, new VillageDiscovery(config, villages), warehouses, new WarehouseMonitor(config, villages, warehouses),
-                new CitizenController(config, villages, warehouses), reservations);
+                new CitizenController(config, villages, warehouses, constructions), reservations);
     }
     public ServerSession {
         Objects.requireNonNull(config, "config");

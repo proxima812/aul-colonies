@@ -258,7 +258,7 @@ final class BuilderWork implements CitizenJob {
 
     /** Все клетки как в чертеже: резерв снимается, остаток материалов и drops уходят на склад. */
     private void finish(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
-        site.close(BuildSite.State.DONE);
+        sites.finish(site);
         site.unclaim(villager);
         site = null;
         keep = Map.of();

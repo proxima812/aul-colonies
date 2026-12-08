@@ -134,7 +134,7 @@ public final class ReservationProcessProbe implements ModInitializer {
         if (stage == 0) {
             load();
             var session = AulColoniesMod.bootstrap().session(server).orElseThrow();
-            require(session.persistenceAvailable() && session.diagnostic().equals("migrated 3->4"), "Expected migration: " + session.diagnostic());
+            require(session.persistenceAvailable() && session.diagnostic().equals("migrated 3->" + VillageSnapshot.SCHEMA_VERSION), "Expected migration: " + session.diagnostic());
             var backup = VillageSavedData.backupPath(dataFile(server), 3);
             require(sha(backup).equals(oracle.getProperty("schema3Sha")), "v3 backup must match the original file by SHA-256");
             require(session.reservations().saved().isEmpty(), "Migrated schema starts without reservations");
@@ -155,7 +155,7 @@ public final class ReservationProcessProbe implements ModInitializer {
             level.setChunkForced(chunk.x, chunk.z, false);
             server.saveEverything(false, true, true);
             var data = readData(server);
-            require(data.getIntOr("schemaVersion", -1) == VillageSnapshot.SCHEMA_VERSION, "File must be schema 4");
+            require(data.getIntOr("schemaVersion", -1) == VillageSnapshot.SCHEMA_VERSION, "File must be the current schema");
             var saved = data.getList("reservations").orElseThrow().getCompound(0).orElseThrow();
             require(saved.getList("entries").orElseThrow().size() == 2, "Only task reservations are written: " + saved);
             oracle.setProperty("nextId", Long.toString(saved.getLongOr("nextId", -1)));

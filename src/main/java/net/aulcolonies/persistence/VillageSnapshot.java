@@ -5,6 +5,7 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.PrimitiveCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.aulcolonies.construction.ConstructionJournal;
 import net.aulcolonies.economy.Reservation;
 import net.aulcolonies.economy.ReservationJournal;
 import net.aulcolonies.economy.ReservationLedger;
@@ -24,10 +25,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** Текущий формат 4; форматы 1–3 читаются только через явную последовательную миграцию. */
+/** Текущий формат 5; форматы 1–4 читаются только через явную последовательную миграцию. */
 public record VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans,
-                              List<SettlementContainer> containers, List<ReservationJournal.Saved> reservations) {
-    public static final int SCHEMA_VERSION = 4;
+                              List<SettlementContainer> containers, List<ReservationJournal.Saved> reservations,
+                              List<ConstructionJournal.Saved> constructions) {
+    public static final int SCHEMA_VERSION = 5;
     public VillageSnapshot(int schemaVersion, List<Village> villages) { this(schemaVersion, villages, List.of()); }
     public VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans) {
         this(schemaVersion, villages, warehousePlans, List.of());
@@ -35,6 +37,10 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
     public VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans,
                            List<SettlementContainer> containers) {
         this(schemaVersion, villages, warehousePlans, containers, List.of());
+    }
+    public VillageSnapshot(int schemaVersion, List<Village> villages, List<WarehousePlan> warehousePlans,
+                           List<SettlementContainer> containers, List<ReservationJournal.Saved> reservations) {
+        this(schemaVersion, villages, warehousePlans, containers, reservations, List.of());
     }
     static final Codec<Integer> INTEGER = new PrimitiveCodec<>() {
         @Override public <T> DataResult<Integer> read(DynamicOps<T> ops, T input) {
@@ -123,14 +129,37 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
             POSITIVE_LONG.fieldOf("nextId").forGetter(ReservationJournal.Saved::nextId),
             RESERVATION.listOf(0, ReservationJournal.MAX_PER_VILLAGE).fieldOf("entries").forGetter(ReservationJournal.Saved::reservations)
     ).apply(instance, ReservationJournal.Saved::new));
+    private static final Codec<String> NAMESPACED = Codec.STRING.validate(value -> value.length() <= ConstructionJournal.MAX_ID_LENGTH
+            && value.matches("[a-z0-9_.-]+:[a-z0-9/._-]+") ? DataResult.success(value) : DataResult.error(() -> "Invalid namespaced ID"));
+    /** Задание открытой стройки; прогресс не хранится — он читается из мира. */
+    private static final Codec<ConstructionJournal.Saved> CONSTRUCTION = RecordCodecBuilder.<ConstructionJournal.Saved>create(instance -> instance.group(
+            UUID_CODEC.fieldOf("village").forGetter(ConstructionJournal.Saved::village),
+            NAMESPACED.fieldOf("dimension").forGetter(ConstructionJournal.Saved::dimension),
+            NAMESPACED.fieldOf("blueprint").forGetter(ConstructionJournal.Saved::blueprint),
+            INTEGER.fieldOf("x").forGetter(ConstructionJournal.Saved::x),
+            INTEGER.fieldOf("y").forGetter(ConstructionJournal.Saved::y),
+            INTEGER.fieldOf("z").forGetter(ConstructionJournal.Saved::z),
+            INTEGER.validate(value -> value >= 0 && value <= 3 ? DataResult.success(value) : DataResult.error(() -> "Invalid rotation"))
+                    .fieldOf("turns").forGetter(ConstructionJournal.Saved::turns),
+            Codec.BOOL.fieldOf("mirror").forGetter(ConstructionJournal.Saved::mirror)
+    ).apply(instance, ConstructionJournal.Saved::new));
     private static final Codec<VillageSnapshot> RAW_CODEC = RecordCodecBuilder.create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
             VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages),
             WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans),
             CONTAINER.listOf(0, ContainerRegistry.MAX_TOTAL).fieldOf("containers").forGetter(VillageSnapshot::containers),
-            LEDGER.listOf().fieldOf("reservations").forGetter(VillageSnapshot::reservations)
+            LEDGER.listOf().fieldOf("reservations").forGetter(VillageSnapshot::reservations),
+            CONSTRUCTION.listOf(0, ConstructionJournal.MAX_SITES).fieldOf("constructions").forGetter(VillageSnapshot::constructions)
     ).apply(instance, VillageSnapshot::new));
     public static final Codec<VillageSnapshot> CODEC = RAW_CODEC.validate(snapshot -> validate(snapshot, SCHEMA_VERSION));
+    /** Формат 4 без строек; только для миграции 4→5 и тестов. */
+    public static final Codec<VillageSnapshot> V4_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
+            INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
+            VILLAGE.listOf().fieldOf("villages").forGetter(VillageSnapshot::villages),
+            WarehousePlanCodec.CODEC.listOf(0, WarehouseJournal.MAX_PLANS).fieldOf("warehousePlans").forGetter(VillageSnapshot::warehousePlans),
+            CONTAINER.listOf(0, ContainerRegistry.MAX_TOTAL).fieldOf("containers").forGetter(VillageSnapshot::containers),
+            LEDGER.listOf().fieldOf("reservations").forGetter(VillageSnapshot::reservations)
+    ).apply(instance, VillageSnapshot::new)).validate(snapshot -> validate(snapshot, 4));
     /** Формат 3 без резервов; только для миграции 3→4 и тестов. */
     public static final Codec<VillageSnapshot> V3_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
@@ -154,6 +183,7 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
         if (version == 1 && !snapshot.warehousePlans.isEmpty()) return DataResult.error(() -> "Schema 1 cannot contain warehouse plans");
         if (version < 3 && !snapshot.containers.isEmpty()) return DataResult.error(() -> "Schema " + version + " cannot contain containers");
         if (version < 4 && !snapshot.reservations.isEmpty()) return DataResult.error(() -> "Schema " + version + " cannot contain reservations");
+        if (version < 5 && !snapshot.constructions.isEmpty()) return DataResult.error(() -> "Schema " + version + " cannot contain constructions");
         var validator = new VillageManager();
         try {
             for (var village : snapshot.villages) validator.register(village);
@@ -185,20 +215,30 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
             try { ledgers.restore(saved); }
             catch (IllegalArgumentException e) { return DataResult.error(e::getMessage); }
         }
+        var constructions = new ConstructionJournal();
+        for (var saved : snapshot.constructions) {
+            var owner = byId.get(saved.village());
+            if (owner == null) return DataResult.error(() -> "Unknown construction village");
+            if (!owner.center().dimension().equals(saved.dimension())) return DataResult.error(() -> "Construction village dimension mismatch");
+            try { constructions.restore(saved); }
+            catch (IllegalArgumentException e) { return DataResult.error(e::getMessage); }
+        }
         return DataResult.success(snapshot);
     }
 
     public VillageSnapshot {
         villages = List.copyOf(villages); warehousePlans = List.copyOf(warehousePlans); containers = List.copyOf(containers);
-        reservations = List.copyOf(reservations);
+        reservations = List.copyOf(reservations); constructions = List.copyOf(constructions);
     }
 
     /** Те же данные под другой версией схемы: шаг последовательной миграции n→n+1. */
     public VillageSnapshot upgradedTo(int version) {
-        return new VillageSnapshot(version, villages, warehousePlans, containers, reservations);
+        return new VillageSnapshot(version, villages, warehousePlans, containers, reservations, constructions);
     }
 
-    public static VillageSnapshot of(VillageManager manager, WarehouseJournal journal, ReservationJournal reservations) {
-        return new VillageSnapshot(SCHEMA_VERSION, manager.villages(), journal.plans(), journal.containers().containers(), reservations.saved());
+    public static VillageSnapshot of(VillageManager manager, WarehouseJournal journal, ReservationJournal reservations,
+                                     ConstructionJournal constructions) {
+        return new VillageSnapshot(SCHEMA_VERSION, manager.villages(), journal.plans(), journal.containers().containers(), reservations.saved(),
+                constructions.saved());
     }
 }

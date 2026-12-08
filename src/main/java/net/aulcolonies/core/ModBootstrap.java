@@ -31,7 +31,8 @@ public final class ModBootstrap {
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
         this(config, version, minecraftVersion, server -> {
             var loaded = VillageSavedData.open(server);
-            return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic(), loaded.warehouses(), loaded.reservations());
+            return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic(), loaded.warehouses(), loaded.reservations(),
+                    loaded.constructions());
         });
     }
 
@@ -101,8 +102,10 @@ public final class ModBootstrap {
 
     public void tick(MinecraftServer server) {
         var session = sessions.get(server);
-        if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
         var economy = economies.get(server);
+        // Сохранённые стройки восстанавливаются до первого тика жителей: строитель сразу находит свою стройку.
+        if (session != null && economy != null) session.citizens().constructions().restore(server, session.villages(), economy);
+        if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
         if (session != null && economy != null) economy.tick(server, session.villages(), session.warehouses());
     }
 

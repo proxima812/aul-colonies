@@ -46,18 +46,24 @@ public final class CitizenController {
     private final SequencedMap<UUID, Worker> workers = new LinkedHashMap<>();
     /** Загруженные теги ролей: имя жителя могут сменить вне поселения, где нет периодического обхода. */
     private final Map<UUID, ResourceKey<Level>> labels = new LinkedHashMap<>();
-    private final ConstructionSites constructions = new ConstructionSites();
+    private final ConstructionSites constructions;
     private long tick;
 
     public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses) {
+        this(config, villages, warehouses, new net.aulcolonies.construction.ConstructionJournal());
+    }
+
+    public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses,
+                             net.aulcolonies.construction.ConstructionJournal journal) {
         this.config = config;
         this.villages = villages;
         this.warehouses = warehouses;
+        this.constructions = new ConstructionSites(journal);
     }
 
     public int workers() { return workers.size(); }
 
-    /** Стройки поселений, заданные оператором; живут в памяти сессии. */
+    /** Стройки поселений, заданные оператором; задания открытых строек сохраняются (схема 5). */
     public ConstructionSites constructions() { return constructions; }
 
     public void labelLoaded(ServerLevel level, Display.TextDisplay display) {

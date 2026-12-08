@@ -150,7 +150,8 @@ final class BuildCommands {
         var session = session(source, bootstrap);
         if (session == null) return 0;
         var statuses = session.citizens().constructions().statuses(source.getServer());
-        source.sendSuccess(() -> Component.literal("AUL Colonies: строек " + statuses.size() + " | хранение: только память сессии"), false);
+        source.sendSuccess(() -> Component.literal("AUL Colonies: строек " + statuses.size() + " | хранение: "
+                + (session.citizens().constructions().persistent() ? "файл мира, схема 5" : "только память сессии")), false);
         for (var status : statuses) {
             var origin = status.origin();
             String progress = status.completed() < 0 ? "площадка выгружена" : status.completed() + "/" + status.total() + " шагов";

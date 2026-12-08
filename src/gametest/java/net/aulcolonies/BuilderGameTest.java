@@ -17,6 +17,8 @@ import net.aulcolonies.integration.fabric.ProtectedBlocks;
 import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.VillageEconomy;
 import net.aulcolonies.integration.fabric.WarehouseStock;
+import net.aulcolonies.persistence.VillageSavedData;
+import net.aulcolonies.persistence.VillageSnapshot;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
@@ -229,34 +231,64 @@ public final class BuilderGameTest {
     }
 
     /** Сессия теряется посреди стройки (как при рестарте): новая сессия по той же команде продолжает дом без порчи. */
+    /**
+     * Схема 5, настоящий рестарт через файл: стройка и резерв записываются в изолированный {@code aul_colonies_villages.dat},
+     * новая сессия открывает файл и восстанавливает стройку без команды, строитель достраивает дом без порчи и дюпов.
+     */
     @GameTest(structure = ARENA, maxTicks = BUILD_TICKS + 600)
-    public void restartedSessionContinuesWithoutBreakingBuiltBlocks(GameTestHelper helper) {
-        var first = World.prepare(helper);
+    public void restartedSessionRestoresSavedSiteAndFinishesIt(GameTestHelper helper) throws java.io.IOException {
+        var prepared = World.prepare(helper);
+        var base = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("construction-restart");
+        java.nio.file.Files.createDirectories(base);
+        var directory = java.nio.file.Files.createTempDirectory(base, "case-");
+        var file = directory.resolve(VillageSavedData.ID + ".dat");
+        var firstStorage = storage(helper, directory);
+        var firstLoaded = VillageSavedData.open(firstStorage, file);
+        helper.assertTrue(firstLoaded.available() && firstLoaded.constructions().persistent(), "Fresh isolated file must be writable");
+        var first = World.fromLoaded(helper, firstLoaded, prepared, true);
         first.fill(first.cottage.materials().items());
         var before = first.totals();
         first.start();
+        helper.assertTrue(firstLoaded.constructions().saved().size() == 1, "Started site must be in the journal");
         var second = new java.util.concurrent.atomic.AtomicReference<World>();
-        var switchedAt = new AtomicInteger(-1);
+        var secondLoaded = new java.util.concurrent.atomic.AtomicReference<VillageSavedData.Loaded>();
+        var secondStorage = new java.util.concurrent.atomic.AtomicReference<net.minecraft.world.level.storage.DimensionDataStorage>();
+        var server = helper.getLevel().getServer();
         for (int tick = 1; tick <= BUILD_TICKS + 500; tick++) {
-            int now = tick;
             helper.runAtTickTime(tick, () -> {
                 var restarted = second.get();
                 if (restarted != null) {
-                    restarted.session.citizens().tick(helper.getLevel().getServer());
+                    restarted.session.citizens().tick(server);
                     return;
                 }
-                first.session.citizens().tick(helper.getLevel().getServer());
+                first.session.citizens().tick(server);
                 var status = first.status();
                 if (status.completed() < 120) return;
                 helper.assertTrue(first.carried() > 0 || status.completed() > 0, "Builder must be mid-way");
-                var next = World.reopen(helper, first);
-                var result = next.start();
-                helper.assertTrue(result.started() && result.message().contains("начата"), "New session must start the same site: " + result);
+                var reserved = first.economy.ledger(first.village.id()).reservations();
+                firstStorage.saveAndJoin();
+                firstStorage.close();
+                // «Рестарт»: прежняя сессия больше не тикает, новая читает только файл.
+                var storage = storage(helper, directory);
+                var loaded = VillageSavedData.open(storage, file);
+                helper.assertTrue(loaded.available() && loaded.diagnostic().equals("ready"), "Schema 5 must reopen: " + loaded.diagnostic());
+                helper.assertTrue(loaded.constructions().saved().equals(firstLoaded.constructions().saved()), "Construction must survive the file");
+                var next = World.fromLoaded(helper, loaded, prepared, false);
+                helper.assertTrue(next.session.citizens().constructions().status(helper.getLevel(), first.village.id()).isEmpty(),
+                        "Nothing is restored before the first tick");
+                next.session.citizens().constructions().restore(server, next.session.villages(), next.economy);
+                var restored = next.status();
+                helper.assertTrue(restored.id().equals(status.id()) && restored.state() == ConstructionSites.State.ACTIVE,
+                        "Restored site must keep its ID: " + restored);
+                helper.assertTrue(next.economy.ledger(first.village.id()).reservations().stream()
+                                .filter(entry -> entry.owner().startsWith("task:build:")).toList()
+                                .equals(reserved.stream().filter(entry -> entry.owner().startsWith("task:build:")).toList()),
+                        "Task reservation must survive the file: " + reserved);
                 var again = next.start();
                 helper.assertTrue(again.started() && again.message().contains("уже идёт"), "Repeated start must continue: " + again);
-                helper.assertTrue(next.status().id().equals(status.id()), "Same site must get the same ID");
+                secondStorage.set(storage);
+                secondLoaded.set(loaded);
                 second.set(next);
-                switchedAt.set(now);
             });
         }
 
@@ -265,7 +297,20 @@ public final class BuilderGameTest {
             helper.assertTrue(restarted != null, "Restart point was not reached: " + first.describe());
             restarted.assertDone();
             restarted.assertBalanced(before, Map.of());
+            helper.assertTrue(secondLoaded.get().constructions().saved().isEmpty(), "Finished site must leave the journal");
+            var storage = secondStorage.get();
+            storage.saveAndJoin();
+            storage.close();
+            try {
+                var data = net.minecraft.nbt.NbtIo.readCompressed(file, net.minecraft.nbt.NbtAccounter.create(1_048_576)).getCompound("data").orElseThrow();
+                helper.assertTrue(data.getIntOr("schemaVersion", -1) == VillageSnapshot.SCHEMA_VERSION
+                        && data.getList("constructions").orElseThrow().isEmpty(), "File must keep schema 5 without the finished site: " + data);
+            } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
         });
+    }
+
+    private static net.minecraft.world.level.storage.DimensionDataStorage storage(GameTestHelper helper, java.nio.file.Path directory) {
+        return new net.minecraft.world.level.storage.DimensionDataStorage(directory, null, helper.getLevel().getServer().registryAccess());
     }
 
     @GameTest(structure = ARENA, maxTicks = 40)
@@ -443,14 +488,27 @@ public final class BuilderGameTest {
             return create(helper, village, builder, chest);
         }
 
-        static World reopen(GameTestHelper helper, World previous) {
-            return create(helper, previous.village, previous.builder, previous.chest);
+        /** Сессия поверх журналов файла; {@code register=false}: поселение и сундук уже прочитаны из файла. */
+        static World fromLoaded(GameTestHelper helper, VillageSavedData.Loaded loaded, World prepared, boolean register) {
+            var session = new ServerSession(config(), loaded.villages(), loaded.available(), loaded.diagnostic(), loaded.warehouses(),
+                    loaded.reservations(), loaded.constructions());
+            if (register) {
+                session.villages().register(prepared.village);
+                var registration = SettlementContainers.register(helper.getLevel(), prepared.village, session.warehouses(), helper.absolutePos(CHEST));
+                helper.assertTrue(registration.outcome().success(), "Chest must be registered: " + registration);
+            }
+            return new World(helper, session, new VillageEconomy(loaded.reservations()), prepared.village, prepared.cottage, prepared.builder,
+                    prepared.chest);
+        }
+
+        private static AulConfig config() {
+            var defaults = AulConfig.defaults();
+            return new AulConfig(1, defaults.general(), defaults.villages(), new AulConfig.Citizens(true, 1, 0, 0), defaults.economy(),
+                    defaults.construction());
         }
 
         private static World create(GameTestHelper helper, Village village, Villager builder, ChestBlockEntity chest) {
-            var defaults = AulConfig.defaults();
-            var session = new ServerSession(new AulConfig(1, defaults.general(), defaults.villages(),
-                    new AulConfig.Citizens(true, 1, 0, 0), defaults.economy(), defaults.construction()));
+            var session = new ServerSession(config());
             session.villages().register(village);
             var registration = SettlementContainers.register(helper.getLevel(), village, session.warehouses(), helper.absolutePos(CHEST));
             helper.assertTrue(registration.outcome().success(), "Chest must be registered: " + registration);
