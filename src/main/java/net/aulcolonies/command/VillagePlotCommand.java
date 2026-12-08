@@ -52,13 +52,7 @@ final class VillagePlotCommand {
                     + String.join(", ", library.blueprints().keySet()) : " не загружен: " + error)));
             return 0;
         }
-        var dimension = source.getLevel().dimension().identifier().toString();
-        var position = source.getPosition();
-        var point = new VillageLocation(dimension, Mth.floor(position.x), Mth.floor(position.y), Mth.floor(position.z));
-        var found = active.villages().findContaining(point).or(() -> active.villages().villages().stream()
-                .filter(village -> village.center().dimension().equals(dimension))
-                .min(Comparator.comparingLong((Village village) -> distanceSquared(village.center(), point))
-                        .thenComparing(village -> village.id().value())));
+        var found = locate(source, active);
         if (found.isEmpty()) { source.sendFailure(Component.literal("AUL Colonies: в этом измерении нет зарегистрированных поселений.")); return 0; }
         var village = found.orElseThrow();
         var level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(village.center().dimension())));
@@ -90,6 +84,17 @@ final class VillagePlotCommand {
                 + ", до центра " + Math.round(Math.sqrt(plot.distanceSquared())) + " бл., расчистить блоков " + report.obstructions().size()
                 + " | отклонено: " + reasons(result) + stats + " | выбор не сохраняется; начать стройку здесь: /aul build auto"), false);
         return Command.SINGLE_SUCCESS;
+    }
+
+    /** Поселение, где стоит источник команды, иначе ближайшее в его измерении. */
+    static java.util.Optional<Village> locate(CommandSourceStack source, net.aulcolonies.core.ServerSession session) {
+        var dimension = source.getLevel().dimension().identifier().toString();
+        var position = source.getPosition();
+        var point = new VillageLocation(dimension, Mth.floor(position.x), Mth.floor(position.y), Mth.floor(position.z));
+        return session.villages().findContaining(point).or(() -> session.villages().villages().stream()
+                .filter(village -> village.center().dimension().equals(dimension))
+                .min(Comparator.comparingLong((Village village) -> distanceSquared(village.center(), point))
+                        .thenComparing(village -> village.id().value())));
     }
 
     static String reasons(PlotPlanner.Result result) {

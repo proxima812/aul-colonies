@@ -4,6 +4,7 @@ import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.persistence.VillageSavedData;
 import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.VillageDiscovery;
+import net.aulcolonies.integration.fabric.VillageDevelopment;
 import net.aulcolonies.integration.fabric.VillageEconomy;
 import net.aulcolonies.village.DiscoveryQueue;
 import net.minecraft.core.BlockPos;
@@ -27,6 +28,8 @@ public final class ModBootstrap {
     private final Map<MinecraftServer, DiscoveryQueue<VillageDiscovery.ChunkRef>> pendingChunks = new IdentityHashMap<>();
     /** Адаптер экономики сессии; резервы задач хранятся в журнале сессии (SavedData), а не здесь. */
     private final Map<MinecraftServer, VillageEconomy> economies = new IdentityHashMap<>();
+    /** План развития сессии: последние решения в памяти, стройки — в журнале строек. */
+    private final Map<MinecraftServer, VillageDevelopment> developments = new IdentityHashMap<>();
 
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
         this(config, version, minecraftVersion, server -> {
@@ -53,6 +56,7 @@ public final class ModBootstrap {
         var session = sessionFactory.apply(server);
         sessions.put(server, session);
         economies.put(server, new VillageEconomy(session.reservations()));
+        developments.put(server, new VillageDevelopment());
         var pending = pendingChunks.remove(server);
         if (pending != null) pending.snapshot().forEach(ref -> {
             session.discovery().loaded(ref); session.warehouseMonitor().loaded(ref);
@@ -68,6 +72,7 @@ public final class ModBootstrap {
     public void stop(MinecraftServer server) {
         pendingChunks.remove(server);
         economies.remove(server);
+        developments.remove(server);
         if (sessions.remove(server) != null) {
             ModConstants.LOGGER.info("[AUL Colonies] Server session released");
         }
@@ -107,6 +112,12 @@ public final class ModBootstrap {
         if (session != null && economy != null) session.citizens().constructions().restore(server, session.villages(), economy);
         if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
         if (session != null && economy != null) economy.tick(server, session.villages(), session.warehouses());
+        var development = developments.get(server);
+        if (session != null && economy != null && development != null) development.tick(server, session, economy);
+    }
+
+    public Optional<VillageDevelopment> development(MinecraftServer server) {
+        return Optional.ofNullable(developments.get(server));
     }
 
     public Optional<VillageEconomy> economy(MinecraftServer server) {
