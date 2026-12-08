@@ -2,6 +2,7 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.economy.TaskReservations;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.warehouse.WarehouseJournal;
@@ -21,10 +22,26 @@ import java.util.Set;
 /**
  * Забор предметов задачи со склада своего поселения: пары сгенерированных складов и зарегистрированные контейнеры,
  * те же правила принадлежности, что у {@link WarehouseDelivery}. Из контейнера уходит не больше, чем
- * {@code общий остаток − чужие резервы}; резерв задачи уменьшается ровно на взятое.
+ * {@code общий остаток − чужие резервы}; резерв задачи уменьшается ровно на взятое. Задача — стройка
+ * ({@link BuildSite}) или заказ ремесленника ({@link CraftingWork}).
  */
 final class WarehouseWithdrawal {
     enum Result { WALKING, TOOK, NOTHING, FAILED }
+
+    /** Задача, для которой забираются предметы: её резервы в журнале поселения. */
+    interface Task {
+        /** Журнал резервов поселения задачи. */
+        ReservationLedger ledger();
+
+        /** Владелец резервов задачи ({@code task:build:<id>}, {@code task:craft:<id заказа>}). */
+        String owner();
+
+        /**
+         * Владелец резерва-заглушки потребности, через которую задача сама сообщила о нехватке предмета; такой резерв
+         * считается своим. Задача без заглушек возвращает владельца, которого в журнале не бывает.
+         */
+        String placeholder(String itemId);
+    }
 
     private BlockPos target;
     private final WalkProgress walk = new WalkProgress();
@@ -34,7 +51,7 @@ final class WarehouseWithdrawal {
     void clear() { target = null; }
 
     /** Выбирает ближайшую доступную пару, где лежит хотя бы один нужный предмет, который можно взять. */
-    boolean start(ServerLevel level, Villager villager, Village village, WarehouseJournal journal, BuildSite site,
+    boolean start(ServerLevel level, Villager villager, Village village, WarehouseJournal journal, Task task,
                   SequencedMap<String, Long> wants, Set<BlockPos> skip) {
         target = null;
         if (!journal.writable() || wants.isEmpty()) return false;
@@ -49,7 +66,7 @@ final class WarehouseWithdrawal {
             double distance = Math.min(leftDistance, rightDistance);
             if (distance >= bestDistance) continue;
             var container = storage.open(level, pair).container();
-            if (container == null || !offers(container, site, wants, stock)) continue;
+            if (container == null || !offers(container, task, wants, stock)) continue;
             target = leftDistance <= rightDistance ? pair.left() : pair.right();
             bestDistance = distance;
         }
@@ -57,7 +74,7 @@ final class WarehouseWithdrawal {
         return target != null;
     }
 
-    Result tick(ServerLevel level, Villager villager, Village village, WarehouseJournal journal, BuildSite site,
+    Result tick(ServerLevel level, Villager villager, Village village, WarehouseJournal journal, Task task,
                 SequencedMap<String, Long> wants) {
         if (target == null) return Result.FAILED;
         if (CitizenJob.close(villager, target, 2.5)) {
@@ -65,7 +82,7 @@ final class WarehouseWithdrawal {
             var container = atDestination(level, village, journal);
             if (container == null) return Result.FAILED;
             CitizenJob.look(villager, target);
-            long taken = take(level, villager, village, journal, container, site, wants);
+            long taken = take(level, villager, village, journal, container, task, wants);
             target = null;
             if (taken == 0) return Result.NOTHING;
             villager.swing(InteractionHand.MAIN_HAND);
@@ -89,11 +106,11 @@ final class WarehouseWithdrawal {
         return null;
     }
 
-    private static boolean offers(Container container, BuildSite site, Map<String, Long> wants, Map<String, Long> stock) {
+    private static boolean offers(Container container, Task task, Map<String, Long> wants, Map<String, Long> stock) {
         for (var entry : wants.entrySet()) {
             long inside = count(container, entry.getKey());
             if (inside == 0) continue;
-            long others = TaskReservations.reservedByOthers(site.ledger(), site.owner(), site.placeholder(entry.getKey()), entry.getKey());
+            long others = TaskReservations.reservedByOthers(task.ledger(), task.owner(), task.placeholder(entry.getKey()), entry.getKey());
             if (TaskReservations.withdrawable(entry.getValue(), inside, stock.getOrDefault(entry.getKey(), 0L), others) > 0) return true;
         }
         return false;
@@ -101,7 +118,7 @@ final class WarehouseWithdrawal {
 
     /** Переносит предметы в порядке {@code wants}; что не поместилось в инвентарь, остаётся в контейнере. */
     private static long take(ServerLevel level, Villager villager, Village village, WarehouseJournal journal, Container container,
-                             BuildSite site, SequencedMap<String, Long> wants) {
+                             Task task, SequencedMap<String, Long> wants) {
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, journal));
         var inventory = villager.getInventory();
         long total = 0;
@@ -110,7 +127,7 @@ final class WarehouseWithdrawal {
             var id = Identifier.tryParse(itemId);
             if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) continue;
             var item = BuiltInRegistries.ITEM.getValue(id);
-            long others = TaskReservations.reservedByOthers(site.ledger(), site.owner(), site.placeholder(itemId), itemId);
+            long others = TaskReservations.reservedByOthers(task.ledger(), task.owner(), task.placeholder(itemId), itemId);
             long allowed = TaskReservations.withdrawable(entry.getValue(), count(container, itemId), stock.getOrDefault(itemId, 0L), others);
             long moved = 0;
             for (int slot = 0; slot < container.getContainerSize() && moved < allowed; slot++) {
@@ -128,7 +145,7 @@ final class WarehouseWithdrawal {
                 if (!rest.isEmpty()) break;
             }
             if (moved > 0) {
-                TaskReservations.consume(site.ledger(), site.owner(), itemId, moved);
+                TaskReservations.consume(task.ledger(), task.owner(), itemId, moved);
                 journal.statistics().withdrawn(village.id(), level.getGameTime(), CitizenRoles.get(villager).orElse(Profession.UNASSIGNED), itemId, moved);
                 total += moved;
             }

@@ -116,6 +116,46 @@
 - Зданий и режимов найма нет: закрепление хранится тегом сущности, квоты — в конфигурации.
 
 Код MineColonies не копировался (GPL-3.0, у AUL Colonies — MIT).
+## Ремесленник и рецепты (A17) — 2026-12-08
+
+Изучен MineColonies `version/main`, коммит [`d31c34d`](https://github.com/ldtteam/minecolonies/tree/d31c34dce1a7d7397db862f407ac0ac6681cc99d). Снимок собран под Minecraft 1.20.1 и Forge 47 (`gradle.properties`), поэтому в нём NBT и `IItemHandler`, а не компоненты и `CraftingInput`. Файлы и методы:
+
+- [AbstractCraftingRequestResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/core/AbstractCraftingRequestResolver.java), `createRequestsForRecipe`. Число изготовлений — `ceil(количество / выход рецепта)`. Запрос делится на партии, чтобы входы и результат поместились в инвентарь (`stacksNeeded`). `canResolveForBuilding` через `createsCraftingCycle` отсекает циклы изготовления по цепочке родительских запросов.
+- [AbstractCraftingProductionResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/core/AbstractCraftingProductionResolver.java). Рецепт выбирается вызовом `getFirstFulfillableRecipe(…, count, true)`: первый рецепт здания, входы которого есть. На каждый недостающий вход создаётся запрос `Stack`, и курьеры везут входы в здание ремесленника.
+- [PublicWorkerCraftingProductionResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/PublicWorkerCraftingProductionResolver.java): задача уходит наименее загруженному ремесленнику. [PrivateWorkerCraftingRequestResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/PrivateWorkerCraftingRequestResolver.java), `canBuildingCraftRecipe`: только рецепты без промежуточного блока, то есть без печи.
+- [AbstractCraftingBuildingModule](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/AbstractCraftingBuildingModule.java).
+  - `getFirstRecipe` берёт первый рецепт в порядке, заданном игроком; есть ещё режим `MAX_STOCK`.
+  - `reservedStacksExcluding` — резерв входов как учёт по очереди задач, а не блокировка.
+- [RecipeStorage](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/crafting/RecipeStorage.java).
+  - `cleanedInput`: входы без позиций в сетке, количества сложены.
+  - `fullfillRecipeAndCopy` и `insertCraftedItems`: при изготовлении снимаются входы и добавляется результат, сохранённый заранее.
+  - `secondaryOutputs`: остатки рецепта.
+- [ContainerCrafting](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/inventory/container/ContainerCrafting.java): результат и `getRemainingItems` вычисляются ванильным рецептом один раз — когда игрок обучает здание рецепту.
+- [RecipeCraftingType](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/crafting/RecipeCraftingType.java), `tryAddingVanillaRecipe`: при автоматическом наборе рецептов пропускаются `isSpecial()` и пустой результат.
+- [AbstractJobCrafter](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/jobs/AbstractJobCrafter.java): очередь задач ремесленника.
+- [AbstractEntityAICrafting](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/crafting/AbstractEntityAICrafting.java).
+  - Состояния: `IDLE` → `START_WORKING` → `QUERY_ITEMS`/`GET_RECIPE` → `CRAFT`.
+  - Шаг изготовления — раз в `HIT_DELAY = 10` тиков, число ударов на изготовление зависит от навыка.
+  - Перед изготовлением рецепт выбирается заново по наличию входов: `getFirstFulfillableRecipe(…, 1, false)`.
+
+Что взято как идея:
+
+- число изготовлений `ceil(нужно / выход)` и партии по вместимости инвентаря;
+- если рецепт не задан — первый выполнимый рецепт; входы перепроверяются перед изготовлением;
+- пропуск особых рецептов (`isSpecial`) и пустых результатов;
+- остатки рецепта — отдельные выходы, которые уходят на склад;
+- шаг изготовления раз в 10 тиков.
+
+Что сделано иначе и почему:
+
+- **Рецепт вызывается на каждом изготовлении.** Вход собирается в форме рецепта (`CraftingInput`), затем вызываются `matches`, `assemble` и `getRemainingItems`. В MineColonies результат запоминается при обучении и потом просто добавляется. Нам нужно, чтобы предметы не появлялись из воздуха и рецепты оставались честными после обновления data-паков.
+- **Рецепты не обучаются игроком.** Книга строится из рецептов сервера. Пробное изготовление отсекает то, что нельзя честно планировать по ID предметов: `TransmuteRecipe`, результат с компонентами, ингредиенты Fabric с `requiresTesting`.
+- **Позиции входов не выбрасываются.** Для формованного рецепта сохраняется сетка, а раскладка по клеткам — паросочетание по `Ingredient#test`.
+- **Входы ремесленник забирает со склада сам**, курьера пока нет (волна 4). Резерв `task:craft:<id заказа>` в общем журнале — настоящая защита: забор ограничен `остаток − чужие резервы`, а не учётом для курьеров.
+- **Нет «инструментов» и «вторичных выходов».** Ванильные рецепты верстака не возвращают вход остатком, а остатки приходят из самого рецепта.
+- **Нет хижины, навыков, очередей по зданиям и токенов запросов.** Заказы — производные данные плана (A15). Захват и счёт изготовленного живут в памяти сессии.
+
+Код MineColonies (GPL-3.0) не копировался. Как это используется у нас — [CRAFTING.md](CRAFTING.md).
 
 ## Сохранение резервов между перезапусками — 2026-12-07
 

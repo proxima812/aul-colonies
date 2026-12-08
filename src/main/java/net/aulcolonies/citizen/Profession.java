@@ -9,7 +9,8 @@ public enum Profession {
     UNASSIGNED(0xAAAAAA, "Unassigned"),
     BUILDER(0xFFAA00, "Builder"),
     FARMER(0x55FF55, "Farmer"),
-    LUMBERJACK(0x00AA00, "Lumberjack");
+    LUMBERJACK(0x00AA00, "Lumberjack"),
+    CRAFTER(0x55FFFF, "Crafter");
 
     private final int color;
     private final String englishName;

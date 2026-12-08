@@ -30,7 +30,9 @@
       "net.aulcolonies.VillagePlotGameTest",
       "net.aulcolonies.VillageDevelopmentGameTest",
       "net.aulcolonies.RequestPlanGameTest",
-      "net.aulcolonies.HousingCycleGameTest"
+      "net.aulcolonies.HousingCycleGameTest",
+      "net.aulcolonies.RecipeBookGameTest",
+      "net.aulcolonies.CraftingGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
