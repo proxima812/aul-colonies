@@ -1,6 +1,7 @@
 package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.economy.WorkOrderSource;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
@@ -28,10 +29,10 @@ interface CitizenJob {
         villager.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
     }
 
-    static Optional<CitizenJob> create(Profession profession, ConstructionSites sites) {
+    static Optional<CitizenJob> create(Profession profession, ConstructionSites sites, WorkOrderSource orders) {
         return switch (profession) {
             case BUILDER -> Optional.of(new BuilderWork(sites));
-            case LUMBERJACK -> Optional.of(new LumberjackWork());
+            case LUMBERJACK -> Optional.of(new LumberjackWork(orders));
             case FARMER -> Optional.of(new FarmerWork());
             default -> Optional.empty();
         };

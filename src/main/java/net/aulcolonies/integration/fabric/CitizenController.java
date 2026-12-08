@@ -125,7 +125,7 @@ public final class CitizenController {
             updateDisplay(level, villager);
             var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
             if (workers.containsKey(villager.getUUID())) continue;
-            CitizenJob.create(role, constructions).ifPresent(job ->
+            CitizenJob.create(role, constructions, orders).ifPresent(job ->
                     workers.put(villager.getUUID(), new Worker(level.dimension(), village.id(), role, job)));
         }
         removeOrphanDisplays(level, village);
