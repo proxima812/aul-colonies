@@ -63,7 +63,8 @@ final class FarmerWork implements CitizenJob {
             new Crop(Blocks.CARROTS, Items.CARROT, List.of(Items.CARROT)),
             new Crop(Blocks.POTATOES, Items.POTATO, List.of(Items.POTATO)),
             new Crop(Blocks.BEETROOTS, Items.BEETROOT_SEEDS, List.of(Items.BEETROOT, Items.BEETROOT_SEEDS)));
-    private static final Set<Item> CARGO = Set.of(Items.WHEAT, Items.WHEAT_SEEDS, Items.CARROT, Items.POTATO,
+    /** Груз фермера: урожай и семена. Его же сдаёт общий шаг смены роли ({@link RoleHandover}). */
+    static final Set<Item> CARGO = Set.of(Items.WHEAT, Items.WHEAT_SEEDS, Items.CARROT, Items.POTATO,
             Items.POISONOUS_POTATO, Items.BEETROOT, Items.BEETROOT_SEEDS);
 
     /** Открытый заказ: культуры, урожай которых ему подходит, в порядке {@link #CROPS}. */

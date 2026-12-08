@@ -168,6 +168,65 @@ class WorkforcePlannerTest {
         assertEquals(List.of(new Assignment(id(2), FARMER, BUILDER, Reason.REASSIGN)), result.assignments());
     }
 
+    @Test void gatherersFollowTheOrderedVolumeOnePerStack() {
+        assertEquals(0, WorkforcePlanner.gatherers(0), "No orders, no lumberjack or farmer");
+        assertEquals(1, WorkforcePlanner.gatherers(1), "Any order calls one worker");
+        assertEquals(1, WorkforcePlanner.gatherers(WorkforcePlanner.ITEMS_PER_GATHERER));
+        assertEquals(2, WorkforcePlanner.gatherers(WorkforcePlanner.ITEMS_PER_GATHERER + 1), "A larger volume calls one more");
+        assertEquals(3, WorkforcePlanner.gatherers(3 * WorkforcePlanner.ITEMS_PER_GATHERER));
+        assertEquals(Integer.MAX_VALUE, WorkforcePlanner.gatherers(Long.MAX_VALUE), "Huge orders saturate instead of overflowing");
+        // Верх — квота: огромный объём при квоте 2 даёт двух работников.
+        assertEquals(2, new Demand(LUMBERJACK, WorkforcePlanner.gatherers(Long.MAX_VALUE), 2).target());
+        assertThrows(IllegalArgumentException.class, () -> WorkforcePlanner.gatherers(-1));
+    }
+
+    @Test void craftersFollowTheNumberOfOrdersAndVolumeSaturates() {
+        assertEquals(0, WorkforcePlanner.crafters(0));
+        assertEquals(3, WorkforcePlanner.crafters(3), "One crafter per claimed order");
+        assertEquals(1, new Demand(CRAFTER, WorkforcePlanner.crafters(3), 1).target(), "Quota caps the crafters");
+        assertThrows(IllegalArgumentException.class, () -> WorkforcePlanner.crafters(-1));
+        assertEquals(0, WorkforcePlanner.volume(java.util.stream.LongStream.empty()));
+        assertEquals(70, WorkforcePlanner.volume(java.util.stream.LongStream.of(3, 64, 3)));
+        assertEquals(Long.MAX_VALUE, WorkforcePlanner.volume(java.util.stream.LongStream.of(Long.MAX_VALUE, 5, Long.MAX_VALUE)));
+        assertThrows(IllegalArgumentException.class, () -> WorkforcePlanner.volume(java.util.stream.LongStream.of(1, -1)));
+    }
+
+    /**
+     * Маленькая деревня волны 4: три работника, спрос в порядке строитель → ремесленник → лесоруб → фермер. Работник
+     * профессии без заказов уходит туда, где заказы не закрыты, по одному за проход и не чаще интервала.
+     */
+    @Test void threeWorkersTakeTurnsBetweenLumberjackAndCrafterByOrders() {
+        var builder = worker(1, BUILDER);
+        var farmer = worker(2, FARMER);
+        // Заказы брёвен: третий житель — лесоруб; ремесленнику заказов нет.
+        var logs = List.of(new Demand(BUILDER, 1, 1), new Demand(CRAFTER, WorkforcePlanner.crafters(0), 1),
+                new Demand(LUMBERJACK, WorkforcePlanner.gatherers(3), 1), new Demand(FARMER, WorkforcePlanner.gatherers(16), 1));
+        var steady = plan(List.of(builder, farmer, worker(3, LUMBERJACK)), logs);
+        assertTrue(steady.assignments().isEmpty() && steady.unmet().isEmpty(), "Everyone has work: " + steady);
+        // Брёвна на складе, есть заказ досок: лесоруб без заказов — избыток, он становится ремесленником.
+        var planks = List.of(new Demand(BUILDER, 1, 1), new Demand(CRAFTER, WorkforcePlanner.crafters(1), 1),
+                new Demand(LUMBERJACK, WorkforcePlanner.gatherers(0), 1), new Demand(FARMER, WorkforcePlanner.gatherers(16), 1));
+        var toCrafter = WorkforcePlanner.plan(new Input(List.of(builder, farmer, worker(3, LUMBERJACK)), planks, 1000, WorkforcePlanner.NEVER, INTERVAL));
+        assertEquals(List.of(new Assignment(id(3), LUMBERJACK, CRAFTER, Reason.REASSIGN)), toCrafter.assignments());
+        // Доски сделаны, снова нужны брёвна: обратно не раньше интервала после первой смены.
+        var crafter = worker(3, CRAFTER);
+        var early = WorkforcePlanner.plan(new Input(List.of(builder, farmer, crafter), logs, 1000 + INTERVAL - 1, 1000, INTERVAL));
+        assertTrue(early.assignments().isEmpty(), "Inside the interval the crafter stays: " + early);
+        assertEquals(Map.of(LUMBERJACK, 1), early.unmet());
+        var back = WorkforcePlanner.plan(new Input(List.of(builder, farmer, crafter), logs, 1000 + INTERVAL, 1000, INTERVAL));
+        assertEquals(List.of(new Assignment(id(3), CRAFTER, LUMBERJACK, Reason.REASSIGN)), back.assignments());
+        // Заказы и брёвен, и досок при трёх работниках: ремесленник важнее, рук не хватает фермеру — его и переводят.
+        var both = List.of(new Demand(BUILDER, 1, 1), new Demand(CRAFTER, WorkforcePlanner.crafters(1), 1),
+                new Demand(LUMBERJACK, WorkforcePlanner.gatherers(3), 1), new Demand(FARMER, WorkforcePlanner.gatherers(16), 1));
+        var preempted = plan(List.of(builder, farmer, worker(3, LUMBERJACK)), both);
+        assertEquals(List.of(new Assignment(id(2), FARMER, CRAFTER, Reason.REASSIGN)), preempted.assignments());
+        assertEquals(Map.of(FARMER, 1), preempted.unmet());
+        // Закреплённый командой лесоруб без заказов не трогается: ремесленником становится менее важный фермер.
+        var pinned = plan(List.of(builder, farmer, new Citizen(id(3), LUMBERJACK, true, true)), planks);
+        assertEquals(List.of(new Assignment(id(2), FARMER, CRAFTER, Reason.REASSIGN)), pinned.assignments());
+        assertEquals(Map.of(FARMER, 1), pinned.unmet());
+    }
+
     @Test void rejectsInvalidInput() {
         assertThrows(IllegalArgumentException.class, () -> new Input(List.of(free(1), free(1)), List.of(), 0, WorkforcePlanner.NEVER, 1));
         assertThrows(IllegalArgumentException.class, () -> new Input(List.of(),

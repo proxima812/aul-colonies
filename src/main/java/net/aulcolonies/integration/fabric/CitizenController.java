@@ -103,19 +103,30 @@ public final class CitizenController {
     }
 
     /**
-     * Спрос рабочей силы поселения в порядке приоритета. Строитель — первым, когда у поселения открыта стройка или план
-     * развития нашёл нехватку кроватей: без дома население не растёт. Затем лесоруб (брёвна — основной материал дома)
-     * и фермер; их спрос в волне 3 равен квотам конфигурации. Последним — ремесленник, когда на доске есть заказы
-     * изготовления поселения: базовая добыча важнее, а свободный житель для ремесла найдётся в деревне от четырёх работников.
+     * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → лесоруб → фермер (обоснование —
+     * docs/PROFESSIONS.md, «Назначение ролей по спросу»). Строитель нужен, когда у поселения открыта стройка или план
+     * развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске. В управляемом поселении
+     * ({@link net.aulcolonies.economy.WorkOrderSource#managed}) лесорубы и фермеры — по объёму заказов своей профессии:
+     * без заказов спроса нет, и работник становится резервом для других профессий. В неуправляемом поселении лесорубы
+     * и фермеры, как раньше, равны квотам. Одна строка — одна профессия; верх каждой — квота конфигурации.
      */
     List<WorkforcePlanner.Demand> demand(VillageId village) {
-        var citizens = config.citizens();
+        var quotas = config.citizens();
+        boolean managed = orders.managed(village);
         boolean builder = constructions.active(village) != null || housingNeeded.contains(village);
-        boolean crafting = !orders.orders(village, Profession.CRAFTER).isEmpty();
-        return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, citizens.buildersPerVillage()),
-                new WorkforcePlanner.Demand(Profession.LUMBERJACK, citizens.lumberjacksPerVillage(), citizens.lumberjacksPerVillage()),
-                new WorkforcePlanner.Demand(Profession.FARMER, citizens.farmersPerVillage(), citizens.farmersPerVillage()),
-                new WorkforcePlanner.Demand(Profession.CRAFTER, crafting ? 1 : 0, citizens.craftersPerVillage()));
+        return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, quotas.buildersPerVillage()),
+                new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
+                        quotas.craftersPerVillage()),
+                new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK)
+                        : quotas.lumberjacksPerVillage(), quotas.lumberjacksPerVillage()),
+                new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER)
+                        : quotas.farmersPerVillage(), quotas.farmersPerVillage()));
+    }
+
+    /** Спрос лесорубов или фермеров по объёму заказов профессии на доске. */
+    private int gatherers(VillageId village, Profession profession) {
+        return WorkforcePlanner.gatherers(WorkforcePlanner.volume(orders.orders(village, profession).stream()
+                .mapToLong(net.aulcolonies.economy.WorkOrder::count)));
     }
 
     public void tick(MinecraftServer server) {
@@ -150,7 +161,15 @@ public final class CitizenController {
         var plan = WorkforcePlanner.plan(new WorkforcePlanner.Input(citizens, demand(village.id()), tick,
                 lastReassign.getOrDefault(village.id(), WorkforcePlanner.NEVER), WorkforcePlanner.REASSIGN_INTERVAL_TICKS));
         for (var assignment : plan.assignments()) {
-            CitizenRoles.set(byId.get(assignment.citizen()), assignment.to());
+            var villager = byId.get(assignment.citizen());
+            // Работнику в памяти сдачу груза отмечает tickWorkers по его прежней работе. Житель без работы в памяти (после
+            // рестарта или выгрузки) мог нести груз роли, которой работал раньше: его сдача отмечается здесь. Если сдача
+            // уже идёт, нынешняя роль работать не начинала, и её груза у жителя нет.
+            if (assignment.reason() == WorkforcePlanner.Reason.REASSIGN && !workers.containsKey(villager.getUUID())
+                    && RoleHandover.pending(villager).isEmpty()) {
+                RoleHandover.begin(villager, assignment.from());
+            }
+            CitizenRoles.set(villager, assignment.to());
             if (assignment.reason() == WorkforcePlanner.Reason.REASSIGN) {
                 ModConstants.LOGGER.info("[AUL Colonies] Village {}: citizen {} reassigned {} -> {}", village.id().value(),
                         assignment.citizen(), assignment.from().id(), assignment.to().id());
@@ -159,15 +178,16 @@ public final class CitizenController {
         if (plan.reassigned()) lastReassign.put(village.id(), tick);
         for (var villager : residents) {
             updateDisplay(level, villager);
-            var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
-            if (workers.containsKey(villager.getUUID())) continue;
-            CitizenJob.create(role, constructions, orders).ifPresent(job ->
-                    workers.put(villager.getUUID(), new Worker(level.dimension(), village.id(), role, job)));
+            if (!workers.containsKey(villager.getUUID())) start(level.dimension(), village.id(), villager);
         }
         removeOrphanDisplays(level, village);
     }
 
-    /** Работники обновляются каждый тик, но не больше citizens.maxUpdatesPerTick за тик. */
+    /**
+     * Работники обновляются каждый тик, но не больше citizens.maxUpdatesPerTick за тик. Смена роли (планировщиком или
+     * командой) бросает прежнюю работу; если житель несёт её груз, сначала идёт общий шаг сдачи ({@link RoleHandover}),
+     * и только потом — работа новой роли.
+     */
     private void tickWorkers(MinecraftServer server) {
         int budget = Math.min(config.citizens().maxUpdatesPerTick(), workers.size());
         for (int update = 0; update < budget; update++) {
@@ -177,14 +197,33 @@ public final class CitizenController {
             var entity = level == null ? null : level.getEntity(entry.getKey());
             var village = villages.find(worker.village).orElse(null);
             if (!(entity instanceof Villager villager) || !villager.isAlive() || village == null
-                    || village.state() != VillageState.ACTIVE
-                    || CitizenRoles.get(villager).orElse(null) != worker.profession) {
+                    || village.state() != VillageState.ACTIVE) {
                 if (entity instanceof Villager villager) worker.job.release(villager);
                 continue;
             }
+            if (CitizenRoles.get(villager).orElse(Profession.UNASSIGNED) != worker.profession) {
+                worker.job.release(villager);
+                // Груз отмечается только у настоящей прежней работы: роль, сменённая посреди сдачи, работать не начинала.
+                if (!(worker.job instanceof RoleHandover)) RoleHandover.begin(villager, worker.profession);
+                start(worker.dimension, worker.village, villager);
+                continue;
+            }
             worker.job.tick(level, villager, village, warehouses);
-            workers.putLast(entry.getKey(), worker);
+            // Груз сдан: начинается работа новой роли.
+            if (worker.job instanceof RoleHandover handover && handover.finished()) start(worker.dimension, worker.village, villager);
+            else workers.putLast(entry.getKey(), worker);
         }
+    }
+
+    /**
+     * Работа жителя по его текущей роли. Пока он несёт груз прежней роли ({@link RoleHandover#pending}), работа — сдача
+     * этого груза. У роли без работы житель в учёт не попадает.
+     */
+    private void start(ResourceKey<Level> dimension, VillageId village, Villager villager) {
+        var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
+        var pending = RoleHandover.pending(villager);
+        var job = pending.isEmpty() ? CitizenJob.create(role, constructions, orders) : Optional.<CitizenJob>of(new RoleHandover(pending));
+        job.ifPresent(next -> workers.putLast(villager.getUUID(), new Worker(dimension, village, role, next)));
     }
 
     private void refreshLabels(MinecraftServer server) {

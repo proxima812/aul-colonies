@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 
 import java.util.HashMap;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
@@ -33,6 +34,7 @@ final class WarehouseDelivery {
 
     private final Predicate<ItemStack> cargo;
     private final ToIntFunction<ItemStack> keep;
+    private final Function<Villager, Profession> source;
     private BlockPos target;
     private final WalkProgress walk = new WalkProgress();
 
@@ -41,8 +43,14 @@ final class WarehouseDelivery {
      * @param keep сколько предметов этого вида житель оставляет себе (семена, саженцы)
      */
     WarehouseDelivery(Predicate<ItemStack> cargo, ToIntFunction<ItemStack> keep) {
+        this(cargo, keep, villager -> CitizenRoles.get(villager).orElse(Profession.UNASSIGNED));
+    }
+
+    /** @param source на какую профессию записать сданное в суточную статистику; по умолчанию — роль жителя */
+    WarehouseDelivery(Predicate<ItemStack> cargo, ToIntFunction<ItemStack> keep, Function<Villager, Profession> source) {
         this.cargo = cargo;
         this.keep = keep;
+        this.source = source;
     }
 
     BlockPos target() { return target; }
@@ -122,7 +130,7 @@ final class WarehouseDelivery {
                 else stack.grow(rest.getCount());
             }
             int count = before - inventory.getItem(slot).getCount();
-            if (count > 0) warehouses.statistics().delivered(village.id(), level.getGameTime(), CitizenRoles.get(villager).orElse(Profession.UNASSIGNED), item, count);
+            if (count > 0) warehouses.statistics().delivered(village.id(), level.getGameTime(), source.apply(villager), item, count);
             delivered |= count > 0;
         }
         if (delivered) {
