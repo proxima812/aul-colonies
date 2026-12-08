@@ -64,8 +64,8 @@ class RequestPlannerTest {
         assertEquals(Profession.LUMBERJACK, logs.producer().orElseThrow());
         assertEquals(3, logs.mined());
         assertEquals(List.of(
-                new WorkOrder("plan/craft/test:oak_planks/100", CRAFTER, ItemSpec.item(OAK_PLANKS), 40, 100, "test:oak_planks", "для " + BUILD),
-                new WorkOrder("plan/lumberjack/minecraft:oak_log/100", Profession.LUMBERJACK, ItemSpec.item(OAK_LOG), 3, 100, "", "для " + BUILD)),
+                new WorkOrder("plan/craft/test:oak_planks", CRAFTER, ItemSpec.item(OAK_PLANKS), 40, 100, "test:oak_planks", "для " + BUILD),
+                new WorkOrder("plan/lumberjack/minecraft:oak_log", Profession.LUMBERJACK, ItemSpec.item(OAK_LOG), 3, 100, "", "для " + BUILD)),
                 result.orders());
         assertTrue(result.player().isEmpty());
     }
@@ -91,8 +91,8 @@ class RequestPlannerTest {
         assertEquals(Map.of("minecraft:birch_log", 4L), wood.stock());
         assertEquals(20, wood.mined());
         var ids = result.orders().stream().map(WorkOrder::id).toList();
-        assertEquals(List.of("plan/farmer/@food/300", "plan/lumberjack/#minecraft:logs/200", "plan/farmer/minecraft:carrot/100",
-                "plan/lumberjack/minecraft:oak_sapling/100", "plan/lumberjack/minecraft:spruce_log/100"), ids);
+        assertEquals(List.of("plan/farmer/@food", "plan/lumberjack/#minecraft:logs", "plan/farmer/minecraft:carrot",
+                "plan/lumberjack/minecraft:oak_sapling", "plan/lumberjack/minecraft:spruce_log"), ids);
         assertTrue(result.player().isEmpty());
     }
 
@@ -115,7 +115,7 @@ class RequestPlannerTest {
         var wood = find(result, "need:wood/#minecraft:logs");
         assertEquals(4, wood.fromStock(), "The norm sees what remains after consumption");
         assertEquals(20, wood.mined());
-        var order = result.orders().stream().filter(item -> item.id().equals("plan/lumberjack/#minecraft:logs/200")).findFirst().orElseThrow();
+        var order = result.orders().stream().filter(item -> item.id().equals("plan/lumberjack/#minecraft:logs")).findFirst().orElseThrow();
         assertEquals(200, order.priority(), "A norm order keeps the norm priority");
     }
 
@@ -172,7 +172,7 @@ class RequestPlannerTest {
                 new ReservationLedger(), torchA, torchB);
         assertEquals("test:torch_b", find(covered, BUILD + "/minecraft:torch").craft().orElseThrow().recipe().id(),
                 "The recipe whose inputs are all on the stock wins");
-        assertEquals("plan/craft/test:torch_b/100", covered.orders().getFirst().id());
+        assertEquals("plan/craft/test:torch_b", covered.orders().getFirst().id());
         var fallback = plan(List.of(build("minecraft:torch", 4)), Map.of(), new ReservationLedger(), torchA, torchB);
         assertEquals("test:torch_a", find(fallback, BUILD + "/minecraft:torch").craft().orElseThrow().recipe().id(), "Otherwise the first by ID");
         assertEquals(Map.of("minecraft:coal", 1L, "minecraft:stick", 1L), fallback.player());
@@ -202,38 +202,73 @@ class RequestPlannerTest {
         assertEquals(Map.of(OAK_PLANKS, 2L), planks.stock());
         assertEquals("minecraft:spruce_planks", planks.request().item().id(), "Spruce planks can be made from the stock right now");
         assertEquals(1, planks.craft().orElseThrow().ready());
-        assertEquals(List.of("plan/craft/test:spruce_planks/100"), result.orders().stream().map(WorkOrder::id).toList());
+        assertEquals(List.of("plan/craft/test:spruce_planks"), result.orders().stream().map(WorkOrder::id).toList());
 
         var bare = plan(List.of(build("minecraft:crafting_table", 1)), Map.of(), new ReservationLedger(), table, PLANKS, SPRUCE, BIRCH);
         var first = find(bare, BUILD + "/minecraft:crafting_table").craft().orElseThrow().inputs().getFirst();
         assertEquals("minecraft:birch_planks", first.request().item().id(), "Nothing on the stock: the first craftable variant by ID");
-        assertEquals(List.of("plan/lumberjack/minecraft:birch_log/100"), bare.orders().stream().map(WorkOrder::id).toList());
+        assertEquals(List.of("plan/lumberjack/minecraft:birch_log"), bare.orders().stream().map(WorkOrder::id).toList());
     }
 
     @Test void inputsClaimedByACrafterStayWithTheirOrder() {
         var stock = Map.of(OAK_LOG, 10L);
         var claimed = new ReservationLedger();
-        claimed.reserve(RequestPlanner.CRAFT_OWNER_PREFIX + RequestPlanner.craftOrderId("test:oak_planks", 100), 100, OAK_LOG, 10, stock);
+        claimed.reserve(RequestPlanner.CRAFT_OWNER_PREFIX + RequestPlanner.craftOrderId("test:oak_planks"), 100, OAK_LOG, 10, stock);
         var result = plan(List.of(build(OAK_PLANKS, 40)), stock, claimed, PLANKS);
-        assertEquals(List.of(new WorkOrder("plan/craft/test:oak_planks/100", CRAFTER, ItemSpec.item(OAK_PLANKS), 40, 100, "test:oak_planks",
+        assertEquals(List.of(new WorkOrder("plan/craft/test:oak_planks", CRAFTER, ItemSpec.item(OAK_PLANKS), 40, 100, "test:oak_planks",
                 "для " + BUILD)), result.orders(), "The claimed order stays and no logs are gathered twice");
         var foreign = new ReservationLedger();
         foreign.reserve("task:other", 100, OAK_LOG, 10, stock);
         var blocked = plan(List.of(build(OAK_PLANKS, 40)), stock, foreign, PLANKS);
-        assertEquals(List.of("plan/lumberjack/minecraft:oak_log/100"), blocked.orders().stream().map(WorkOrder::id).toList(),
+        assertEquals(List.of("plan/lumberjack/minecraft:oak_log"), blocked.orders().stream().map(WorkOrder::id).toList(),
                 "Logs reserved by another task are not free");
+    }
+
+    /**
+     * Смена приоритета (команда или старение) не отрывает начатое изготовление от заказа: ID без приоритета, поэтому
+     * резерв {@code task:craft:<ID>}, сделанный при приоритете 100, засчитывается тому же заказу и при 400.
+     */
+    @Test void claimedInputsFollowTheOrderAcrossPriorityChanges() {
+        var stock = Map.of(OAK_LOG, 10L);
+        var claimed = new ReservationLedger();
+        var owner = RequestPlanner.CRAFT_OWNER_PREFIX + RequestPlanner.craftOrderId("test:oak_planks");
+        claimed.reserve(owner, 100, OAK_LOG, 10, stock);
+        for (int priority : new int[]{0, 100, 400, 1000}) {
+            var request = Request.consume(BUILD, NeedKind.CONSTRUCTION, ItemSpec.item(OAK_PLANKS), 40, priority);
+            var result = plan(List.of(request), stock, claimed, PLANKS);
+            assertEquals(List.of(new WorkOrder("plan/craft/test:oak_planks", CRAFTER, ItemSpec.item(OAK_PLANKS), 40, priority, "test:oak_planks",
+                    "для " + BUILD)), result.orders(), "Priority " + priority + ": the same order keeps its claimed logs, nothing is gathered");
+            var logs = find(result, BUILD + "/" + OAK_PLANKS).craft().orElseThrow().inputs().getFirst();
+            assertEquals(priority, logs.request().priority(), "Inputs inherit the request priority");
+        }
+        assertEquals("plan/lumberjack/minecraft:oak_log", RequestPlanner.mineOrderId(Profession.LUMBERJACK, ItemSpec.item(OAK_LOG)));
+        assertEquals("plan/craft/test:oak_planks", RequestPlanner.craftOrderId("test:oak_planks"));
     }
 
     @Test void equalOrdersAreMergedAcrossRequests() {
         var requests = List.of(build(OAK_LOG, 3), Request.consume("task:build:b", NeedKind.CONSTRUCTION, ItemSpec.item(OAK_LOG), 4, 100),
                 Request.consume("task:build:c", NeedKind.CONSTRUCTION, ItemSpec.item(OAK_LOG), 5, 150));
         var result = plan(requests, Map.of(), new ReservationLedger());
-        assertEquals(List.of(
-                new WorkOrder("plan/lumberjack/minecraft:oak_log/150", Profession.LUMBERJACK, ItemSpec.item(OAK_LOG), 5, 150, "", "для task:build:c"),
-                new WorkOrder("plan/lumberjack/minecraft:oak_log/100", Profession.LUMBERJACK, ItemSpec.item(OAK_LOG), 7, 100, "",
-                        "для task:build:b, " + BUILD)), result.orders());
+        assertEquals(List.of(new WorkOrder("plan/lumberjack/minecraft:oak_log", Profession.LUMBERJACK, ItemSpec.item(OAK_LOG), 12, 150, "",
+                "для task:build:b, task:build:c, " + BUILD)), result.orders(),
+                "One order per item: counts add up, the highest priority wins, the reason names every requester");
         var board = new WorkOrderBoard();
         board.publish(net.aulcolonies.village.VillageId.create(), "plan", result.orders());
+    }
+
+    @Test void craftOrdersOfDifferentPrioritiesMerge() {
+        var urgent = Request.consume("task:build:other", NeedKind.CONSTRUCTION, ItemSpec.item(OAK_PLANKS), 8, 300);
+        var result = plan(List.of(build(OAK_PLANKS, 8), urgent), Map.of(OAK_LOG, 10L), new ReservationLedger(), PLANKS);
+        assertEquals(List.of(new WorkOrder("plan/craft/test:oak_planks", CRAFTER, ItemSpec.item(OAK_PLANKS), 16, 300, "test:oak_planks",
+                "для " + BUILD + ", task:build:other")), result.orders());
+        assertEquals(300, find(result, "task:build:other/" + OAK_PLANKS).craft().orElseThrow().inputs().getFirst().request().priority());
+        assertEquals(100, find(result, BUILD + "/" + OAK_PLANKS).craft().orElseThrow().inputs().getFirst().request().priority(),
+                "Each request keeps its own priority, only the merged order takes the highest");
+        // Те же запросы с другими приоритетами дают те же ID заказов.
+        var swapped = plan(List.of(Request.consume(BUILD, NeedKind.CONSTRUCTION, ItemSpec.item(OAK_PLANKS), 8, 700), urgent.withPriority(5)),
+                Map.of(OAK_LOG, 10L), new ReservationLedger(), PLANKS);
+        assertEquals(List.of("plan/craft/test:oak_planks"), swapped.orders().stream().map(WorkOrder::id).toList());
+        assertEquals(700, swapped.orders().getFirst().priority());
     }
 
     @Test void resultDoesNotDependOnInputOrder() {

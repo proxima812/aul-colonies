@@ -42,10 +42,12 @@ import java.util.TreeSet;
  * У входа рецепта с вариантами остаток после склада закрывается первым вариантом, который можно изготовить из склада,
  * иначе добыть, иначе изготовить, иначе — первым по ID.
  *
- * <p>Одинаковые заказы (профессия, предмет, рецепт, приоритет) объединяются; ID детерминирован: {@code plan/craft/<рецепт>/<приоритет>}
- * и {@code plan/<профессия>/<предмет>/<приоритет>}. Входы, уже зарезервированные ремесленником под заказ
- * ({@code task:craft:<ID заказа>}), засчитываются этому же заказу, поэтому начатый заказ не пропадает и не порождает
- * повторную добычу входов.
+ * <p>Одинаковые заказы (профессия, предмет, рецепт) от разных запросов объединяются: количество суммируется, приоритет —
+ * наибольший из приоритетов запросов, пояснение перечисляет всех владельцев. ID детерминирован и не содержит приоритета:
+ * {@code plan/craft/<рецепт>} и {@code plan/<профессия>/<предмет>}. Поэтому смена приоритета (команда, старение
+ * {@link RequestAging}) не меняет ID заказа. Входы, уже зарезервированные ремесленником под заказ
+ * ({@code task:craft:<ID заказа>}), засчитываются этому же заказу при любом приоритете, поэтому начатый заказ не пропадает
+ * и не порождает повторную добычу входов.
  */
 public final class RequestPlanner {
     /** Наибольшее число уровней изготовления в цепочке. */
@@ -115,11 +117,15 @@ public final class RequestPlanner {
         return new Plan(resolutions, pass.orders(), pass.player);
     }
 
-    /** ID заказа изготовления; его ремесленник резервирует входы как {@code task:craft:<ID>}. */
-    public static String craftOrderId(String recipe, int priority) { return ORDER_PREFIX + "craft/" + recipe + "/" + priority; }
+    /**
+     * ID заказа изготовления {@code plan/craft/<рецепт>}; его ремесленник резервирует входы как {@code task:craft:<ID>}.
+     * Приоритета в ID нет: смена приоритета не отрывает резерв начатого изготовления от его заказа.
+     */
+    public static String craftOrderId(String recipe) { return ORDER_PREFIX + "craft/" + recipe; }
 
-    public static String mineOrderId(Profession profession, ItemSpec item, int priority) {
-        return ORDER_PREFIX + profession.id() + "/" + item.key() + "/" + priority;
+    /** ID заказа добычи {@code plan/<профессия>/<ключ предмета>}, тоже без приоритета. */
+    public static String mineOrderId(Profession profession, ItemSpec item) {
+        return ORDER_PREFIX + profession.id() + "/" + item.key();
     }
 
     private static long crafts(long amount, Recipe recipe) { return Math.ceilDiv(amount, (long) recipe.outputCount()); }
@@ -163,7 +169,7 @@ public final class RequestPlanner {
                                  String pool) {
             var stock = take(ingredient.items(), amount, pool);
             long rest = amount - sum(stock);
-            String item = rest > 0 ? choose(ingredient.items(), rest, depth, chain, parent.priority())
+            String item = rest > 0 ? choose(ingredient.items(), rest, depth, chain)
                     : stock.isEmpty() ? ingredient.items().getFirst() : stock.firstKey();
             return finish(parent.input(index, ItemSpec.item(item), amount), stock, rest, depth, chain);
         }
@@ -172,7 +178,7 @@ public final class RequestPlanner {
             if (rest == 0) return new Resolution(request, stock, Optional.empty(), Optional.empty(), 0, 0);
             var spec = request.item();
             if (spec.exact()) {
-                var recipe = recipe(spec.id(), rest, depth, chain, request.priority());
+                var recipe = recipe(spec.id(), rest, depth, chain);
                 if (recipe.isPresent()) {
                     var craft = craft(request, recipe.get(), rest, depth, chain);
                     return new Resolution(request, stock, Optional.of(craft), Optional.empty(), 0, 0);
@@ -180,8 +186,7 @@ public final class RequestPlanner {
             }
             var producer = settings.producers().producer(spec, settings.catalog());
             if (producer.isPresent()) {
-                draft(mineOrderId(producer.get(), spec, request.priority()), producer.get(), spec, request.priority(), "")
-                        .add(rest, request.requester());
+                draft(mineOrderId(producer.get(), spec), producer.get(), spec, "").add(rest, request.requester(), request.priority());
                 return new Resolution(request, stock, Optional.empty(), producer, rest, 0);
             }
             player.merge(spec.key(), rest, Long::sum);
@@ -190,7 +195,7 @@ public final class RequestPlanner {
 
         private Craft craft(Request request, Recipe recipe, long rest, int depth, Set<String> chain) {
             long crafts = crafts(rest, recipe);
-            var orderId = craftOrderId(recipe.id(), request.priority());
+            var orderId = craftOrderId(recipe.id());
             var pool = CRAFT_OWNER_PREFIX + orderId;
             var below = new HashSet<>(chain);
             below.add(recipe.output());
@@ -203,29 +208,29 @@ public final class RequestPlanner {
                 ready = Math.min(ready, input.fromStock() / ingredient.count());
             }
             if (ready > 0) {
-                draft(orderId, settings.crafter(), ItemSpec.item(recipe.output()), request.priority(), recipe.id())
-                        .add(ready * recipe.outputCount(), request.requester());
+                draft(orderId, settings.crafter(), ItemSpec.item(recipe.output()), recipe.id())
+                        .add(ready * recipe.outputCount(), request.requester(), request.priority());
             }
             return new Craft(recipe, crafts, ready, inputs);
         }
 
         /** Рецепт для остатка точного предмета или пусто, если изготовление невозможно или не нужно. */
-        private Optional<Recipe> recipe(String item, long rest, int depth, Set<String> chain, int priority) {
+        private Optional<Recipe> recipe(String item, long rest, int depth, Set<String> chain) {
             if (depth >= MAX_DEPTH || chain.contains(item)) return Optional.empty();
             var candidates = recipes(item);
             for (var recipe : candidates) {
-                if (covered(recipe, rest, priority)) return Optional.of(recipe);
+                if (covered(recipe, rest)) return Optional.of(recipe);
             }
             if (mineable(item)) return Optional.empty();
             return candidates.stream().filter(recipe -> !reversible(recipe)).findFirst();
         }
 
         /** Вариант входа для остатка после склада: изготовить из склада → добыть → изготовить → первый по ID. */
-        private String choose(List<String> options, long rest, int depth, Set<String> chain, int priority) {
+        private String choose(List<String> options, long rest, int depth, Set<String> chain) {
             if (options.size() == 1) return options.getFirst();
             boolean craftable = depth < MAX_DEPTH;
             for (var item : options) {
-                if (craftable && !chain.contains(item) && recipes(item).stream().anyMatch(recipe -> covered(recipe, rest, priority))) {
+                if (craftable && !chain.contains(item) && recipes(item).stream().anyMatch(recipe -> covered(recipe, rest))) {
                     return item;
                 }
             }
@@ -237,9 +242,9 @@ public final class RequestPlanner {
         }
 
         /** Входы на {@code rest} предметов целиком есть в свободном остатке (с резервом начатого заказа). */
-        private boolean covered(Recipe recipe, long rest, int priority) {
+        private boolean covered(Recipe recipe, long rest) {
             long crafts = crafts(rest, recipe);
-            var pool = CRAFT_OWNER_PREFIX + craftOrderId(recipe.id(), priority);
+            var pool = CRAFT_OWNER_PREFIX + craftOrderId(recipe.id());
             var used = new HashMap<String, Long>();
             for (var ingredient : recipe.inputs()) {
                 long need = Math.multiplyExact(crafts, (long) ingredient.count());
@@ -298,8 +303,8 @@ public final class RequestPlanner {
             return result;
         }
 
-        private Draft draft(String id, Profession profession, ItemSpec item, int priority, String recipe) {
-            return drafts.computeIfAbsent(id, key -> new Draft(key, profession, item, priority, recipe));
+        private Draft draft(String id, Profession profession, ItemSpec item, String recipe) {
+            return drafts.computeIfAbsent(id, key -> new Draft(key, profession, item, recipe));
         }
 
         List<WorkOrder> orders() {
@@ -312,28 +317,30 @@ public final class RequestPlanner {
         private static long sum(Map<String, Long> taken) { return taken.values().stream().mapToLong(Long::longValue).sum(); }
     }
 
-    /** Заказ, собираемый из нескольких запросов с одинаковым ID. */
+    /**
+     * Заказ, собираемый из нескольких запросов с одинаковым ID: количество — сумма, приоритет — наибольший, пояснение —
+     * все владельцы запросов по алфавиту.
+     */
     private static final class Draft {
         private final String id;
         private final Profession profession;
         private final ItemSpec item;
-        private final int priority;
         private final String recipe;
         private final Set<String> requesters = new TreeSet<>();
+        private int priority = PriorityTable.MIN;
         private long count;
 
-        Draft(String id, Profession profession, ItemSpec item, int priority, String recipe) {
+        Draft(String id, Profession profession, ItemSpec item, String recipe) {
             this.id = id;
             this.profession = profession;
             this.item = item;
-            this.priority = priority;
             this.recipe = recipe;
         }
 
-        Draft add(long amount, String requester) {
+        void add(long amount, String requester, int requestPriority) {
             count = Math.addExact(count, amount);
             requesters.add(requester);
-            return this;
+            priority = Math.max(priority, requestPriority);
         }
 
         WorkOrder order() { return new WorkOrder(id, profession, item, count, priority, recipe, "для " + String.join(", ", requesters)); }

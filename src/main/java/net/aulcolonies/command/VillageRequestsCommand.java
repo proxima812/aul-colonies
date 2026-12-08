@@ -4,6 +4,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.economy.RequestAging;
 import net.aulcolonies.economy.RequestPlanner;
 import net.aulcolonies.economy.WorkOrder;
 import net.aulcolonies.integration.fabric.VillageRequests;
@@ -22,7 +23,8 @@ import java.util.stream.Collectors;
 
 /**
  * {@code /aul village requests [UUID]}: последний план запросов поселения (без UUID — где стоит источник, иначе ближайшего):
- * запросы с приоритетом и разбивкой склад / изготовление / добыча / игрок, заказы по профессиям и сводка «нужно от игрока».
+ * запросы с приоритетом (и надбавкой за ожидание, если запрос ждёт дольше периода старения) и разбивкой склад /
+ * изготовление / добыча / игрок, заказы по профессиям (с итоговым приоритетом) и сводка «нужно от игрока».
  */
 final class VillageRequestsCommand {
     /** Строк разбивки запросов не больше этого числа, остальное — счётчиком. */
@@ -65,8 +67,13 @@ final class VillageRequestsCommand {
                 + " | жителей " + snapshot.get().population() + " | запросов " + plan.requests().size() + " | заказов " + plan.orders().size()
                 + stale.map(last -> " | УСТАРЕЛ: на тике " + last.tick() + " " + last.reason()).orElse(" | актуален")
                 + " | пересчёт раз в " + VillageRequests.INTERVAL_TICKS + " тиков"), false);
+        if (!snapshot.get().aging().isEmpty()) {
+            source.sendSuccess(() -> Component.literal("надбавка за ожидание: +" + RequestAging.STEP + " за каждые " + requests.agingPeriod()
+                    + " тиков без полного покрытия складом, не больше +" + RequestAging.MAX_BONUS + "; запросов с надбавкой: "
+                    + snapshot.get().aging().size()), false);
+        }
         var lines = new ArrayList<String>();
-        for (var resolution : plan.requests()) describe(lines, resolution, 0);
+        for (var resolution : plan.requests()) describe(lines, resolution, 0, snapshot.get().aging());
         for (var line : lines.subList(0, Math.min(MAX_LINES, lines.size()))) source.sendSuccess(() -> Component.literal(line), false);
         if (lines.size() > MAX_LINES) source.sendSuccess(() -> Component.literal("... ещё строк: " + (lines.size() - MAX_LINES)), false);
         var byProfession = new EnumMap<Profession, List<WorkOrder>>(Profession.class);
@@ -80,8 +87,11 @@ final class VillageRequestsCommand {
         return Command.SINGLE_SUCCESS;
     }
 
-    /** Строка запроса и строки его входов с отступом: склад, изготовление, добыча, игрок — только ненулевые части. */
-    private static void describe(List<String> lines, RequestPlanner.Resolution resolution, int depth) {
+    /**
+     * Строка запроса и строки его входов с отступом: склад, изготовление, добыча, игрок — только ненулевые части.
+     * Приоритет запроса с надбавкой за ожидание показывается как {@code [100 +50 за ожидание]}; входы наследуют итог.
+     */
+    private static void describe(List<String> lines, RequestPlanner.Resolution resolution, int depth, Map<String, Integer> aging) {
         var request = resolution.request();
         var parts = new ArrayList<String>();
         if (resolution.fromStock() > 0) parts.add("склад " + resolution.fromStock() + stockDetail(resolution.stock(), request.item().key()));
@@ -90,10 +100,16 @@ final class VillageRequestsCommand {
         resolution.producer().ifPresent(profession -> parts.add("добыча " + resolution.mined() + " — " + profession.id()));
         if (resolution.player() > 0) parts.add("игроку " + resolution.player());
         String head = depth == 0
-                ? "[" + request.priority() + "] " + request.kind() + " " + request.requester() + (request.norm() ? " (норма запаса)" : "") + ": "
+                ? "[" + priority(request.priority(), aging.getOrDefault(request.id(), 0)) + "] " + request.kind() + " " + request.requester()
+                        + (request.norm() ? " (норма запаса)" : "") + ": "
                 : "  ".repeat(depth) + "└ вход: ";
         lines.add(head + request.item().key() + " ×" + request.count() + " — " + String.join(", ", parts));
-        resolution.craft().ifPresent(craft -> craft.inputs().forEach(input -> describe(lines, input, depth + 1)));
+        resolution.craft().ifPresent(craft -> craft.inputs().forEach(input -> describe(lines, input, depth + 1, aging)));
+    }
+
+    /** Приоритет категории и надбавка за ожидание: {@code 100} или {@code 100 +50 за ожидание} (итог в плане — 150). */
+    static String priority(int effective, int bonus) {
+        return bonus > 0 ? (effective - bonus) + " +" + bonus + " за ожидание" : String.valueOf(effective);
     }
 
     /** Состав со склада, если он не сводится к самому запрошенному предмету (тег, категория, варианты входа). */
