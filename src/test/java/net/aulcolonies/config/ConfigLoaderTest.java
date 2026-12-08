@@ -59,6 +59,24 @@ class ConfigLoaderTest {
         assertFalse(AulConfig.diagnosticDefaults().simulation().keepActiveVillagesLoaded());
     }
 
+    @Test void builderQuotaDefaultsToOneIsAdditiveAndValidated() throws Exception {
+        assertEquals(1, load("{}").citizens().buildersPerVillage());
+        assertEquals(1, load("{\"citizens\":{\"lumberjacksPerVillage\":2,\"farmersPerVillage\":3}}").citizens().buildersPerVillage(),
+                "Old configs without the key get the default builder quota");
+        assertEquals(0, load("{\"citizens\":{\"buildersPerVillage\":0}}").citizens().buildersPerVillage());
+        assertEquals(4, load("{\"citizens\":{\"buildersPerVillage\":4}}").citizens().buildersPerVillage());
+        assertTrue(warnings.isEmpty());
+        for (String invalid : List.of("5", "-1", "1.5", "\"2\"", "true")) {
+            String content = "{\"citizens\":{\"buildersPerVillage\":" + invalid + "}}";
+            assertEquals(1, load(content).citizens().buildersPerVillage(), invalid);
+            assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")), "Invalid value must not be rewritten");
+        }
+        assertEquals(5, warnings.size());
+        assertThrows(IllegalArgumentException.class, () -> new AulConfig.Citizens(true, 20, 1, 1, 5));
+        assertEquals(new AulConfig.Citizens(true, 20, 1, 1, 1), new AulConfig.Citizens(true, 20, 1, 1));
+        assertEquals(1, AulConfig.defaults().citizens().buildersPerVillage());
+    }
+
     private AulConfig load(String content) throws Exception {
         Path file = directory.resolve("aul_colonies.json");
         Files.writeString(file, content);

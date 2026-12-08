@@ -59,12 +59,21 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
         }
     }
 
-    public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage) {
+    /**
+     * Квоты — наибольшее число работников профессии в поселении. Лесорубы и фермеры назначаются до квоты всегда,
+     * строитель — только при спросе (открытая стройка или нужда в доме), но не больше {@code buildersPerVillage}.
+     */
+    public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
+                           int buildersPerVillage) {
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick) { this(aiEnabled, maxUpdatesPerTick, 1, 1); }
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage) {
+            this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, 1);
+        }
         public Citizens {
             requireRange(maxUpdatesPerTick, 1, 200, "maxUpdatesPerTick");
             requireRange(lumberjacksPerVillage, 0, 16, "lumberjacksPerVillage");
             requireRange(farmersPerVillage, 0, 16, "farmersPerVillage");
+            requireRange(buildersPerVillage, 0, 4, "buildersPerVillage");
         }
     }
 
