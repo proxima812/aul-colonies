@@ -607,3 +607,11 @@
 # build/run/roleTagProbe: eula.txt, server.properties (level-type=minecraft:flat, pause-when-empty-seconds=-1, server-port=27614)
 .\gradlew.bat "-Dorg.gradle.java.installations.paths=C:\Program Files\Java\jdk-21" -ProleTagProbe=write runRoleTagProbe --offline
 ```
+
+## Автовыбор участка для строителя
+
+Дата: 2026-12-08. **Работающий код:** `/aul build auto <UUID_поселения> [чертёж]` выбирает участок (`VillagePlots`) и регистрирует стройку (`ConstructionSites.start`). Открытые стройки — запреты выбора, в том числе для `/aul village plot`. Схема сохранений не менялась: стройка по-прежнему живёт только в памяти сессии.
+
+Проверка: серверный Game Test `BuilderGameTest.buildAutoChoosesPlotStartsAndBlocksItForTheNextChoice` на арене 32×32 из двух слоёв камня без дорог, радиус поселения 14, сундук склада внутри территории. Сценарий: неизвестное поселение отклоняется; `auto` стартует на той же точке, что до этого показал `/aul village plot`, на высоте пола; все материалы зарезервированы владельцем `task:build:`; повторный `auto` отклоняется с ID открытой стройки; при открытой стройке `/aul village plot` выбирает другую точку, после `cancel` — прежнюю. Итог: `build` и 62 из 62 обязательных серверных Game Test успешны.
+
+Не проверено: запуск `auto` на естественной деревне и полный цикл строителя на выбранном участке. Само возведение покрыто другими сценариями `BuilderGameTest` на фиксированной площадке.

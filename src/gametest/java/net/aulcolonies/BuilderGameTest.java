@@ -332,6 +332,66 @@ public final class BuilderGameTest {
         }
     }
 
+    @GameTest(structure = ARENA, maxTicks = 40, skyAccess = true)
+    public void buildAutoChoosesPlotStartsAndBlocksItForTheNextChoice(GameTestHelper helper) throws CommandSyntaxException {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var bootstrap = new ModBootstrap(AulConfig.defaults(), "1.0", "1.21.11", ignored -> new ServerSession(AulConfig.defaults()));
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        AulCommands.register(dispatcher, bootstrap);
+        var output = new CapturedOutput();
+        // Два слоя камня, как в VillagePlotGameTest: верхний заменяется фундаментом, нижний — опора. Дорог нет — запасной вариант.
+        for (int x = 0; x < 32; x++) for (int z = 0; z < 32; z++) {
+            helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+            helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+        }
+        var chestPos = new BlockPos(16, 2, 4);
+        helper.setBlock(chestPos, Blocks.CHEST);
+        var center = helper.absolutePos(new BlockPos(16, 2, 16));
+        var console = server.createCommandSourceStack().withSource(output).withLevel(level).withPosition(center.getCenter());
+        bootstrap.start(server);
+        try {
+            var session = bootstrap.session(server).orElseThrow();
+            var village = new Village(VillageId.create(), new VillageLocation(level.dimension().identifier().toString(),
+                    center.getX(), center.getY(), center.getZ()), 14, Set.of(), VillageState.ACTIVE, 0);
+            session.villages().register(village);
+            helper.assertTrue(SettlementContainers.register(level, village, session.warehouses(), helper.absolutePos(chestPos)).outcome().success(),
+                    "Chest must be registered");
+            var world = new World(helper, session, bootstrap.economy(server).orElseThrow(), village, null, null,
+                    (ChestBlockEntity) level.getBlockEntity(helper.absolutePos(chestPos)));
+            var cottage = BlueprintLibrary.load(server.getResourceManager()).blueprints().get(COTTAGE);
+            world.fill(cottage.materials().items());
+
+            helper.assertTrue(dispatcher.execute("aul build auto " + java.util.UUID.randomUUID(), console.withSource(output.reset())) == 0
+                    && output.last().contains("неизвестное поселение"), "Unknown village: " + output.messages);
+            helper.assertTrue(dispatcher.execute("aul village plot", console.withSource(output.reset())) == 1, "Plot before start: " + output.messages);
+            String planned = output.last();
+            helper.assertTrue(dispatcher.execute("aul build auto " + village.id().value(), console.withSource(output.reset())) == 1
+                    && output.last().contains("начата") && output.last().contains("без прохода к улице"), "Auto start: " + output.messages);
+            var status = session.citizens().constructions().status(level, village.id()).orElseThrow();
+            var origin = status.origin();
+            String corner = origin.getX() + " " + origin.getY() + " " + origin.getZ() + " (северо-западный";
+            helper.assertTrue(planned.contains(corner) && origin.getY() == helper.absolutePos(new BlockPos(0, 1, 0)).getY(),
+                    "Auto must start on the plot that /aul village plot chose: " + planned + " vs " + status);
+            var ledger = world.economy.ledger(village.id());
+            helper.assertTrue(ledger.reservations().stream().mapToLong(reservation -> reservation.count()).sum() == cottage.materials().total()
+                    && ledger.reservations().stream().allMatch(reservation -> reservation.owner().startsWith("task:build:")),
+                    "All materials must be reserved by the build task: " + ledger.reservations());
+            helper.assertTrue(dispatcher.execute("aul build auto " + village.id().value(), console.withSource(output.reset())) == 0
+                    && output.last().contains("уже есть стройка " + status.id()), "Second auto must be refused: " + output.messages);
+            // Открытая стройка — запрет: следующий выбор не ложится на неё.
+            helper.assertTrue(dispatcher.execute("aul village plot", console.withSource(output.reset())) == 1
+                    && !output.last().contains(corner), "Open site must block the plot: " + output.messages);
+            helper.assertTrue(dispatcher.execute("aul build cancel " + village.id().value(), console.withSource(output.reset())) == 1,
+                    "Cancel: " + output.messages);
+            helper.assertTrue(dispatcher.execute("aul village plot", console.withSource(output.reset())) == 1
+                    && output.last().contains(corner), "Cancelled site frees the plot: " + output.messages);
+            helper.succeed();
+        } finally {
+            bootstrap.stop(server);
+        }
+    }
+
     private static final class CapturedOutput implements CommandSource {
         private final java.util.List<String> messages = new java.util.ArrayList<>();
         CapturedOutput reset() { messages.clear(); return this; }

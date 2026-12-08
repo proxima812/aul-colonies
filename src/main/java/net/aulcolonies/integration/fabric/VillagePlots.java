@@ -46,6 +46,14 @@ public final class VillagePlots {
 
     public record Survey(List<PlotPlanner.Area> forbidden, int loadedChunks, int unloadedChunks, int structureStarts, int unknownStarts) {
         public Survey { forbidden = List.copyOf(forbidden); }
+
+        /** Тот же обход с дополнительными запретами (например, открытые стройки). */
+        public Survey with(List<PlotPlanner.Area> extra) {
+            if (extra.isEmpty()) return this;
+            var all = new ArrayList<>(forbidden);
+            all.addAll(extra);
+            return new Survey(all, loadedChunks, unloadedChunks, structureStarts, unknownStarts);
+        }
     }
 
     /** {@code report} — отчёт SiteCheck выбранного участка, а без выбора — последнего отклонённого кандидата. */

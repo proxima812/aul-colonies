@@ -21,7 +21,7 @@ import net.minecraft.util.Mth;
 import java.util.Comparator;
 import java.util.stream.Collectors;
 
-/** {@code /aul village plot [чертёж]}: выбор и объяснение участка под чертёж; блоки не ставятся, выбор не сохраняется. */
+/** {@code /aul village plot [чертёж]}: выбор и объяснение участка под чертёж; блоки не ставятся, выбор не сохраняется. Открытые стройки — запреты. */
 final class VillagePlotCommand {
     static final String DEFAULT_BLUEPRINT = "aul_colonies:small_cottage";
 
@@ -64,8 +64,9 @@ final class VillagePlotCommand {
         var level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(village.center().dimension())));
         if (level == null) { source.sendFailure(Component.literal("AUL Colonies: измерение поселения недоступно.")); return 0; }
         var center = village.center();
-        var selection = VillagePlots.select(level, blueprint, center.x(), center.z(), village.radius(), active.warehouses(),
-                PlotPlanner.Settings.DEFAULT);
+        var surveyed = VillagePlots.survey(level, center.x(), center.z(), village.radius(), active.warehouses())
+                .with(active.citizens().constructions().openAreas(center.dimension()));
+        var selection = VillagePlots.select(level, blueprint, center.x(), center.z(), village.radius(), surveyed, PlotPlanner.Settings.DEFAULT);
         var result = selection.result();
         var survey = selection.survey();
         String stats = " | кандидатов=" + result.candidates() + ", колонн=" + result.columns() + ", SiteCheck=" + result.siteChecks()
@@ -87,11 +88,11 @@ final class VillagePlotCommand {
                 + "°, отражение " + (plot.transform().mirror() ? "да" : "нет") + ", размер " + plot.sizeX() + "x" + plot.sizeY() + "x" + plot.sizeZ()
                 + " | вход " + entrance + ", " + road + " | перепад " + plot.heightDelta()
                 + ", до центра " + Math.round(Math.sqrt(plot.distanceSquared())) + " бл., расчистить блоков " + report.obstructions().size()
-                + " | отклонено: " + reasons(result) + stats + " | выбор не сохраняется, строитель не запускается"), false);
+                + " | отклонено: " + reasons(result) + stats + " | выбор не сохраняется; начать стройку здесь: /aul build auto"), false);
         return Command.SINGLE_SUCCESS;
     }
 
-    private static String reasons(PlotPlanner.Result result) {
+    static String reasons(PlotPlanner.Result result) {
         if (result.rejections().isEmpty()) return "нет";
         return result.rejections().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
                 .map(entry -> entry.getKey() + "=" + entry.getValue()).collect(Collectors.joining(", "));

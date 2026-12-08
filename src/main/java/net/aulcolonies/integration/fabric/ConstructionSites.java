@@ -114,6 +114,18 @@ public final class ConstructionSites {
         return Optional.of(site.id());
     }
 
+    /** Объёмы открытых строек измерения — запреты выбора участка, чтобы новый участок не лёг на начатую стройку. */
+    public List<net.aulcolonies.construction.PlotPlanner.Area> openAreas(String dimension) {
+        var areas = new ArrayList<net.aulcolonies.construction.PlotPlanner.Area>();
+        for (var site : sites.values()) {
+            if (!site.open() || !site.dimension().equals(dimension)) continue;
+            var bounds = site.bounds();
+            areas.add(new net.aulcolonies.construction.PlotPlanner.Area(net.aulcolonies.construction.PlotPlanner.Kind.HOUSE,
+                    bounds.min().getX(), bounds.min().getY(), bounds.min().getZ(), bounds.max().getX(), bounds.max().getY(), bounds.max().getZ()));
+        }
+        return areas;
+    }
+
     /** Открытая стройка поселения (идёт или приостановлена). */
     BuildSite active(VillageId village) {
         var site = sites.get(village);
