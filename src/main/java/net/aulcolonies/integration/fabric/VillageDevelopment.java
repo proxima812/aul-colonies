@@ -43,21 +43,11 @@ public final class VillageDevelopment {
 
     private final Map<VillageId, Plan> plans = new LinkedHashMap<>();
     private long ticks;
-    private int intervalTicks = INTERVAL_TICKS;
 
     public Optional<Plan> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
 
-    /**
-     * Тестовый параметр: проверка раз в {@code ticks} тиков вместо {@link #INTERVAL_TICKS}, чтобы Game Test полного
-     * цикла не ждал по минуте между решениями. Мод его не вызывает: в игре интервал всегда {@link #INTERVAL_TICKS}.
-     */
-    public void intervalForTests(int ticks) {
-        if (ticks < 1 || ticks > INTERVAL_TICKS) throw new IllegalArgumentException("Interval must be 1.." + INTERVAL_TICKS);
-        intervalTicks = ticks;
-    }
-
     public void tick(MinecraftServer server, ServerSession session, VillageEconomy economy) {
-        if (++ticks % intervalTicks != 0) return;
+        if (++ticks % INTERVAL_TICKS != 0) return;
         if (!session.citizens().enabled() || !session.villages().writable() || !session.warehouses().writable()) return;
         for (var village : session.villages().villages()) {
             if (village.state() == VillageState.ACTIVE) evaluate(server, session, economy, village);
