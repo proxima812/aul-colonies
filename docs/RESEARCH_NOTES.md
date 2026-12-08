@@ -1,5 +1,28 @@
 # Изученные решения сторонних проектов
 
+## Суточная статистика колонии — 2026-12-08
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`: [StatisticsManager.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/managers/StatisticsManager.java) (`incrementBy`, `getStatsInPeriod`, `writeToNBT`/`readFromNBT`, `clear`), [IStatisticsManager.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/managers/interfaces/IStatisticsManager.java), счётчик дней в [Colony.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/Colony.java) (`checkDayTime`, `getDay`), вызовы `increment`/`incrementBy` в работах ([EntityAIWorkLumberjack.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIWorkLumberjack.java) — `TREE_CUT`, [EntityAIWorkDeliveryman.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkDeliveryman.java) — `ITEMS_DELIVERED`), [StatsUtil.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/util/StatsUtil.java), окно ратуши [WindowStatsPage.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/client/gui/townhall/WindowStatsPage.java) и [CommandColonyResetStats.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/commands/colonycommands/CommandColonyResetStats.java).
+
+Как это устроено в MineColonies:
+
+- Статистика колонии — карта «ID события → (номер дня → количество)» (`Map<String, Int2IntLinkedOpenHashMap>`). Номер дня — собственный счётчик колонии: растёт на переходе ночь → день (`checkDayTime`) и хранится в NBT колонии.
+- Вызов — одна строка в месте события: `getStatisticsManager().incrementBy(ID, qty, colony.getDay())`.
+- Размер истории не ограничен: дни копятся с основания колонии, очищает их только команда `resetStats` (`clear`). Окно ратуши показывает «вчера», «неделю», «100 дней» (`getStatsInPeriod`) и «всё время» (`getStatTotal`).
+- В NBT пишется список `{id, stat: [{time, quantity}]}` в порядке обхода `HashMap`, то есть недетерминированно. Счётчики — `int` без защиты от переполнения. Статистика зданий (`StatsUtil.trackStatByName`) строит ключ `событие;отображаемое имя` из `getHoverName()`, поэтому переименованный предмет даёт отдельный ключ.
+
+Что взято: счётчики по номеру дня, запрос итога за период и однострочные вызовы в месте события (`EconomyStatistics.delivered`/`withdrawn` в доставке и заборе).
+
+Что сделано иначе и почему:
+
+- История ограничена 7 днями (`EconomyStatistics.DAYS`). Файл переписывается целиком при автосохранении, а неограниченная история растёт вечно.
+- Номер дня — `gameTime / 24000` (требование волны 3). Он общий для всех поселений и измерений, отдельный счётчик дней поселения не нужен. Цена: граница дня не совпадает с рассветом, если игроки спят или меняют время.
+- Ключи — ID профессии и namespaced ID предмета, а не отображаемые имена: не зависят от языка сервера и переименования.
+- Детерминированный порядок записи, `long` с насыщением и строгая проверка при чтении (защитный режим вместо молчаливой подстановки).
+- Синхронизации с клиентом нет: команда читает данные на сервере.
+
+Код MineColonies не копировался (GPL-3.0, у нас MIT).
+
 ## Сохранение резервов между перезапусками — 2026-12-07
 
 Изучены [StandardRequestManager](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/manager/StandardRequestManager.java) (`serializeNBT`/`deserializeNBT`, `executeDeserializationStepOrMarkForUpdate`, `updateIfRequired`, `reset`) и [UpdateHandler](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/handlers/UpdateHandler.java) (`UPDATE_STEPS`, `getCurrentVersion`, `handleUpdate`) ветки `version/main`.
