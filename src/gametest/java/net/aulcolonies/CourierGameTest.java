@@ -200,6 +200,41 @@ public final class CourierGameTest {
     }
 
     /**
+     * Свободная кровать пропала, пока курьер нёс еду (игрок убрал четвёртую кровать): перед передачей курьер проверяет
+     * кровать заново, никому ничего не отдаёт и возвращает весь груз на склад; дальше ждёт с причиной.
+     */
+    @GameTest(structure = ARENA, maxTicks = 2400)
+    public void bedLostOnTheWayCancelsTheTrip(GameTestHelper helper) {
+        var world = World.prepare(helper, 2400, 4);
+        world.put(Items.BREAD, 10);
+        var before = world.totals();
+        var removedAt = new AtomicInteger(-1);
+        var mostBread = new HashMap<Villager, Integer>();
+        for (int tick = 1; tick <= 2350; tick++) {
+            int now = tick;
+            helper.runAtTickTime(tick, () -> {
+                world.tick();
+                for (var resident : world.residents) mostBread.merge(resident, count(resident.getInventory(), Items.BREAD), Math::max);
+                if (removedAt.get() >= 0 || !world.stage(world.courier).startsWith("DELIVER 0/2")) return;
+                helper.assertTrue(world.carried().equals(Map.of(BREAD, 6L)), "Courier carries the trip: " + world.describe());
+                var foot = helper.absolutePos(BEDS.get(3));
+                helper.getLevel().setBlockAndUpdate(foot.south(), Blocks.AIR.defaultBlockState());
+                helper.getLevel().setBlockAndUpdate(foot, Blocks.AIR.defaultBlockState());
+                removedAt.set(now);
+            });
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(removedAt.get() > 0, "Courier never started the trip: " + world.describe());
+            helper.assertTrue(mostBread.values().stream().allMatch(count -> count == 0), "Nobody may get food without a bed: " + mostBread.values());
+            world.assertChest(Map.of(BREAD, 10L));
+            world.assertIdle();
+            helper.assertTrue(world.stage(world.courier).equals("WAIT: нет свободных кроватей"), "Courier waits for a bed: " + world.describe());
+            world.assertBalanced(before, Map.of());
+            world.assertStatistics(6, 6);
+        });
+    }
+
+    /**
      * Полный цикл без команд через настоящий {@link ModBootstrap#tick}: на складе только пшеница (18), три жителя без ролей
      * и четыре кровати. План запросов просит хлеб для размножения → заказ ремесленнику по рецепту игры → третий житель
      * становится ремесленником и печёт 6 хлеба → план видит хлеб на складе и работу для курьера → планировщик переводит
