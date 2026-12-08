@@ -26,6 +26,13 @@ public final class NeedPolicy {
     /** Владельцы норм в запросах — те же имена, что у прежних резервов потребностей. */
     public static final String FOOD_OWNER = NeedPlanner.OWNER_PREFIX + "food";
     public static final String WOOD_OWNER = NeedPlanner.OWNER_PREFIX + "wood";
+    /** Владелец запроса еды для размножения: его забирает курьер ({@code CourierWork}), резервов этот владелец не держит. */
+    public static final String BREEDING_OWNER = NeedPlanner.OWNER_PREFIX + "breeding";
+    /**
+     * Еда для размножения в плане запросов — хлеб: 4 очка из 3 пшеницы. Изготавливает ремесленник по рецепту игры, пшеницу
+     * выращивает фермер по заказам {@code FARMER} ({@link ProducerCatalog#DEFAULT}).
+     */
+    public static final ItemSpec BREEDING_FOOD = ItemSpec.item("minecraft:bread");
 
     private NeedPolicy() {}
 
@@ -79,6 +86,15 @@ public final class NeedPolicy {
         Objects.requireNonNull(priorities, "priorities");
         return Request.consume(requester, NeedKind.CONSTRUCTION, ItemSpec.item(material.itemId()), material.count(),
                 priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /**
+     * Хлеб, которого не хватает жителям до порога размножения при свободных кроватях ({@code FeedingRule.breadDemand} за
+     * вычетом уже взятого курьерами): запрос расхода — хлеб заберёт курьер — с приоритетом категории {@code FOOD}.
+     */
+    public static Request breeding(long bread, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        return Request.consume(BREEDING_OWNER, NeedKind.FOOD, BREEDING_FOOD, bread, priorities.priority(NeedKind.FOOD));
     }
 
     private static long foodNorm(int population) { return population * FOOD_PER_CITIZEN; }

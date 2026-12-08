@@ -3,6 +3,7 @@ package net.aulcolonies;
 import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.config.AulConfig;
+import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.EconomyStatistics;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -60,6 +62,8 @@ public final class CourierGameTest {
     private static final List<BlockPos> BEDS = List.of(new BlockPos(14, 1, 5), new BlockPos(14, 1, 7), new BlockPos(14, 1, 9),
             new BlockPos(14, 1, 11), new BlockPos(14, 1, 13));
     private static final String BREAD = "minecraft:bread";
+    /** Полный цикл: заказ хлеба, выпечка, назначение курьера, кормление и рождение; с запасом на случайность размножения. */
+    private static final int CYCLE_TICKS = 7200;
 
     /**
      * Двое голодных жителей, курьер и четыре кровати на троих взрослых: правило кормления видит одну свободную кровать и
@@ -195,6 +199,100 @@ public final class CourierGameTest {
         });
     }
 
+    /**
+     * Полный цикл без команд через настоящий {@link ModBootstrap#tick}: на складе только пшеница (18), три жителя без ролей
+     * и четыре кровати. План запросов просит хлеб для размножения → заказ ремесленнику по рецепту игры → третий житель
+     * становится ремесленником и печёт 6 хлеба → план видит хлеб на складе и работу для курьера → планировщик переводит
+     * ремесленника без заказов в курьеры → курьер кормит лесоруба и фермера → ребёнок. Сверка: 18 пшеницы превратились
+     * в 6 хлеба по рецепту, хлеб съеден родителями по правилам ванильного размножения, больше ничего не изменилось.
+     */
+    @GameTest(structure = ARENA, maxTicks = CYCLE_TICKS + 100)
+    public void villageBakesBreadAssignsCourierAndHasAChildWithoutCommands(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        if (level.getDayTime() % 24000 > 11000 - CYCLE_TICKS - 600) level.setDayTime(1000);
+        World.enclosure(helper);
+        helper.setBlock(CHEST, Blocks.CHEST);
+        var chest = (ChestBlockEntity) level.getBlockEntity(helper.absolutePos(CHEST));
+        for (int index = 0; index < 4; index++) World.bed(helper, BEDS.get(index));
+        var config = AulConfig.defaults();
+        var bootstrap = new ModBootstrap(config, "1.0", "1.21.11", ignored -> new ServerSession(config));
+        bootstrap.start(server);
+        var session = bootstrap.session(server).orElseThrow();
+        var economy = bootstrap.economy(server).orElseThrow();
+        var center = helper.absolutePos(CENTER);
+        var village = new Village(VillageId.create(), new VillageLocation(level.dimension().identifier().toString(),
+                center.getX(), center.getY(), center.getZ()), RADIUS, Set.of(), VillageState.ACTIVE, 0);
+        session.villages().register(village);
+        helper.assertTrue(SettlementContainers.register(level, village, session.warehouses(), helper.absolutePos(CHEST)).outcome().success(),
+                "Chest must be registered");
+        chest.setItem(0, new ItemStack(Items.WHEAT, 18));
+        var villagers = List.of(helper.spawn(EntityType.VILLAGER, new BlockPos(8, 1, 8)), helper.spawn(EntityType.VILLAGER, new BlockPos(11, 1, 11)),
+                helper.spawn(EntityType.VILLAGER, new BlockPos(12, 1, 9)));
+        var before = World.totals(helper, chest);
+        helper.assertTrue(before.equals(Map.of("minecraft:wheat", 18L)), "Only wheat at the start: " + before);
+
+        var now = new AtomicInteger();
+        var bakeAt = new AtomicInteger(-1);
+        var stockAt = new AtomicInteger(-1);
+        var courierAt = new AtomicInteger(-1);
+        var bornAt = new AtomicInteger(-1);
+        var roles = new HashMap<Villager, List<Profession>>();
+        var finished = new AtomicBoolean();
+        for (int tick = 1; tick <= CYCLE_TICKS; tick++) {
+            int current = tick;
+            helper.runAtTickTime(tick, () -> {
+                if (finished.get()) return;
+                now.set(current);
+                bootstrap.tick(server);
+                var plan = economy.requests().plan(village.id()).orElse(null);
+                var bread = plan == null ? null : plan.plan().requests().stream()
+                        .filter(resolution -> resolution.request().id().equals("need:breeding/minecraft:bread")).findFirst().orElse(null);
+                if (bread != null && bakeAt.get() < 0 && bread.craft().isPresent() && plan.plan().orders().stream().anyMatch(order ->
+                        order.profession() == Profession.CRAFTER && order.recipe().equals("minecraft:bread") && order.count() == 6)) {
+                    helper.assertTrue(bread.request().count() == 6, "Bread for one pair: " + bread);
+                    bakeAt.set(current);
+                }
+                if (bread != null && stockAt.get() < 0 && bread.fromStock() == 6) stockAt.set(current);
+                for (var villager : villagers) {
+                    var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
+                    var history = roles.computeIfAbsent(villager, ignored -> new ArrayList<>());
+                    if (history.isEmpty() || history.getLast() != role) history.add(role);
+                    if (role == Profession.COURIER && courierAt.get() < 0) courierAt.set(current);
+                }
+                if (bornAt.get() < 0 && level.getEntitiesOfClass(Villager.class, World.area(helper), Villager::isBaby).size() == 1) bornAt.set(current);
+            });
+        }
+        helper.succeedWhen(() -> {
+            if (finished.get()) return;
+            helper.assertTrue(bornAt.get() > 0, "No child yet: bake " + bakeAt + ", stock " + stockAt + ", courier " + courierAt
+                    + ", roles " + roles.values() + ", chest " + World.contents(chest) + ", stages " + villagers.stream()
+                    .map(villager -> session.citizens().jobStage(villager.getUUID()).orElse("none")).toList());
+            helper.assertTrue(bakeAt.get() > 0 && stockAt.get() > bakeAt.get() && courierAt.get() > bakeAt.get(),
+                    "Order of events: bake " + bakeAt + ", bread on the stock " + stockAt + ", courier " + courierAt);
+            var courier = villagers.stream().filter(villager -> CitizenRoles.get(villager).orElse(null) == Profession.COURIER).toList();
+            helper.assertTrue(courier.size() == 1 && roles.get(courier.getFirst()).contains(Profession.CRAFTER),
+                    "The crafter without orders becomes the courier: " + roles.values());
+            for (var villager : villagers) helper.assertTrue(!CitizenRoles.pinned(villager), "Roles come from the planner, not commands");
+            var parents = villagers.stream().filter(villager -> villager != courier.getFirst()).toList();
+            for (var parent : parents) {
+                helper.assertTrue(parent.getAge() > 0 && foodLevel(parent) == 0, "Parent ate 12 points and waits: age " + parent.getAge()
+                        + ", food " + foodLevel(parent));
+            }
+            var after = World.totals(helper, chest);
+            helper.assertTrue(after.isEmpty(), "18 wheat became 6 bread and the parents ate them: " + after);
+            var summary = session.warehouses().statistics().summary(village.id(), level.getGameTime(), EconomyStatistics.DAYS);
+            helper.assertTrue(summary.withdrawnBySource().equals(Map.of("crafter", 18L, "courier", 6L))
+                            && summary.deliveredBySource().equals(Map.of("crafter", 6L)),
+                    "Crafter took 18 wheat and delivered 6 bread, courier took 6 bread: " + summary);
+            finished.set(true);
+            ModConstants.LOGGER.info("[AUL Colonies test] Population without commands: bread order at tick {}, bread on the stock at tick {},"
+                            + " courier at tick {}, child at tick {}, roles {}", bakeAt.get(), stockAt.get(), courierAt.get(), bornAt.get(),
+                    roles.values());
+            bootstrap.stop(server);
+        });
+    }
+
     static int foodLevel(Villager villager) { return ((VillagerAccessor) villager).aulColonies$foodLevel(); }
 
     static int count(Container container, Item item) {
@@ -237,8 +335,7 @@ public final class CourierGameTest {
             enclosure(helper);
             helper.setBlock(CHEST, Blocks.CHEST);
             var chest = (ChestBlockEntity) level.getBlockEntity(helper.absolutePos(CHEST));
-            var world = new World(helper, null, null, null, null, List.of(), chest);
-            for (int index = 0; index < beds; index++) world.bed(BEDS.get(index));
+            for (int index = 0; index < beds; index++) bed(helper, BEDS.get(index));
             var courier = helper.spawn(EntityType.VILLAGER, new BlockPos(8, 1, 8));
             CitizenRoles.set(courier, Profession.COURIER);
             var residents = List.of(helper.spawn(EntityType.VILLAGER, new BlockPos(11, 1, 11)),
@@ -264,7 +361,7 @@ public final class CourierGameTest {
         }
 
         /** Каменный пол 21×21 и стена в два блока по контуру {@link #LOW}..{@link #HIGH}. */
-        private static void enclosure(GameTestHelper helper) {
+        static void enclosure(GameTestHelper helper) {
             for (int x = 0; x <= 20; x++) for (int z = 0; z <= 20; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
             for (int i = LOW; i <= HIGH; i++) {
                 for (int y = 1; y <= 2; y++) {
@@ -276,8 +373,10 @@ public final class CourierGameTest {
             }
         }
 
+        void bed(BlockPos foot) { bed(helper, foot); }
+
         /** Ванильная кровать: изножье в {@code foot}, изголовье южнее; POI {@code HOME} регистрирует сама игра. */
-        void bed(BlockPos foot) {
+        static void bed(GameTestHelper helper, BlockPos foot) {
             var level = helper.getLevel();
             var absolute = helper.absolutePos(foot);
             var state = Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.SOUTH);
@@ -304,13 +403,15 @@ public final class CourierGameTest {
         String stage(Villager villager) { return session.citizens().jobStage(villager.getUUID()).orElse("none"); }
 
         /** Все жители загона: курьер, двое взрослых и дети. */
-        List<Villager> villagers() {
-            return helper.getLevel().getEntitiesOfClass(Villager.class, area(), Villager::isAlive);
+        List<Villager> villagers() { return villagers(helper); }
+
+        static List<Villager> villagers(GameTestHelper helper) {
+            return helper.getLevel().getEntitiesOfClass(Villager.class, area(helper), Villager::isAlive);
         }
 
         List<Villager> babies() { return villagers().stream().filter(Villager::isBaby).toList(); }
 
-        private AABB area() {
+        static AABB area(GameTestHelper helper) {
             return new AABB(helper.absolutePos(new BlockPos(LOW, 0, LOW)).getCenter(), helper.absolutePos(new BlockPos(HIGH, 4, HIGH)).getCenter())
                     .inflate(1);
         }
@@ -327,10 +428,12 @@ public final class CourierGameTest {
 
         Map<String, Long> carried() { return contents(courier.getInventory()); }
 
+        Map<String, Long> totals() { return totals(helper, chest); }
+
         /** Все предметы сценария: сундук, инвентари всех жителей загона и предметы на земле вокруг площадки. */
-        Map<String, Long> totals() {
+        static Map<String, Long> totals(GameTestHelper helper, ChestBlockEntity chest) {
             var result = new TreeMap<>(contents(chest));
-            for (var villager : villagers()) contents(villager.getInventory()).forEach((item, count) -> result.merge(item, count, Long::sum));
+            for (var villager : villagers(helper)) contents(villager.getInventory()).forEach((item, count) -> result.merge(item, count, Long::sum));
             var around = new AABB(helper.absolutePos(new BlockPos(-2, -1, -2)).getCenter(), helper.absolutePos(new BlockPos(22, 8, 22)).getCenter());
             for (var drop : helper.getLevel().getEntitiesOfClass(ItemEntity.class, around)) {
                 var stack = drop.getItem();

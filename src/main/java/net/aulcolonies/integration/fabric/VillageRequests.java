@@ -1,5 +1,6 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.citizen.FeedingRule;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
@@ -8,12 +9,15 @@ import net.aulcolonies.economy.PriorityTable;
 import net.aulcolonies.economy.ProducerCatalog;
 import net.aulcolonies.economy.Request;
 import net.aulcolonies.economy.RequestPlanner;
+import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageState;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +86,7 @@ public final class VillageRequests {
         }
         var requests = new ArrayList<Request>(NeedPolicy.norms(report.population(), priorities));
         requests.addAll(construction(session, economy, village, priorities));
+        requests.addAll(breeding(session, level, village, report, priorities));
         var settings = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING);
         var plan = RequestPlanner.plan(requests, VillageEconomy.stockById(report.stock()), report.ledger(), settings);
         session.citizens().orders().publish(village.id(), SOURCE, plan.orders());
@@ -89,6 +94,42 @@ public final class VillageRequests {
         plans.put(village.id(), snapshot);
         stale.remove(village.id());
         return Optional.of(snapshot);
+    }
+
+    /**
+     * Еда для размножения по переписи поселения ({@link FeedingCensus}): хлеб, которого не хватает жителям до порога при
+     * свободных кроватях ({@link FeedingRule#breadDemand}), за вычетом хлеба, который курьеры уже несут или зарезервировали.
+     * Заодно сообщает планировщику рабочей силы, есть ли работа курьеру: кого кормить и чем из свободного остатка склада.
+     * Без переписи (территория загружена не полностью) запроса нет и курьер не нужен.
+     */
+    private static List<Request> breeding(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                          PriorityTable priorities) {
+        var census = FeedingCensus.take(level, village).orElse(null);
+        if (census == null) {
+            session.citizens().feedingNeeded(village.id(), false);
+            return List.of();
+        }
+        var stock = VillageEconomy.stockById(report.stock());
+        var ledger = report.ledger();
+        var available = new HashMap<String, Long>();
+        for (var item : FeedingRule.FOOD_POINTS.keySet()) {
+            long free = stock.getOrDefault(item, 0L) - ledger.reserved(item) + courierReserved(ledger, item);
+            if (free > 0) available.put(item, free);
+        }
+        var plan = FeedingRule.plan(new FeedingRule.Input(census.residents(), census.freeBeds(), available));
+        session.citizens().feedingNeeded(village.id(), !plan.batches().isEmpty());
+        long bread = FeedingRule.breadDemand(census.residents(), census.freeBeds()) - census.courierBread()
+                - courierReserved(ledger, FeedingRule.BREAD);
+        return bread > 0 ? List.of(NeedPolicy.breeding(bread, priorities)) : List.of();
+    }
+
+    /** Сколько предмета зарезервировали курьеры под свои поездки ({@code task:feed:*}). */
+    private static long courierReserved(ReservationLedger ledger, String item) {
+        long total = 0;
+        for (var entry : ledger.reservations()) {
+            if (entry.owner().startsWith(CourierWork.OWNER_PREFIX) && entry.itemId().equals(item)) total += entry.count();
+        }
+        return total;
     }
 
     /** Нехватка открытой стройки как запросы расхода; владелец — задача стройки {@code task:build:<id>}. */
