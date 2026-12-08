@@ -1,5 +1,41 @@
 # Изученные решения сторонних проектов
 
+## План запросов: разрешение, изготовление, отмена — 2026-12-08
+
+Изучен MineColonies `version/main`, коммит [`d31c34d`](https://github.com/ldtteam/minecolonies/tree/d31c34dce1a7d7397db862f407ac0ac6681cc99d), только `src/main/java`:
+
+- [RequestHandler](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/management/handlers/RequestHandler.java): `assignRequestDefault` (~стр. 123), `onRequestOverruled` (~405), `onRequestCancelled` (~439), `onChildRequestCancelled` (~461), `onRequestCancelledDirectly` (~471), `processDirectCancellationOf` (~492);
+- [AbstractWarehouseRequestResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/core/AbstractWarehouseRequestResolver.java): `canResolveRequest`, `attemptResolveRequest`;
+- [PublicWorkerCraftingRequestResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/PublicWorkerCraftingRequestResolver.java) и его база [AbstractCraftingRequestResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/core/AbstractCraftingRequestResolver.java): `createsCraftingCycle` (~208–251), `createRequestsForRecipe` (~315);
+- [StandardPlayerRequestResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/StandardPlayerRequestResolver.java): `getPriority` (~151);
+- [Stack](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/requestsystem/requestable/Stack.java), [MinimumStack](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/requestsystem/requestable/MinimumStack.java) и [MinimumStockModule](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/MinimumStockModule.java) (`onColonyTick`, ~108).
+
+Как устроено в MineColonies:
+
+- **Выбор исполнителя.** Резолверы сортируются по приоритету: здание 200, склад 150, изготовление 125, повтор 50, игрок 0. При равном приоритете выбирается лучший по `getSuitabilityMetric`. Если позже находится лучший резолвер, дочерние запросы предыдущего отменяются.
+- **Изготовление.** Число изготовлений — `ceil(количество / выход рецепта)`. Изготовления делятся на партии, которые помещаются в инвентарь работника. На каждый вход создаётся дочерний `Stack` на «вход × изготовления». Цикл ищется проходом по предкам, до 20 уровней (`MAX_CRAFTING_CYCLE_DEPTH`); предметы сравниваются без учёта количества.
+- **Склад.** Резолвер считает то, что лежит на стеллажах, без резервов. Два запроса могут посчитать одни и те же предметы; разводит их только метрика (расстояние и очередь склада).
+- **Отмена.** Отмена корня рекурсивно отменяет дочерние запросы (`onRequestCancelledDirectly`), вызывает обработчики резолверов и удаляет запрос. Отмена дочернего запроса сбрасывает доставки родителя, отменяет всех его детей и переназначает родителя. Уже доставленные предметы не возвращаются.
+- **Игрок.** Резолвер игрока (приоритет 0) принимает всё. Предмет, положенный на стеллаж, переназначает подходящие запросы мимо игрока.
+- **Минимальный запас.** `MinimumStack` — запрос «держать N на складе». `MinimumStockModule` открывает запрос на недостачу и отменяет его, когда недостачи нет.
+
+Что взято (только идеи):
+
+- Порядок источников: склад → изготовление → добыча → игрок. Он повторяет порядок приоритетов резолверов.
+- Число изготовлений `ceil(нужно / выход)` и дочерний запрос «вход × изготовления» на каждый вход.
+- Защита от циклов и предел глубины.
+- Норма запаса как аналог `MinimumStack`: она даёт запрос только на недостачу и пропадает, когда недостачи нет.
+
+Что сделано иначе и почему:
+
+- **Нет токенов, 13 состояний и сохранения запросов.** План пересчитывается раз в 100 тиков по фактическим остаткам. Личность запроса — детерминированный ID из владельца и ключа предмета.
+- **Каскадная отмена не нужна.** Если исчез родитель (стройка завершена или отменена), при следующем пересчёте не появляются ни его дочерние запросы, ни его заказы: публикация `plan` заменяет весь список. Явно снимать нужно только работу, уже взятую работником (резервы `task:*`). Это делает владелец задачи: `BuildSite.close` снимает `task:build:<id>`, ремесленник A17 — `task:craft:<заказ>`.
+- **Общий остаток.** Проход вычитает уже выделенное, поэтому один предмет не засчитывается двум запросам. У склада MineColonies такое возможно.
+- **Циклы.** Вместо прохода по предкам до 20 уровней — множество предметов цепочки и глубина ≤ 3. Добавлено своё правило, которого у MineColonies нет: обратимые рецепты (блок хранения ↔ предметы, перекраска) применяются только при входах на складе. Причина — ванильная книга рецептов подключается целиком, а ремесленнику MineColonies рецепты задаёт игрок.
+- **Не взяты:** метрика пригодности (склад у поселения один); резолвер повтора (каждый пересчёт и есть повтор); `minCount` частичной выдачи; деление на партии по инвентарю — это дело ремесленника (A17). Заказ изготовления публикуется только на изготовления, входы которых уже есть на складе (`ready`).
+
+Код MineColonies не копировался: у них GPL-3.0, у AUL Colonies — MIT.
+
 ## Сохранение резервов между перезапусками — 2026-12-07
 
 Изучены [StandardRequestManager](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/manager/StandardRequestManager.java) (`serializeNBT`/`deserializeNBT`, `executeDeserializationStepOrMarkForUpdate`, `updateIfRequired`, `reset`) и [UpdateHandler](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/requestsystem/management/handlers/UpdateHandler.java) (`UPDATE_STEPS`, `getCurrentVersion`, `handleUpdate`) ветки `version/main`.
