@@ -1,19 +1,21 @@
 package net.aulcolonies.construction;
 
 /**
- * Первое правило плана развития (этап 6, «жильё ↔ население»): поселение строит дом, когда свободных кроватей меньше
+ * Первое правило плана развития (этап 6, «жильё ↔ население»): поселению нужен дом, когда свободных кроватей меньше
  * {@link #SPARE_BEDS}. Свободная кровать нужна ванильному размножению, поэтому без неё население не растёт.
+ * Нужда в доме ({@link #needsHousing}) не зависит от строителя: по ней планировщик рабочей силы назначает строителя,
+ * поэтому {@link Decision#NO_BUILDER} — временное состояние до назначения.
  * Правило только решает; участок выбирает {@link PlotPlanner}, а строит житель-строитель.
  */
 public final class HousingRule {
     public static final int SPARE_BEDS = 1;
 
     public enum Decision {
-        /** Нужен дом: свободных кроватей меньше запаса. */
+        /** Нужен дом и есть строитель: начать стройку. */
         BUILD,
         /** У поселения уже есть открытая стройка. */
         SITE_OPEN,
-        /** Нет загруженного жителя с ролью строителя. */
+        /** Дом нужен, но загруженного жителя-строителя ещё нет: его назначит планировщик рабочей силы. */
         NO_BUILDER,
         /** Часть территории не загружена: кровати посчитать нельзя, решения нет. */
         UNLOADED,
@@ -32,11 +34,19 @@ public final class HousingRule {
 
     private HousingRule() {}
 
-    /** Порядок проверок: открытая стройка, строитель, загрузка территории, кровати. */
+    /**
+     * Нужно ли поселению жильё: территория загружена и свободных кроватей меньше запаса. Строитель и открытая стройка
+     * не учитываются — это спрос, а не решение начать стройку.
+     */
+    public static boolean needsHousing(Input input) {
+        return input.territoryLoaded() && input.freeBeds() < SPARE_BEDS;
+    }
+
+    /** Порядок проверок: открытая стройка, загрузка территории, кровати, строитель. */
     public static Decision decide(Input input) {
         if (input.siteOpen()) return Decision.SITE_OPEN;
-        if (!input.hasBuilder()) return Decision.NO_BUILDER;
         if (!input.territoryLoaded()) return Decision.UNLOADED;
-        return input.freeBeds() < SPARE_BEDS ? Decision.BUILD : Decision.ENOUGH_BEDS;
+        if (!needsHousing(input)) return Decision.ENOUGH_BEDS;
+        return input.hasBuilder() ? Decision.BUILD : Decision.NO_BUILDER;
     }
 }

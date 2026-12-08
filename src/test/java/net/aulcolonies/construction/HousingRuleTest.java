@@ -20,8 +20,17 @@ class HousingRuleTest {
 
     @Test void waitsInFixedOrder() {
         assertEquals(SITE_OPEN, decide(true, false, false, 9, 0), "Open site wins over everything");
-        assertEquals(NO_BUILDER, decide(false, false, false, 9, 0), "Builder is checked before loading");
         assertEquals(UNLOADED, decide(false, true, false, 9, 0), "Beds of an unloaded territory are unknown");
+        assertEquals(UNLOADED, decide(false, false, false, 9, 0), "Loading is checked before the builder");
+        assertEquals(ENOUGH_BEDS, decide(false, false, true, 3, 4), "Enough beds need no builder");
+        assertEquals(NO_BUILDER, decide(false, false, true, 3, 3), "A house is needed, the builder is not assigned yet");
+    }
+
+    @Test void housingNeedIgnoresBuilderAndOpenSite() {
+        assertTrue(HousingRule.needsHousing(new HousingRule.Input(false, false, true, 3, 3)), "No builder yet: still a need");
+        assertTrue(HousingRule.needsHousing(new HousingRule.Input(true, true, true, 5, 2)), "Open site: the need stays until beds appear");
+        assertFalse(HousingRule.needsHousing(new HousingRule.Input(false, false, true, 3, 4)));
+        assertFalse(HousingRule.needsHousing(new HousingRule.Input(false, true, false, 9, 0)), "Unloaded territory: no known need");
     }
 
     @Test void rejectsNegativeCounts() {

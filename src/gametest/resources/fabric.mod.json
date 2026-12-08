@@ -29,7 +29,8 @@
       "net.aulcolonies.PriorityStatisticsGameTest",
       "net.aulcolonies.VillagePlotGameTest",
       "net.aulcolonies.VillageDevelopmentGameTest",
-      "net.aulcolonies.RequestPlanGameTest"
+      "net.aulcolonies.RequestPlanGameTest",
+      "net.aulcolonies.HousingCycleGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",

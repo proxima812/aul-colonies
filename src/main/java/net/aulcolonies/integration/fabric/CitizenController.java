@@ -2,6 +2,8 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.citizen.WorkforcePlanner;
+import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
@@ -25,17 +27,20 @@ import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
 
-/** Назначает роли жителям загруженных поселений и держит над ними цветной переводимый тег. */
+/**
+ * Назначает роли жителям загруженных поселений по спросу ({@link WorkforcePlanner}) и держит над ними цветной
+ * переводимый тег.
+ */
 public final class CitizenController {
     private static final int SCAN_INTERVAL_TICKS = 40;
     private static final int MAX_RESIDENTS = 256;
@@ -49,6 +54,10 @@ public final class CitizenController {
     private final ConstructionSites constructions;
     /** Заказы работ поселений: публикует план запросов (docs/ECONOMY_PLAN.md), читают работники. */
     private final net.aulcolonies.economy.WorkOrderBoard orders = new net.aulcolonies.economy.WorkOrderBoard();
+    /** Поселения, которым план развития нашёл нехватку кроватей (последняя проверка); только память сессии. */
+    private final Set<VillageId> housingNeeded = new HashSet<>();
+    /** Тик последнего переназначения по поселениям — защита от дёрганья ролей; только память сессии. */
+    private final Map<VillageId, Long> lastReassign = new HashMap<>();
     private long tick;
 
     public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses) {
@@ -87,6 +96,25 @@ public final class CitizenController {
 
     public boolean enabled() { return config.general().enabled() && config.citizens().aiEnabled(); }
 
+    /** План развития сообщает, не хватает ли поселению кроватей: это спрос на строителя до следующей проверки. */
+    public void housingNeeded(VillageId village, boolean needed) {
+        if (needed) housingNeeded.add(village);
+        else housingNeeded.remove(village);
+    }
+
+    /**
+     * Спрос рабочей силы поселения в порядке приоритета. Строитель — первым, когда у поселения открыта стройка или план
+     * развития нашёл нехватку кроватей: без дома население не растёт. Затем лесоруб (брёвна — основной материал дома)
+     * и фермер; их спрос в волне 3 равен квотам конфигурации.
+     */
+    List<WorkforcePlanner.Demand> demand(VillageId village) {
+        var citizens = config.citizens();
+        boolean builder = constructions.active(village) != null || housingNeeded.contains(village);
+        return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, citizens.buildersPerVillage()),
+                new WorkforcePlanner.Demand(Profession.LUMBERJACK, citizens.lumberjacksPerVillage(), citizens.lumberjacksPerVillage()),
+                new WorkforcePlanner.Demand(Profession.FARMER, citizens.farmersPerVillage(), citizens.farmersPerVillage()));
+    }
+
     public void tick(MinecraftServer server) {
         if (!enabled()) return;
         tickWorkers(server);
@@ -103,24 +131,29 @@ public final class CitizenController {
 
     private void scan(ServerLevel level, Village village) {
         var residents = residents(level, village);
-        var counts = new EnumMap<Profession, Integer>(Profession.class);
-        var unassigned = new ArrayList<Villager>();
+        var byId = new HashMap<UUID, Villager>();
+        var citizens = new ArrayList<WorkforcePlanner.Citizen>();
         for (var villager : residents) {
             var role = CitizenRoles.get(villager);
             if (role.isEmpty()) {
                 CitizenRoles.set(villager, Profession.UNASSIGNED);
                 role = Optional.of(Profession.UNASSIGNED);
             }
-            counts.merge(role.get(), 1, Integer::sum);
-            if (role.get() == Profession.UNASSIGNED && !isNitwit(villager)) unassigned.add(villager);
+            byId.put(villager.getUUID(), villager);
+            // Ванильный фермер первым получает роль фермера; nitwit роли не получает.
+            citizens.add(new WorkforcePlanner.Citizen(villager.getUUID(), role.get(), CitizenRoles.pinned(villager), !isNitwit(villager),
+                    isVanillaFarmer(villager) ? Profession.FARMER : null));
         }
-        // Порядок по UUID детерминирован. Ванильный фермер первым получает роль фермера,
-        // затем набираются лесорубы и оставшиеся фермеры.
-        unassigned.sort(Comparator.comparing(Villager::getUUID));
-        int farmers = config.citizens().farmersPerVillage();
-        fill(unassigned, counts, Profession.FARMER, farmers, CitizenController::isVanillaFarmer);
-        fill(unassigned, counts, Profession.LUMBERJACK, config.citizens().lumberjacksPerVillage(), villager -> true);
-        fill(unassigned, counts, Profession.FARMER, farmers, villager -> true);
+        var plan = WorkforcePlanner.plan(new WorkforcePlanner.Input(citizens, demand(village.id()), tick,
+                lastReassign.getOrDefault(village.id(), WorkforcePlanner.NEVER), WorkforcePlanner.REASSIGN_INTERVAL_TICKS));
+        for (var assignment : plan.assignments()) {
+            CitizenRoles.set(byId.get(assignment.citizen()), assignment.to());
+            if (assignment.reason() == WorkforcePlanner.Reason.REASSIGN) {
+                ModConstants.LOGGER.info("[AUL Colonies] Village {}: citizen {} reassigned {} -> {}", village.id().value(),
+                        assignment.citizen(), assignment.from().id(), assignment.to().id());
+            }
+        }
+        if (plan.reassigned()) lastReassign.put(village.id(), tick);
         for (var villager : residents) {
             updateDisplay(level, villager);
             var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
@@ -129,18 +162,6 @@ public final class CitizenController {
                     workers.put(villager.getUUID(), new Worker(level.dimension(), village.id(), role, job)));
         }
         removeOrphanDisplays(level, village);
-    }
-
-    private static void fill(List<Villager> unassigned, Map<Profession, Integer> counts, Profession profession, int quota,
-                             Predicate<Villager> eligible) {
-        var iterator = unassigned.iterator();
-        while (iterator.hasNext() && counts.getOrDefault(profession, 0) < quota) {
-            var villager = iterator.next();
-            if (!eligible.test(villager)) continue;
-            CitizenRoles.set(villager, profession);
-            iterator.remove();
-            counts.merge(profession, 1, Integer::sum);
-        }
     }
 
     /** Работники обновляются каждый тик, но не больше citizens.maxUpdatesPerTick за тик. */

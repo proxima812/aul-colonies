@@ -82,6 +82,40 @@
 - **Не взяты:** метрика пригодности (склад у поселения один); резолвер повтора (каждый пересчёт и есть повтор); `minCount` частичной выдачи; деление на партии по инвентарю — это дело ремесленника (A17). Заказ изготовления публикуется только на изготовления, входы которых уже есть на складе (`ready`).
 
 Код MineColonies не копировался: у них GPL-3.0, у AUL Colonies — MIT.
+## Назначение жителей на работу — 2026-12-08
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`:
+
+- [CitizenManager.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/managers/CitizenManager.java) — `getJoblessCitizen`;
+- [WorkerBuildingModule.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/WorkerBuildingModule.java) — `onColonyTick`, `assignCitizen`, `getModuleMax`;
+- [AbstractAssignedCitizenModule.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/AbstractAssignedCitizenModule.java) — `isFull`, `assignCitizen`, `removeCitizen`, режим найма модуля;
+- [BuildingUtils.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/util/BuildingUtils.java) — `canAutoHire`; [HiringMode.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/buildings/HiringMode.java);
+- [Colony.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/Colony.java) — `worldTickSlow`, раз в `MAX_TICKRATE` = 500 тиков;
+- [AbstractJob.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/jobs/AbstractJob.java) — `onRemoval`; [AbstractEntityAIBasic.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/AbstractEntityAIBasic.java) — `dumpInventory`.
+
+Как это устроено в MineColonies:
+
+- Работа привязана к зданию. Ёмкость рабочего модуля — `getModuleMax()`, обычно по уровню здания.
+- Автонайм идёт раз в 500 тиков: `Colony.worldTickSlow` → здания → `WorkerBuildingModule.onColonyTick`. Неполный модуль, которому разрешён автонайм, берёт `CitizenManager.getJoblessCitizen()` и нанимает его. Автонайм разрешён `BuildingUtils.canAutoHire`: режим здания `DEFAULT` при включённой настройке ратуши `autohiring` или режим `AUTO`, и профессия разрешена. `getJoblessCitizen()` возвращает первого жителя без рабочего здания и не ребёнка в порядке обхода `HashMap` жителей. За проход модуль нанимает одного жителя.
+- Приоритета между зданиями нет: безработного получает здание, которое раньше в порядке обхода карты зданий.
+- При нехватке жителей ничего не перераспределяется: нанимаются только безработные. Работник остаётся в здании, пока игрок его не уволит или здание не исчезнет. Режимы `MANUAL` и `LOCKED` отдают решение игроку на уровне здания.
+- Снятие с работы (`AbstractJob.onRemoval`) очищает работу и связь со зданием, отменяет заявки жителя и перекладывает снаряжение в инвентарь. Предметы остаются у жителя, а новая работа сдаёт весь инвентарь в своё здание (`dumpInventory`).
+
+Что взято:
+
+- Периодический проход вместо реакции на каждое событие: у нас обход жителей раз в 40 тиков.
+- Роли получают сначала безработные (`UNASSIGNED`). Ёмкость профессии — квота конфигурации, аналог `getModuleMax`.
+- Ручное решение сильнее автоматики, как режимы `MANUAL` и `LOCKED`, но на уровне жителя: роль из команды закреплена тегом, `auto` возвращает жителя автоматике.
+
+Что сделано иначе и почему:
+
+- Порядок детерминирован: приоритет профессий, затем UUID, а не порядок `HashMap`. Поведение и тесты воспроизводимы.
+- Есть спрос и приоритет профессий. Строитель нанимается только при нехватке кроватей или открытой стройке и раньше лесоруба и фермера. В MineColonies спрос задаёт игрок, когда строит здание.
+- Ограниченное переназначение: если безработных нет, за проход переводится один работник профессии с избытком, и не чаще раза в 1200 тиков на поселение. В MineColonies автоматического переназначения нет. У нас без него поселение, где все жители уже заняты лесом и полем, никогда не получило бы строителя.
+- Работник без спроса не увольняется. Причина — инвентарь: у нас каждая работа сдаёт на склад только свой груз (`WarehouseDelivery` с фильтром), и груз прежней роли застрял бы у жителя. В MineColonies новая работа сдаёт всё.
+- Зданий и режимов найма нет: закрепление хранится тегом сущности, квоты — в конфигурации.
+
+Код MineColonies не копировался (GPL-3.0, у AUL Colonies — MIT).
 
 ## Сохранение резервов между перезапусками — 2026-12-07
 
