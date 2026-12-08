@@ -1,0 +1,639 @@
+package net.aulcolonies;
+
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.config.AulConfig;
+import net.aulcolonies.construction.BlueprintLibrary;
+import net.aulcolonies.construction.BlueprintTransform;
+import net.aulcolonies.construction.Cell;
+import net.aulcolonies.construction.HousingRule;
+import net.aulcolonies.construction.ResolvedBlueprint;
+import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.economy.EconomyStatistics;
+import net.aulcolonies.economy.Recipe;
+import net.aulcolonies.economy.WorkOrder;
+import net.aulcolonies.integration.fabric.ConstructionSites;
+import net.aulcolonies.integration.fabric.SettlementContainers;
+import net.aulcolonies.integration.fabric.VanillaRecipeBook;
+import net.aulcolonies.integration.fabric.VillageDevelopment;
+import net.aulcolonies.integration.fabric.VillageRequests;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageId;
+import net.aulcolonies.village.VillageLocation;
+import net.aulcolonies.village.VillageState;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.gamerules.GameRules;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * Приёмка волны 3 (A24): поселение без единой команды игрока строит дом, почти все материалы которого делает ремесленник
+ * по настоящим рецептам верстака сервера из брёвен и сырья склада. Путь игровой: собственный {@link ModBootstrap} тикает
+ * каждый игровой тик (обход жителей — раз в 40 тиков, план запросов — раз в 100, план развития — раз в 1200).
+ *
+ * <p>Поселение тестовой сессии регистрируется напрямую, колокола на арене нет: настоящая сессия мода в тестовом сервере
+ * работает без автообнаружения и это поселение не видит (docs/TESTING.md, «Изоляция прогона Game Test»).
+ */
+public final class EconomyAcceptanceGameTest {
+    private static final String ARENA = "aul_colonies_test:worker_arena";
+    private static final String COTTAGE = VillageDevelopment.BLUEPRINT;
+    /**
+     * Нехватка кроватей — на 1200, стройка — на 2400, ремесленник — на первом обходе после первых заказов изготовления
+     * (план запросов на 2500). Дом с изготовлением ожидается к 4800 или 6000, затем {@code ENOUGH_BEDS} на следующей
+     * проверке; запас — ещё две проверки. Тестовый сервер тикает без ограничения скорости, ускорение не нужно.
+     */
+    private static final int CYCLE_TICKS = VillageDevelopment.INTERVAL_TICKS * 8 + 200;
+    /** Первый обход жителей {@code CitizenController}: раз в 40 тиков. */
+    private static final int FIRST_SCAN = 40;
+    private static final BlockPos CENTER = new BlockPos(16, 2, 16);
+    private static final int RADIUS = 14;
+    private static final BlockPos CHEST = new BlockPos(16, 2, 9);
+    private static final String COBBLESTONE = "minecraft:cobblestone";
+    /**
+     * Склад до начала: только брёвна и сырьё, которого поселение пока не добывает. Наименьший набор, при котором первый
+     * же план запросов отдаёт ремесленнику доски на весь дом (каждый запрос округляется вверх до целых изготовлений):
+     * <ul>
+     *   <li>дубовые брёвна 35 = 16 на углы дома + 19 на 76 дубовых досок (52 в стены — 13 изготовлений; 6 на дверь — 2;
+     *   по одному изготовлению на верстак, белую и красную кровать и палки для факелов);</li>
+     *   <li>еловые брёвна 23 = 19 на 76 еловых досок (нужно 74) + 4 на 16 досок для пяти изготовлений плит (нужно 15);</li>
+     *   <li>булыжник 20 — фундамент: рецепта верстака у него нет;</li>
+     *   <li>стекло 6 — одно изготовление 16 стеклянных панелей (нужно 6); печи у ремесленника нет;</li>
+     *   <li>белая и красная шерсть по 3 — кровати; уголь 1 — одно изготовление четырёх факелов (нужно 3).</li>
+     * </ul>
+     * Арифметический минимум дуба — 33 бревна: три еловые доски от округления закрывают часть досок кроватей и палок.
+     * Без запаса дубовых досок стенам их хватает, только если стройка зарезервирует доски раньше, чем ремесленник возьмёт
+     * дубовые на кровать; такой склад проверен одним прогоном и в тест не вошёл (docs/VILLAGE_CORE_RUNTIME_REPORT.md).
+     */
+    private static final String OAK_LOG = "minecraft:oak_log";
+    private static final String SPRUCE_LOG = "minecraft:spruce_log";
+    private static final Map<String, Integer> STOCK = new TreeMap<>(Map.of(OAK_LOG, 35, SPRUCE_LOG, 23,
+            COBBLESTONE, 20, "minecraft:glass", 6, "minecraft:white_wool", 3, "minecraft:red_wool", 3, "minecraft:coal", 1));
+    /** Материалы дома, которых на складе нет: их делает ремесленник. */
+    private static final Set<String> HOUSE_CRAFTED = Set.of("minecraft:crafting_table", "minecraft:glass_pane", "minecraft:oak_door",
+            "minecraft:oak_planks", "minecraft:red_bed", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:torch",
+            "minecraft:white_bed");
+
+    /**
+     * Четыре жителя на три кровати, склад из {@link #STOCK}, ни одной команды. Роли назначает планировщик рабочей силы:
+     * лесоруб и фермер — по квотам конфигурации по умолчанию на первом обходе, строитель — по нехватке кроватей, ремесленник
+     * — по заказам изготовления плана запросов. Ремесленник делает по рецептам сервера доски, плиты, дверь, кровати, палки,
+     * факелы, верстак и стеклянные панели, строитель достраивает дом, план развития доходит до {@code ENOUGH_BEDS}.
+     * Сверка по каждому предмету: было + изготовлено − израсходовано на рецепты − поставлено в дом + булыжник из камня
+     * арены = осталось на складе и в инвентарях, на земле ничего. Изготовленное и израсходованное — из журнала изготовлений
+     * по инвентарю ремесленника; каждое изготовление проверено по рецепту книги сервера, а оборот склада — по статистике.
+     */
+    @GameTest(structure = ARENA, maxTicks = CYCLE_TICKS + 100, skyAccess = true)
+    public void villageCraftsAndBuildsCottageFromLogsAndRawMaterialsWithoutCommands(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        // Работники трудятся только днём: длинный сценарий не должен упереться в вечер общего мира.
+        if (level.getDayTime() % 24000 > 11500 - CYCLE_TICKS - 300) level.setDayTime(1000);
+        platform(helper);
+        for (int z : List.of(13, 15, 17)) bed(helper, new BlockPos(9, 2, z));
+        helper.setBlock(CHEST, Blocks.CHEST);
+
+        var config = AulConfig.defaults();
+        var bootstrap = new ModBootstrap(config, "1.0", "1.21.11", ignored -> new ServerSession(config));
+        bootstrap.start(server);
+        var session = bootstrap.session(server).orElseThrow();
+        var development = bootstrap.development(server).orElseThrow();
+        var requests = bootstrap.economy(server).orElseThrow().requests();
+        var center = helper.absolutePos(CENTER);
+        var village = new Village(VillageId.create(), new VillageLocation(level.dimension().identifier().toString(),
+                center.getX(), center.getY(), center.getZ()), RADIUS, Set.of(), VillageState.ACTIVE, 0);
+        session.villages().register(village);
+        helper.assertTrue(SettlementContainers.register(level, village, session.warehouses(), helper.absolutePos(CHEST)).outcome().success(),
+                "Chest must be registered");
+        var chest = (ChestBlockEntity) level.getBlockEntity(helper.absolutePos(CHEST));
+        var cottage = BlueprintLibrary.load(server.getResourceManager()).blueprints().get(COTTAGE);
+        helper.assertTrue(cottage != null, "Missing " + COTTAGE);
+        var book = new VanillaRecipeBook(server);
+        // Из материалов дома на складе только брёвна и булыжник; всё остальное изготавливается по рецептам сервера.
+        var placed = cottage.materials().items();
+        var toCraft = new TreeSet<>(placed.keySet());
+        toCraft.removeAll(STOCK.keySet());
+        helper.assertTrue(toCraft.equals(new TreeSet<>(HOUSE_CRAFTED)), "Cottage items to craft: " + toCraft);
+        for (var item : toCraft) helper.assertTrue(!book.producing(item).isEmpty(), "No server recipe for " + item);
+        placed.forEach((item, count) -> {
+            if (STOCK.containsKey(item)) helper.assertTrue(STOCK.get(item) >= count, "Stock must hold the cottage's " + item);
+        });
+        fill(chest, STOCK);
+
+        // Ванильный фермер получает роль фермера первым; трое жителей без профессии получают роли по возрастанию UUID
+        // (правило планировщика): лесоруб — на первом обходе, строитель — по нехватке кроватей, ремесленник — по заказам.
+        // Деревьев на арене нет, поэтому будущий лесоруб и фермер стоят без ИИ; строитель и ремесленник ходят сами.
+        var farmer = villager(helper, new BlockPos(12, 2, 23), VillagerProfession.FARMER);
+        farmer.setNoAi(true);
+        var plain = new ArrayList<>(List.of(villager(helper, new BlockPos(16, 2, 23), null), villager(helper, new BlockPos(20, 2, 23), null),
+                villager(helper, new BlockPos(23, 2, 16), null)));
+        plain.sort(Comparator.comparing(Villager::getUUID));
+        var lumberjack = plain.get(0);
+        var builder = plain.get(1);
+        var crafter = plain.get(2);
+        lumberjack.setNoAi(true);
+        var residents = List.of(farmer, lumberjack, builder, crafter);
+        var before = totals(helper, chest, residents);
+        var chestBefore = contents(chest);
+        helper.assertTrue(beds(level, center) == 3, "Three vanilla beds expected, got " + beds(level, center));
+
+        var progress = new Progress();
+        var journal = new CraftJournal(book);
+        Runnable observe = () -> {
+            int tick = progress.now;
+            var status = session.citizens().constructions().status(level, village.id());
+            if (status.isPresent() && status.get().state() == ConstructionSites.State.PAUSED) {
+                progress.pausedTicks++;
+                progress.waitedFor.addAll(status.get().missing().keySet());
+                // Вид паузы без координат и количеств: «не хватает», «недостижима клетка # # #», «mob_griefing=false» и т. п.
+                var reason = status.get().reason().replaceAll("-?\\d+", "#");
+                int cut = reason.indexOf(':');
+                var pause = progress.pauses.computeIfAbsent(cut > 0 ? reason.substring(0, cut) : reason, ignored -> new int[] {0, tick, tick});
+                pause[0]++;
+                pause[2] = tick;
+            }
+            // Правило общего мира: другие Game Tests выключают его на время своих сценариев, и строитель тогда ждёт.
+            if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) progress.griefingOffTicks++;
+            if (progress.doneAt < 0 && status.isPresent() && status.get().state() == ConstructionSites.State.DONE) progress.doneAt = tick;
+
+            var snapshot = requests.plan(village.id()).orElse(null);
+            if (snapshot != null && snapshot != progress.lastRequests) {
+                progress.lastRequests = snapshot;
+                progress.lastRequestsAt = tick;
+                progress.requestPasses++;
+                if (!snapshot.plan().player().isEmpty()) {
+                    progress.playerPasses++;
+                    progress.playerItems.addAll(snapshot.plan().player().keySet());
+                    if (progress.playerFirstAt < 0) progress.playerFirstAt = tick;
+                }
+            }
+            var craftOrders = session.citizens().orders().orders(village.id(), Profession.CRAFTER);
+            if (progress.craftOrdersAt < 0 && !craftOrders.isEmpty()) {
+                helper.assertTrue(progress.siteAt >= 0, "Crafting orders only for the open cottage site: " + craftOrders);
+                progress.craftOrdersAt = tick;
+                progress.firstCraftOrders = craftOrders;
+                // Первые заказы — только изготовления, входы которых уже на складе: панели из стекла и доски из всех брёвен,
+                // кроме дубовых брёвен углов дома (их стройка зарезервировала себе).
+                var first = new TreeMap<String, Long>();
+                craftOrders.forEach(order -> first.merge(order.item().key(), order.count(), Long::sum));
+                var expectedFirst = Map.of("minecraft:glass_pane", 16L, "minecraft:oak_planks", 4L * (STOCK.get(OAK_LOG) - placed.get(OAK_LOG)),
+                        "minecraft:spruce_planks", 4L * STOCK.get(SPRUCE_LOG));
+                helper.assertTrue(first.equals(expectedFirst), "First crafting orders must use the stock inputs only: " + craftOrders);
+            }
+
+            watchRole(helper, progress, farmer, Profession.FARMER, "vanilla farmer", () -> helper.assertTrue(tick == FIRST_SCAN,
+                    "Farmer quota is filled on the first scan, got tick " + tick));
+            watchRole(helper, progress, lumberjack, Profession.LUMBERJACK, "lowest UUID", () -> helper.assertTrue(tick == FIRST_SCAN,
+                    "Lumberjack quota is filled on the first scan, got tick " + tick));
+            watchRole(helper, progress, builder, Profession.BUILDER, "middle UUID", () -> helper.assertTrue(!progress.decisions.isEmpty()
+                            && progress.decisions.stream().allMatch(decision -> decision == HousingRule.Decision.NO_BUILDER) && status.isEmpty(),
+                    "Builder must be assigned on housing demand, decisions " + progress.decisions + ", site " + status));
+            watchRole(helper, progress, crafter, Profession.CRAFTER, "highest UUID", () -> helper.assertTrue(progress.craftOrdersAt >= 0
+                            && tick - progress.craftOrdersAt <= FIRST_SCAN,
+                    "Crafter must be assigned on the first scan after crafting orders (orders at " + progress.craftOrdersAt + "), got " + tick));
+
+            journal.observe(helper, contents(crafter.getInventory()), tick);
+
+            var plan = development.plan(village.id()).orElse(null);
+            if (plan == null || plan == progress.lastPlan) return;
+            progress.lastPlan = plan;
+            progress.decisions.add(plan.decision());
+            var input = plan.input();
+            switch (plan.decision()) {
+                case NO_BUILDER -> helper.assertTrue(progress.site == null && !progress.assignedAt.containsKey(Profession.BUILDER)
+                                && input.territoryLoaded() && input.residents() == 4 && input.beds() == 3 && input.freeBeds() == -1,
+                        "NO_BUILDER must see the bed shortage before the builder: " + plan);
+                case BUILD -> {
+                    helper.assertTrue(progress.assignedAt.containsKey(Profession.BUILDER) && progress.site == null
+                                    && progress.decisions.getFirst() == HousingRule.Decision.NO_BUILDER,
+                            "BUILD must follow the automatic builder: " + progress.decisions);
+                    helper.assertTrue(input.residents() == 4 && input.beds() == 3 && plan.detail().contains("начата"), "Cottage must start: " + plan);
+                    var started = status.orElseThrow();
+                    helper.assertTrue(started.state() == ConstructionSites.State.ACTIVE && started.blueprint().equals(COTTAGE),
+                            "Housing site must be open: " + started);
+                    progress.site = started;
+                    progress.siteAt = tick;
+                    // Строитель ещё не сделал ни шага: всё, что не воздух в объёме дома, — камень арены.
+                    progress.stone = stoneInVolume(helper, cottage, started);
+                }
+                case SITE_OPEN -> helper.assertTrue(progress.site != null && progress.doneAt < 0, "SITE_OPEN only while building: " + progress.decisions);
+                case ENOUGH_BEDS -> {
+                    helper.assertTrue(progress.doneAt >= 0, "ENOUGH_BEDS only after the cottage: " + progress.decisions);
+                    helper.assertTrue(input.residents() == 4 && input.beds() == 5 && input.freeBeds() == 1, "Two new beds expected: " + plan);
+                    if (progress.enoughAt < 0) progress.enoughAt = tick;
+                }
+                default -> helper.fail("Unexpected decision " + plan + ", history " + progress.decisions);
+            }
+        };
+        for (int tick = 1; tick <= CYCLE_TICKS; tick++) {
+            int current = tick;
+            helper.runAtTickTime(tick, () -> guard(helper, () -> {
+                if (progress.finished) return;
+                progress.now = current;
+                bootstrap.tick(server);
+                observe.run();
+            }));
+        }
+
+        helper.succeedWhen(() -> checked(helper, () -> {
+            // Конец: ENOUGH_BEDS, ещё один обход жителей, план после завершения без заказов ремесленнику, всё сдано на склад.
+            var board = session.citizens().orders().orders(village.id(), Profession.CRAFTER);
+            boolean settled = progress.enoughAt >= 0 && progress.now > progress.enoughAt + FIRST_SCAN && board.isEmpty()
+                    && progress.lastRequestsAt > progress.doneAt && residents.stream().allMatch(resident -> resident.getInventory().isEmpty());
+            helper.assertTrue(settled, "Cycle not finished at tick " + progress.now + ": decisions " + progress.decisions + ", roles "
+                    + progress.assignedAt + ", crafting orders at " + progress.craftOrdersAt + ", site "
+                    + session.citizens().constructions().status(level, village.id()) + ", done at " + progress.doneAt
+                    + ", crafter " + session.citizens().jobStage(crafter.getUUID()).orElse("-") + " carrying " + contents(crafter.getInventory())
+                    + ", builder " + session.citizens().jobStage(builder.getUUID()).orElse("-") + " carrying " + contents(builder.getInventory())
+                    + ", board " + board + ", chest " + contents(chest) + ", crafts " + journal.crafts);
+            var finalSite = session.citizens().constructions().status(level, village.id()).orElseThrow();
+            helper.assertTrue(finalSite.state() == ConstructionSites.State.DONE && finalSite.id().equals(progress.site.id()),
+                    "The cottage must be done and no new site opened: " + finalSite);
+            assertCottage(helper, cottage, finalSite);
+            helper.assertTrue(beds(level, center) == 5, "Two beds must appear, got " + beds(level, center));
+            assertRole(helper, farmer, Profession.FARMER, "vanilla farmer");
+            assertRole(helper, lumberjack, Profession.LUMBERJACK, "lumberjack");
+            assertRole(helper, builder, Profession.BUILDER, "builder after the cottage");
+            assertRole(helper, crafter, Profession.CRAFTER, "crafter");
+            for (var resident : residents) helper.assertTrue(!CitizenRoles.pinned(resident), "Automatic roles must not be pinned");
+
+            // Ремесленник сделал всё, чего нет на складе, и палки для факелов.
+            for (var item : HOUSE_CRAFTED) helper.assertTrue(journal.crafted.getOrDefault(item, 0L) >= placed.get(item),
+                    "Crafter must make the cottage's " + item + ": " + journal.crafted);
+            helper.assertTrue(journal.crafted.getOrDefault("minecraft:stick", 0L) > 0, "Torches need crafted sticks: " + journal.crafted);
+            // Последний план после дома: заказов изготовления и запросов к игроку нет.
+            var last = progress.lastRequests.plan();
+            helper.assertTrue(last.orders().stream().noneMatch(order -> order.profession() == Profession.CRAFTER) && last.player().isEmpty(),
+                    "The plan after the cottage must be quiet: orders " + last.orders() + ", player " + last.player());
+
+            // Сверка: было + изготовлено − израсходовано на рецепты − поставлено в дом + булыжник из камня арены = осталось.
+            helper.assertTrue(progress.stone > 0, "The cottage replaces the top stone layer of the arena");
+            var expected = new TreeMap<>(before);
+            journal.crafted.forEach((item, count) -> expected.merge(item, count, Long::sum));
+            journal.consumed.forEach((item, count) -> expected.merge(item, -count, Long::sum));
+            placed.forEach((item, count) -> expected.merge(item, -(long) count, Long::sum));
+            expected.merge(COBBLESTONE, (long) progress.stone, Long::sum);
+            expected.values().removeIf(count -> count == 0);
+            var after = totals(helper, chest, residents);
+            helper.assertTrue(after.equals(expected), "Items must balance: expected " + expected + ", got " + after);
+            helper.assertTrue(ground(helper).isEmpty(), "Nothing may lie on the ground: " + ground(helper));
+            // Запас наименьший: все брёвна ушли в углы дома и на доски, на складе только остатки округления рецептов.
+            helper.assertTrue(!after.containsKey(OAK_LOG) && !after.containsKey(SPRUCE_LOG), "All logs must be used: " + after);
+            for (var resident : residents) {
+                helper.assertTrue(resident.getInventory().isEmpty(), "Inventories must be empty: " + contents(resident.getInventory()));
+            }
+
+            // Статистика склада видит тот же оборот: ремесленник взял и сдал ровно то, что видно по его инвентарю, а его
+            // «взято минус сдано» — это израсходованное на рецепты минус изготовленное; строитель взял дом без булыжника
+            // из сломанного камня; других источников нет, и склад изменился ровно на оборот.
+            var statistics = session.warehouses().statistics();
+            var withdrawn = flows(statistics, village.id(), false);
+            var delivered = flows(statistics, village.id(), true);
+            helper.assertTrue(Set.of("builder", "crafter").containsAll(withdrawn.keySet()) && Set.of("builder", "crafter").containsAll(delivered.keySet()),
+                    "Only the builder and the crafter move items: withdrawn " + withdrawn + ", delivered " + delivered);
+            helper.assertTrue(journal.withdrawn.equals(withdrawn.getOrDefault("crafter", Map.of()))
+                            && journal.delivered.equals(delivered.getOrDefault("crafter", Map.of())),
+                    "Crafter transfers: inventory " + journal.withdrawn + "/" + journal.delivered + ", statistics " + withdrawn.get("crafter")
+                            + "/" + delivered.get("crafter"));
+            var crafterNet = difference(withdrawn.getOrDefault("crafter", Map.of()), delivered.getOrDefault("crafter", Map.of()));
+            helper.assertTrue(crafterNet.equals(difference(journal.consumed, journal.crafted)),
+                    "Crafter net " + crafterNet + " must equal consumed − crafted " + difference(journal.consumed, journal.crafted));
+            var builderNet = difference(withdrawn.getOrDefault("builder", Map.of()), delivered.getOrDefault("builder", Map.of()));
+            var building = new TreeMap<String, Long>();
+            placed.forEach((item, count) -> building.put(item, (long) count));
+            building.merge(COBBLESTONE, -(long) progress.stone, Long::sum);
+            building.values().removeIf(count -> count == 0);
+            helper.assertTrue(builderNet.equals(building), "Builder net " + builderNet + " must equal the cottage minus broken stone " + building);
+            var chestExpected = new TreeMap<>(chestBefore);
+            for (var flow : delivered.values()) flow.forEach((item, count) -> chestExpected.merge(item, count, Long::sum));
+            for (var flow : withdrawn.values()) flow.forEach((item, count) -> chestExpected.merge(item, -count, Long::sum));
+            chestExpected.values().removeIf(count -> count == 0);
+            helper.assertTrue(contents(chest).equals(chestExpected), "Chest " + contents(chest) + " must equal before + delivered − withdrawn " + chestExpected);
+
+            progress.finished = true;
+            var pauses = new ArrayList<String>();
+            progress.pauses.forEach((kind, pause) -> pauses.add(kind + " ×" + pause[0] + " [" + pause[1] + ".." + pause[2] + "]"));
+            ModConstants.LOGGER.info("[AUL Colonies test] Wave 3 acceptance: farmer and lumberjack at tick {}, builder at {}, crafting orders at {} {},"
+                            + " crafter at {}; decisions {}; site {} at tick {} (origin {}, rotation {}, stone replaced {}), paused {} ticks {}"
+                            + " waiting for {}, mob_griefing off {} ticks; done at tick {}, ENOUGH_BEDS at tick {}", progress.assignedAt.get(Profession.FARMER),
+                    progress.assignedAt.get(Profession.BUILDER), progress.craftOrdersAt, describe(progress.firstCraftOrders),
+                    progress.assignedAt.get(Profession.CRAFTER), progress.decisions, finalSite.id(), progress.siteAt,
+                    finalSite.origin().subtract(helper.absolutePos(BlockPos.ZERO)), finalSite.turns() * 90, progress.stone, progress.pausedTicks,
+                    pauses, progress.waitedFor, progress.griefingOffTicks, progress.doneAt, progress.enoughAt);
+            ModConstants.LOGGER.info("[AUL Colonies test] Wave 3 acceptance: stock {}; crafts {} (first {}, last at tick {}), crafted {}, consumed {};"
+                            + " plan passes {}, with player requests {} (first at tick {}) {}; chest after {}", STOCK, journal.crafts,
+                    journal.firstCraft, journal.lastCraft, journal.crafted, journal.consumed, progress.requestPasses, progress.playerPasses,
+                    progress.playerFirstAt, progress.playerItems, contents(chest));
+            bootstrap.stop(server);
+        }));
+    }
+
+    /** Состояние длинного сценария между тиками. */
+    private static final class Progress {
+        int now;
+        boolean finished;
+        final List<HousingRule.Decision> decisions = new ArrayList<>();
+        VillageDevelopment.Plan lastPlan;
+        VillageRequests.Snapshot lastRequests;
+        int lastRequestsAt = -1;
+        int requestPasses;
+        int playerPasses;
+        int playerFirstAt = -1;
+        final Set<String> playerItems = new TreeSet<>();
+        final Map<Profession, Integer> assignedAt = new EnumMap<>(Profession.class);
+        int craftOrdersAt = -1;
+        List<WorkOrder> firstCraftOrders = List.of();
+        ConstructionSites.Status site;
+        int siteAt = -1;
+        int stone = -1;
+        int pausedTicks;
+        /** Виды пауз стройки: тиков в паузе, первый и последний тик. */
+        final Map<String, int[]> pauses = new TreeMap<>();
+        int griefingOffTicks;
+        final Set<String> waitedFor = new TreeSet<>();
+        int doneAt = -1;
+        int enoughAt = -1;
+    }
+
+    /**
+     * Журнал ремесленника по его инвентарю, независимый от кода работы. Ремесленник за один тик или изготавливает, или
+     * берёт со склада, или сдаёт на склад; изготовление — единственное изменение, где одни предметы прибавились, а другие
+     * убавились. Каждое изготовление сверяется с рецептом книги сервера: выход и его количество, а израсходованное ровно
+     * раскладывается по входам рецепта.
+     */
+    private static final class CraftJournal {
+        final VanillaRecipeBook book;
+        final SortedMap<String, Integer> crafts = new TreeMap<>();
+        final SortedMap<String, Integer> firstCraft = new TreeMap<>();
+        final SortedMap<String, Long> crafted = new TreeMap<>();
+        final SortedMap<String, Long> consumed = new TreeMap<>();
+        final SortedMap<String, Long> withdrawn = new TreeMap<>();
+        final SortedMap<String, Long> delivered = new TreeMap<>();
+        int lastCraft = -1;
+        private Map<String, Long> previous = Map.of();
+
+        CraftJournal(VanillaRecipeBook book) { this.book = book; }
+
+        void observe(GameTestHelper helper, Map<String, Long> current, int tick) {
+            var gained = new TreeMap<String, Long>();
+            var lost = new TreeMap<String, Long>();
+            var items = new TreeSet<>(current.keySet());
+            items.addAll(previous.keySet());
+            for (var item : items) {
+                long delta = current.getOrDefault(item, 0L) - previous.getOrDefault(item, 0L);
+                if (delta > 0) gained.put(item, delta);
+                else if (delta < 0) lost.put(item, -delta);
+            }
+            previous = current;
+            if (lost.isEmpty()) gained.forEach((item, count) -> withdrawn.merge(item, count, Long::sum));
+            else if (gained.isEmpty()) lost.forEach((item, count) -> delivered.merge(item, count, Long::sum));
+            else {
+                helper.assertTrue(gained.size() == 1, "One craft makes one kind of item, tick " + tick + ": +" + gained + " −" + lost);
+                var output = gained.firstKey();
+                long count = gained.get(output);
+                var recipe = book.producing(output).stream()
+                        .filter(candidate -> candidate.outputCount() == count && consumes(candidate, lost)).findFirst();
+                helper.assertTrue(recipe.isPresent(), "No server recipe makes " + count + " " + output + " from " + lost + ", tick " + tick);
+                crafts.merge(recipe.get().id(), 1, Integer::sum);
+                firstCraft.putIfAbsent(recipe.get().id(), tick);
+                lastCraft = tick;
+                crafted.merge(output, count, Long::sum);
+                lost.forEach((item, used) -> consumed.merge(item, used, Long::sum));
+            }
+        }
+
+        /** Израсходованное ровно раскладывается по входам рецепта: у каждого входа — его количество, лишнего нет. */
+        private static boolean consumes(Recipe recipe, Map<String, Long> used) {
+            var left = new TreeMap<>(used);
+            for (var input : recipe.inputs()) {
+                long need = input.count();
+                for (var item : input.items()) {
+                    long take = Math.min(need, left.getOrDefault(item, 0L));
+                    if (take == 0) continue;
+                    left.merge(item, -take, Long::sum);
+                    need -= take;
+                }
+                if (need > 0) return false;
+            }
+            return left.values().stream().allMatch(count -> count == 0);
+        }
+    }
+
+    /** Роль жителя — только ожидаемая, без закрепления; первое назначение проверяется {@code assigned}. Роль не теряется. */
+    private static void watchRole(GameTestHelper helper, Progress progress, Villager villager, Profession expected, String who, Runnable assigned) {
+        var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
+        if (role == Profession.UNASSIGNED) {
+            helper.assertTrue(!progress.assignedAt.containsKey(expected), who + " lost the role " + expected + " at tick " + progress.now);
+            return;
+        }
+        helper.assertTrue(role == expected, who + ": expected " + expected + ", got " + role + " at tick " + progress.now);
+        helper.assertTrue(!CitizenRoles.pinned(villager), who + ": automatic role must not be pinned");
+        if (progress.assignedAt.putIfAbsent(expected, progress.now) == null) assigned.run();
+    }
+
+    // --- окружение ---
+
+    /** Два слоя камня 32×32 и стена высотой 2 по квадрату 7..25 внутри круга территории: жители не уходят с неё. */
+    private static void platform(GameTestHelper helper) {
+        for (int x = 0; x < 32; x++) for (int z = 0; z < 32; z++) {
+            helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+            helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+        }
+        for (int i = 7; i <= 25; i++) {
+            for (int y = 2; y <= 3; y++) {
+                helper.setBlock(new BlockPos(i, y, 7), Blocks.STONE);
+                helper.setBlock(new BlockPos(i, y, 25), Blocks.STONE);
+                helper.setBlock(new BlockPos(7, y, i), Blocks.STONE);
+                helper.setBlock(new BlockPos(25, y, i), Blocks.STONE);
+            }
+        }
+    }
+
+    /** Ванильная кровать: изножье в {@code foot}, изголовье южнее; POI HOME регистрирует сама игра. */
+    private static void bed(GameTestHelper helper, BlockPos foot) {
+        var level = helper.getLevel();
+        var absolute = helper.absolutePos(foot);
+        var state = Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.SOUTH);
+        level.setBlockAndUpdate(absolute, state.setValue(BedBlock.PART, BedPart.FOOT));
+        level.setBlockAndUpdate(absolute.south(), state.setValue(BedBlock.PART, BedPart.HEAD));
+    }
+
+    private static Villager villager(GameTestHelper helper, BlockPos pos, ResourceKey<VillagerProfession> profession) {
+        var villager = helper.spawn(EntityType.VILLAGER, pos);
+        villager.setNoAi(false);
+        if (profession != null) {
+            villager.setVillagerData(villager.getVillagerData().withProfession(helper.getLevel().registryAccess(), profession));
+            villager.setVillagerXp(1);
+        }
+        return villager;
+    }
+
+    private static void fill(ChestBlockEntity chest, Map<String, Integer> items) {
+        int slot = 0;
+        for (var entry : items.entrySet()) {
+            var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(entry.getKey()));
+            for (int left = entry.getValue(); left > 0; left -= item.getDefaultMaxStackSize()) {
+                chest.setItem(slot++, new ItemStack(item, Math.min(left, item.getDefaultMaxStackSize())));
+            }
+        }
+    }
+
+    /** Ванильные кровати (POI HOME на блоке кровати) в круге территории. */
+    private static long beds(ServerLevel level, BlockPos center) {
+        return level.getPoiManager().getInRange(type -> type.is(PoiTypes.HOME), center, RADIUS, PoiManager.Occupancy.ANY)
+                .filter(record -> level.getBlockState(record.getPos()).is(BlockTags.BEDS)).count();
+    }
+
+    /** Камень в объёме дома до первого шага строителя; другие блоки, кроме воздуха, там недопустимы. */
+    private static int stoneInVolume(GameTestHelper helper, ResolvedBlueprint cottage, ConstructionSites.Status status) {
+        var transform = new BlueprintTransform(status.turns(), status.mirror());
+        var blueprint = cottage.blueprint();
+        int count = 0;
+        for (int y = 0; y < blueprint.sizeY(); y++) {
+            for (int z = 0; z < transform.sizeZ(blueprint); z++) {
+                for (int x = 0; x < transform.sizeX(blueprint); x++) {
+                    var state = helper.getLevel().getBlockState(status.origin().offset(x, y, z));
+                    if (state.is(Blocks.STONE)) count++;
+                    else helper.assertTrue(state.isAir(), "Unexpected block in the cottage volume: " + state);
+                }
+            }
+        }
+        return count;
+    }
+
+    /** Каждая клетка дома совпадает с чертежом (без учёта open/occupied/powered: житель мог открыть дверь). */
+    private static void assertCottage(GameTestHelper helper, ResolvedBlueprint cottage, ConstructionSites.Status status) {
+        var transform = new BlueprintTransform(status.turns(), status.mirror());
+        var blueprint = cottage.blueprint();
+        for (int y = 0; y < blueprint.sizeY(); y++) {
+            for (int z = 0; z < blueprint.sizeZ(); z++) {
+                for (int x = 0; x < blueprint.sizeX(); x++) {
+                    var target = transform.apply(new Cell(x, y, z), blueprint);
+                    var pos = status.origin().offset(target.x(), target.y(), target.z());
+                    var expected = cottage.state(blueprint.paletteIndex(x, y, z), transform);
+                    var actual = normalized(helper.getLevel().getBlockState(pos), expected);
+                    helper.assertTrue(actual == expected, "At " + pos + ": expected " + expected + ", got " + actual);
+                }
+            }
+        }
+    }
+
+    private static BlockState normalized(BlockState actual, BlockState expected) {
+        var result = actual;
+        for (var property : List.of(BlockStateProperties.OPEN, BlockStateProperties.OCCUPIED, BlockStateProperties.POWERED)) {
+            if (result.hasProperty(property) && expected.hasProperty(property)) result = result.setValue(property, expected.getValue(property));
+        }
+        return result;
+    }
+
+    /** Все предметы сценария: сундук, инвентари жителей и предметы на земле арены. */
+    private static Map<String, Long> totals(GameTestHelper helper, ChestBlockEntity chest, List<Villager> residents) {
+        var result = new TreeMap<String, Long>(contents(chest));
+        for (var resident : residents) contents(resident.getInventory()).forEach((item, count) -> result.merge(item, count, Long::sum));
+        ground(helper).forEach((item, count) -> result.merge(item, count, Long::sum));
+        return result;
+    }
+
+    private static Map<String, Long> ground(GameTestHelper helper) {
+        var result = new TreeMap<String, Long>();
+        for (var drop : helper.getLevel().getEntitiesOfClass(ItemEntity.class, helper.getBounds().inflate(2))) {
+            var stack = drop.getItem();
+            result.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), (long) stack.getCount(), Long::sum);
+        }
+        return result;
+    }
+
+    private static Map<String, Long> contents(Container container) {
+        var result = new TreeMap<String, Long>();
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            var stack = container.getItem(slot);
+            if (!stack.isEmpty()) result.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), (long) stack.getCount(), Long::sum);
+        }
+        return result;
+    }
+
+    /** Оборот склада поселения за все хранимые дни по источникам (ID профессий) и предметам: сдано или взято. */
+    private static Map<String, Map<String, Long>> flows(EconomyStatistics statistics, VillageId village, boolean delivered) {
+        var result = new TreeMap<String, Map<String, Long>>();
+        for (var saved : statistics.saved()) {
+            if (!saved.village().equals(village.value())) continue;
+            for (var day : saved.days()) {
+                for (var entry : delivered ? day.delivered() : day.withdrawn()) {
+                    result.computeIfAbsent(entry.source(), ignored -> new TreeMap<>()).merge(entry.item(), entry.count(), Long::sum);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** {@code left − right} по предметам без нулей. */
+    private static Map<String, Long> difference(Map<String, Long> left, Map<String, Long> right) {
+        var result = new TreeMap<>(left);
+        right.forEach((item, count) -> result.merge(item, -count, Long::sum));
+        result.values().removeIf(count -> count == 0);
+        return result;
+    }
+
+    private static String describe(List<WorkOrder> orders) {
+        var parts = new ArrayList<String>();
+        for (var order : orders) parts.add(order.item().key() + " ×" + order.count());
+        return parts.toString();
+    }
+
+    private static void assertRole(GameTestHelper helper, Villager villager, Profession expected, String who) {
+        helper.assertTrue(CitizenRoles.get(villager).orElse(null) == expected, who + ": expected " + expected + ", got " + CitizenRoles.get(villager));
+    }
+
+    /** Для succeedWhen: любое исключение, кроме проверок Game Test, становится проверкой, а не падением тика сервера. */
+    private static void checked(GameTestHelper helper, Runnable body) {
+        try {
+            body.run();
+        } catch (net.minecraft.gametest.framework.GameTestException e) {
+            throw e;
+        } catch (Throwable e) {
+            helper.fail("Unexpected " + e);
+        }
+    }
+
+    /** Исключения проверок и обычные исключения валят тест сразу; ошибки JVM превращаются в провал теста, а не сервера. */
+    private static void guard(GameTestHelper helper, Runnable body) {
+        try {
+            body.run();
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable e) {
+            helper.fail("Unexpected " + e);
+        }
+    }
+}
