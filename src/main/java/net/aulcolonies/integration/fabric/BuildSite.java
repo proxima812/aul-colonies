@@ -34,7 +34,7 @@ import java.util.UUID;
  * Одна стройка поселения в памяти сессии: чертёж, точка, преобразование и резерв материалов {@code task:build:<id>}.
  * Прогресс не хранится — он каждый раз считывается из мира, поэтому повторный запуск продолжает, а не ломает построенное.
  */
-final class BuildSite {
+final class BuildSite implements WarehouseWithdrawal.Task {
     enum State { ACTIVE, PAUSED, DONE, CANCELLED }
 
     /** Свойства, которые меняет игра или житель после установки; на них правильность блока не проверяется. */
@@ -86,14 +86,15 @@ final class BuildSite {
     State state() { return state; }
     String reason() { return reason; }
     SortedMap<String, Long> missing() { return missing; }
-    ReservationLedger ledger() { return economy.ledger(village); }
-    String owner() { return "task:build:" + id; }
+    @Override public ReservationLedger ledger() { return economy.ledger(village); }
+    @Override public String owner() { return "task:build:" + id; }
     boolean open() { return state == State.ACTIVE || state == State.PAUSED; }
 
     String requestId(String itemId) { return "build/" + id + "/" + itemId; }
 
     /** Владелец резерва потребности, через которую стройка сообщает о нехватке этого предмета. */
-    String placeholder(String itemId) {
+    @Override
+    public String placeholder(String itemId) {
         return new MaterialRequest(requestId(itemId), itemId, 1, NeedPolicy.CONSTRUCTION_PRIORITY).toNeed().owner();
     }
 
