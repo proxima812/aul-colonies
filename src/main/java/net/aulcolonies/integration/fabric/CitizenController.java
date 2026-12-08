@@ -105,14 +105,17 @@ public final class CitizenController {
     /**
      * Спрос рабочей силы поселения в порядке приоритета. Строитель — первым, когда у поселения открыта стройка или план
      * развития нашёл нехватку кроватей: без дома население не растёт. Затем лесоруб (брёвна — основной материал дома)
-     * и фермер; их спрос в волне 3 равен квотам конфигурации.
+     * и фермер; их спрос в волне 3 равен квотам конфигурации. Последним — ремесленник, когда на доске есть заказы
+     * изготовления поселения: базовая добыча важнее, а свободный житель для ремесла найдётся в деревне от четырёх работников.
      */
     List<WorkforcePlanner.Demand> demand(VillageId village) {
         var citizens = config.citizens();
         boolean builder = constructions.active(village) != null || housingNeeded.contains(village);
+        boolean crafting = !orders.orders(village, Profession.CRAFTER).isEmpty();
         return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, citizens.buildersPerVillage()),
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, citizens.lumberjacksPerVillage(), citizens.lumberjacksPerVillage()),
-                new WorkforcePlanner.Demand(Profession.FARMER, citizens.farmersPerVillage(), citizens.farmersPerVillage()));
+                new WorkforcePlanner.Demand(Profession.FARMER, citizens.farmersPerVillage(), citizens.farmersPerVillage()),
+                new WorkforcePlanner.Demand(Profession.CRAFTER, crafting ? 1 : 0, citizens.craftersPerVillage()));
     }
 
     public void tick(MinecraftServer server) {

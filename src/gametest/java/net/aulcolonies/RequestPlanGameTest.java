@@ -16,6 +16,7 @@ import net.aulcolonies.economy.Reservation;
 import net.aulcolonies.economy.TaskReservations;
 import net.aulcolonies.economy.WorkOrder;
 import net.aulcolonies.integration.fabric.SettlementContainers;
+import net.aulcolonies.integration.fabric.VanillaRecipeBook;
 import net.aulcolonies.integration.fabric.VillageRequests;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
@@ -115,7 +116,12 @@ public final class RequestPlanGameTest {
             helper.assertTrue(TaskReservations.reservedByOthers(ledger, owner, "need:construction/build/" + status.id() + "/" + OAK_LOG, OAK_LOG) == 0,
                     "Nothing else holds logs, the builder may withdraw all of them");
 
+            // Сессия мода изготавливает по настоящим рецептам сервера: книга подключается при запуске сессии.
+            var vanilla = economy.recipes();
+            helper.assertTrue(vanilla instanceof VanillaRecipeBook, "ModBootstrap must plug the server recipes: " + vanilla);
+
             // Пустая книга рецептов: доски — игроку; свободно 30 − 16 = 14 брёвен, норма 16 → лесорубу 2.
+            economy.setRecipes(RecipeBook.EMPTY);
             var empty = requests.evaluate(server, session, economy, village).orElseThrow().plan();
             helper.assertTrue(empty.player().get("minecraft:oak_planks") == 52 && empty.player().get("minecraft:spruce_planks") == 74
                     && empty.player().get("minecraft:cobblestone") == 20 && !empty.player().containsKey(OAK_LOG), "Player summary: " + empty.player());
@@ -189,6 +195,15 @@ public final class RequestPlanGameTest {
                     && board.orders(id, VillageRequests.CRAFTING).stream().map(WorkOrder::id).toList()
                     .equals(List.of("plan/craft/aul_colonies_test:oak_planks/100", "plan/craft/aul_colonies_test:spruce_planks/100")),
                     "Spruce logs arrived: both planks are crafted now, no spruce gathering: " + board.orders(id));
+
+            // Настоящие рецепты: доски обеих пород — заказы ремесленнику по ванильным рецептам; булыжник — по-прежнему игроку.
+            economy.setRecipes(vanilla);
+            var real = requests.evaluate(server, session, economy, village).orElseThrow().plan();
+            var crafterRecipes = real.orders().stream().filter(order -> order.profession() == Profession.CRAFTER).map(WorkOrder::recipe).toList();
+            helper.assertTrue(crafterRecipes.contains("minecraft:oak_planks") && crafterRecipes.contains("minecraft:spruce_planks"),
+                    "Vanilla recipes give crafter orders for both planks: " + real.orders());
+            helper.assertTrue(real.player().get("minecraft:cobblestone") == 20 && !real.player().containsKey("minecraft:oak_planks"),
+                    "Cobblestone is still asked from the player, planks are not: " + real.player());
         } finally {
             bootstrap.stop(server);
         }

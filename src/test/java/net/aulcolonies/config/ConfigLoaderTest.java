@@ -77,6 +77,21 @@ class ConfigLoaderTest {
         assertEquals(1, AulConfig.defaults().citizens().buildersPerVillage());
     }
 
+    @Test void crafterQuotaDefaultsToOneIsAdditiveAndValidated() throws Exception {
+        assertEquals(1, load("{}").citizens().craftersPerVillage());
+        assertEquals(1, load("{\"citizens\":{\"buildersPerVillage\":2}}").citizens().craftersPerVillage(),
+                "Old configs without the key get the default crafter quota");
+        assertEquals(0, load("{\"citizens\":{\"craftersPerVillage\":0}}").citizens().craftersPerVillage());
+        assertEquals(4, load("{\"citizens\":{\"craftersPerVillage\":4}}").citizens().craftersPerVillage());
+        assertTrue(warnings.isEmpty());
+        for (String invalid : List.of("5", "-1", "\"2\"")) {
+            assertEquals(1, load("{\"citizens\":{\"craftersPerVillage\":" + invalid + "}}").citizens().craftersPerVillage(), invalid);
+        }
+        assertEquals(3, warnings.size());
+        assertThrows(IllegalArgumentException.class, () -> new AulConfig.Citizens(true, 20, 1, 1, 1, 5));
+        assertEquals(new AulConfig.Citizens(true, 20, 1, 1, 1, 1), new AulConfig.Citizens(true, 20, 1, 1, 1));
+    }
+
     private AulConfig load(String content) throws Exception {
         Path file = directory.resolve("aul_colonies.json");
         Files.writeString(file, content);

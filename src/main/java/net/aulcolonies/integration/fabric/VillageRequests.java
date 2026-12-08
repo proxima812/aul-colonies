@@ -30,11 +30,8 @@ public final class VillageRequests {
     public static final int INTERVAL_TICKS = 100;
     /** Источник заказов плана на доске сессии. */
     public static final String SOURCE = "plan";
-    /**
-     * Профессия заказов изготовления. Ремесленник появится в задаче A17; до слияния книга рецептов в игре пуста, а заказы
-     * изготовления (только в тестах с собственной книгой) публикуются без исполнителя. После слияния — {@code Profession.CRAFTER}.
-     */
-    public static final Profession CRAFTING = Profession.UNASSIGNED;
+    /** Профессия заказов изготовления: их выполняет ремесленник ({@code CraftingWork}) по рецептам {@code VanillaRecipeBook}. */
+    public static final Profession CRAFTING = Profession.CRAFTER;
 
     /** Опубликованный план: игровой тик расчёта, число жителей для норм, разбивка и заказы. */
     public record Snapshot(long tick, int population, RequestPlanner.Plan plan) {}

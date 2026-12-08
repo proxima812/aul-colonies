@@ -55,7 +55,10 @@ public final class ModBootstrap {
         }
         var session = sessionFactory.apply(server);
         sessions.put(server, session);
-        economies.put(server, new VillageEconomy(session.reservations()));
+        var economy = new VillageEconomy(session.reservations());
+        // План запросов изготавливает по настоящим рецептам верстака сервера; индекс строится при первом обращении.
+        economy.setRecipes(new net.aulcolonies.integration.fabric.VanillaRecipeBook(server));
+        economies.put(server, economy);
         developments.put(server, new VillageDevelopment());
         var pending = pendingChunks.remove(server);
         if (pending != null) pending.snapshot().forEach(ref -> {
