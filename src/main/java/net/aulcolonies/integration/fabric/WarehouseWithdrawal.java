@@ -1,5 +1,7 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.economy.TaskReservations;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.warehouse.WarehouseJournal;
@@ -127,6 +129,7 @@ final class WarehouseWithdrawal {
             }
             if (moved > 0) {
                 TaskReservations.consume(site.ledger(), site.owner(), itemId, moved);
+                journal.statistics().withdrawn(village.id(), level.getGameTime(), CitizenRoles.get(villager).orElse(Profession.UNASSIGNED), itemId, moved);
                 total += moved;
             }
         }

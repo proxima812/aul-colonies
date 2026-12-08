@@ -1,9 +1,12 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.aulcolonies.worldgen.WarehousePlanner.Box;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
@@ -80,7 +83,7 @@ final class WarehouseDelivery {
         if (target == null) return Result.FAILED;
         if (CitizenJob.close(villager, target, 2.5)) {
             var container = atDestination(level, target, village, warehouses);
-            if (container == null || !deposit(villager, container)) return Result.FAILED;
+            if (container == null || !deposit(level, villager, village, warehouses, container)) return Result.FAILED;
             CitizenJob.look(villager, target);
             villager.swing(InteractionHand.MAIN_HAND);
             target = null;
@@ -98,8 +101,8 @@ final class WarehouseDelivery {
 
     void clear() { target = null; }
 
-    /** Груз сверх нормы уходит в сундук; что не влезло, остаётся у жителя. */
-    private boolean deposit(Villager villager, Container container) {
+    /** Груз сверх нормы уходит в сундук; что не влезло, остаётся у жителя. Сданное попадает в суточную статистику. */
+    private boolean deposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, Container container) {
         var inventory = villager.getInventory();
         var kept = new HashMap<Item, Integer>();
         boolean delivered = false;
@@ -111,13 +114,16 @@ final class WarehouseDelivery {
             int keepHere = Math.min(before, Math.max(0, keep.applyAsInt(stack) - already));
             kept.put(stack.getItem(), already + keepHere);
             if (keepHere == before) continue;
+            var item = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             var moved = stack.split(before - keepHere);
             var rest = HopperBlockEntity.addItem(inventory, container, moved, null);
             if (!rest.isEmpty()) {
                 if (stack.isEmpty()) inventory.setItem(slot, rest);
                 else stack.grow(rest.getCount());
             }
-            delivered |= inventory.getItem(slot).getCount() < before;
+            int count = before - inventory.getItem(slot).getCount();
+            if (count > 0) warehouses.statistics().delivered(village.id(), level.getGameTime(), CitizenRoles.get(villager).orElse(Profession.UNASSIGNED), item, count);
+            delivered |= count > 0;
         }
         if (delivered) {
             inventory.setChanged();

@@ -172,7 +172,7 @@ public final class ReservationPersistenceGameTest {
                 helper.assertTrue(loaded.available() == expected && loaded.constructions().persistent() == expected,
                         "Schema 4 migration availability: " + kind + " / " + loaded.diagnostic());
                 if (expected) {
-                    helper.assertTrue(loaded.diagnostic().equals("migrated 4->5"), "Diagnostic: " + loaded.diagnostic());
+                    helper.assertTrue(loaded.diagnostic().equals("migrated 4->" + VillageSnapshot.SCHEMA_VERSION), "Diagnostic: " + loaded.diagnostic());
                     helper.assertTrue(loaded.reservations().saved().equals(reservations) && loaded.constructions().saved().isEmpty(),
                             "Migration must keep reservations and add no constructions");
                     helper.assertTrue(sha256(original).equals(sha256(Files.readAllBytes(backup))), "Backup must be byte-identical v4 (SHA-256)");
@@ -185,8 +185,8 @@ public final class ReservationPersistenceGameTest {
                 continue;
             }
             var data = NbtIo.readCompressed(file, NbtAccounter.create(1_048_576)).getCompound("data").orElseThrow();
-            helper.assertTrue(data.getIntOr("schemaVersion", -1) == 5 && data.getList("constructions").orElseThrow().isEmpty()
-                    && data.getList("reservations").orElseThrow().size() == 1, "Migration must write schema 5: " + data);
+            helper.assertTrue(data.getIntOr("schemaVersion", -1) == VillageSnapshot.SCHEMA_VERSION && data.getList("constructions").orElseThrow().isEmpty()
+                    && data.getList("reservations").orElseThrow().size() == 1, "Migration must write the current schema: " + data);
         }
         helper.succeed();
     }
