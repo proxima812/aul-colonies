@@ -190,6 +190,20 @@ public final class FeedingRule {
     }
 
     /**
+     * Осталась ли свободная кровать для поездки, жители которой — {@code batch}: пары уже готовых жителей вне поездки займут
+     * свободные кровати первыми, как в {@link #plan}. Курьер проверяет это перед каждой передачей еды: пока он шёл, кровать
+     * мог занять другой житель, а еда без кровати была бы съедена без ребёнка.
+     */
+    public static boolean bedLeft(List<Resident> residents, int freeBeds, Set<String> batch) {
+        Objects.requireNonNull(batch, "batch");
+        int ready = 0;
+        for (var resident : residents) {
+            if (resident.eligible() && resident.deficit() == 0 && !batch.contains(resident.id())) ready++;
+        }
+        return (long) freeBeds - ready / 2 >= 1;
+    }
+
+    /**
      * Сколько хлеба нужно, чтобы накормить всех, кого позволяют свободные кровати, если бы хлеба на складе было сколько
      * угодно: спрос плана запросов. Овощи не учитываются — курьер тоже берёт хлеб раньше овощей.
      */

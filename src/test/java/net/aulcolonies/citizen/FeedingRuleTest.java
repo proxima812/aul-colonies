@@ -150,6 +150,23 @@ class FeedingRuleTest {
     }
 
     @Test
+    void bedLeftCountsReadyPairsOutsideTheTrip() {
+        var trip = Set.of("a", "b");
+        // Пара «a», «b» ещё голодна, готовых вне поездки нет: одна свободная кровать — их.
+        assertTrue(FeedingRule.bedLeft(List.of(hungry("a"), hungry("b")), 1, trip));
+        // Первому из пары еда уже отдана: он в поездке и кровать не занимает.
+        assertTrue(FeedingRule.bedLeft(List.of(ready("a"), hungry("b")), 1, trip));
+        // Пока курьер шёл, готовой стала пара «r1», «r2» вне поездки: единственная кровать — её.
+        assertFalse(FeedingRule.bedLeft(List.of(ready("r1"), ready("r2"), ready("a"), hungry("b")), 1, trip));
+        assertTrue(FeedingRule.bedLeft(List.of(ready("r1"), ready("r2"), ready("a"), hungry("b")), 2, trip));
+        // Один готовой без пары кровать не занимает; дети и ждущие после рождения не считаются.
+        var child = new FeedingRule.Resident("child", false, false, 12, Map.of(), 8);
+        var waiting = new FeedingRule.Resident("waiting", true, true, 12, Map.of(), 8);
+        assertTrue(FeedingRule.bedLeft(List.of(ready("r1"), child, waiting, hungry("a")), 1, Set.of("a")));
+        for (int beds : new int[]{0, -3}) assertFalse(FeedingRule.bedLeft(List.of(hungry("a"), hungry("b")), beds, trip));
+    }
+
+    @Test
     void partialGiveNeverExceedsTheNeedByAWholeLoaf() {
         assertEquals(items(BREAD, 3), FeedingRule.partial(16, Map.of(BREAD, 3L)));
         assertEquals(items(BREAD, 1, CARROT, 2), FeedingRule.partial(6, Map.of(BREAD, 4L, CARROT, 2L)));
