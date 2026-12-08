@@ -8,7 +8,9 @@ import java.util.Objects;
 
 /**
  * Начальные нормы потребностей. Числа — стартовые значения для отладки, а не баланс:
- * еда на каждого жителя, запас брёвен на поселение и на жителя, плюс запросы стройки.
+ * еда на каждого жителя, запас брёвен на поселение и на жителя, плюс нехватка строек.
+ * Нормы — цели производства для плана запросов ({@link RequestPlanner}), а не резервы: запас ниже нормы порождает
+ * заказы, но задачи расходуют его свободно. Приоритеты — из таблицы поселения ({@link PriorityTable}).
  */
 public final class NeedPolicy {
     public static final long FOOD_PER_CITIZEN = 4;
@@ -17,26 +19,73 @@ public final class NeedPolicy {
     public static final int FOOD_PRIORITY = 300;
     public static final int WOOD_PRIORITY = 200;
     public static final int CONSTRUCTION_PRIORITY = 100;
+    /** Что засчитывается в норму еды. */
+    public static final ItemSpec FOOD_ITEMS = ItemSpec.category(ItemSpec.FOOD);
+    /** Что засчитывается в норму брёвен: тег, который добывает лесоруб ({@link ProducerCatalog#DEFAULT}). */
+    public static final ItemSpec WOOD_ITEMS = ItemSpec.tag("minecraft:logs");
+    /** Владельцы норм в запросах — те же имена, что у прежних резервов потребностей. */
+    public static final String FOOD_OWNER = NeedPlanner.OWNER_PREFIX + "food";
+    public static final String WOOD_OWNER = NeedPlanner.OWNER_PREFIX + "wood";
 
     private NeedPolicy() {}
 
+    /** Потребности с приоритетами по умолчанию. */
     public static List<Need> needs(int population, ItemCatalog catalog, Collection<MaterialRequest> construction) {
+        return needs(population, catalog, construction, PriorityTable.DEFAULTS);
+    }
+
+    /**
+     * Потребности поселения для отчёта {@link NeedPlanner}: нормы еды и брёвен и нехватка строек. Приоритет каждой —
+     * значение её категории в таблице поселения (приоритет внутри {@link MaterialRequest} не используется).
+     */
+    public static List<Need> needs(int population, ItemCatalog catalog, Collection<MaterialRequest> construction,
+                                   PriorityTable priorities) {
         Objects.requireNonNull(catalog, "catalog");
         Objects.requireNonNull(construction, "construction");
-        if (population < 0) throw new IllegalArgumentException("Population cannot be negative");
+        Objects.requireNonNull(priorities, "priorities");
+        requirePopulation(population);
         var result = new ArrayList<Need>();
         if (population > 0) {
-            result.add(new Need("food", NeedKind.FOOD, ItemFilter.of("еда", catalog::isFood),
-                    population * FOOD_PER_CITIZEN, FOOD_PRIORITY));
+            result.add(new Need("food", NeedKind.FOOD, ItemFilter.of("еда", item -> FOOD_ITEMS.matches(item, catalog)),
+                    foodNorm(population), priorities.priority(NeedKind.FOOD)));
         }
-        result.add(new Need("wood", NeedKind.WOOD, ItemFilter.of("брёвна", catalog::isWood),
-                WOOD_BASE + population * WOOD_PER_CITIZEN, WOOD_PRIORITY));
+        result.add(new Need("wood", NeedKind.WOOD, ItemFilter.of("брёвна", item -> WOOD_ITEMS.matches(item, catalog)),
+                woodNorm(population), priorities.priority(NeedKind.WOOD)));
         var ids = new HashSet<String>();
         for (var request : construction) {
             if (!ids.add(request.id())) throw new IllegalArgumentException("Duplicate material request: " + request.id());
-            result.add(request.toNeed());
+            var need = request.toNeed();
+            result.add(new Need(need.id(), need.kind(), need.filter(), need.count(), priorities.priority(NeedKind.CONSTRUCTION)));
         }
         result.sort(Need.ORDER);
         return List.copyOf(result);
+    }
+
+    /** Нормы запаса как запросы плана: еда (если есть жители) и брёвна. */
+    public static List<Request> norms(int population, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        requirePopulation(population);
+        var result = new ArrayList<Request>();
+        if (population > 0) {
+            result.add(Request.stockNorm(FOOD_OWNER, NeedKind.FOOD, FOOD_ITEMS, foodNorm(population), priorities.priority(NeedKind.FOOD)));
+        }
+        result.add(Request.stockNorm(WOOD_OWNER, NeedKind.WOOD, WOOD_ITEMS, woodNorm(population), priorities.priority(NeedKind.WOOD)));
+        return List.copyOf(result);
+    }
+
+    /** Запрос расхода из нехватки стройки: точный предмет, приоритет категории {@code CONSTRUCTION} поселения. */
+    public static Request request(MaterialRequest material, String requester, PriorityTable priorities) {
+        Objects.requireNonNull(material, "material");
+        Objects.requireNonNull(priorities, "priorities");
+        return Request.consume(requester, NeedKind.CONSTRUCTION, ItemSpec.item(material.itemId()), material.count(),
+                priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    private static long foodNorm(int population) { return population * FOOD_PER_CITIZEN; }
+
+    private static long woodNorm(int population) { return WOOD_BASE + population * WOOD_PER_CITIZEN; }
+
+    private static void requirePopulation(int population) {
+        if (population < 0) throw new IllegalArgumentException("Population cannot be negative");
     }
 }
