@@ -47,6 +47,8 @@ public final class CitizenController {
     /** Загруженные теги ролей: имя жителя могут сменить вне поселения, где нет периодического обхода. */
     private final Map<UUID, ResourceKey<Level>> labels = new LinkedHashMap<>();
     private final ConstructionSites constructions;
+    /** Заказы работ поселений: публикует план запросов (docs/ECONOMY_PLAN.md), читают работники. */
+    private final net.aulcolonies.economy.WorkOrderBoard orders = new net.aulcolonies.economy.WorkOrderBoard();
     private long tick;
 
     public CitizenController(AulConfig config, VillageManager villages, WarehouseJournal warehouses) {
@@ -65,6 +67,9 @@ public final class CitizenController {
 
     /** Стройки поселений, заданные оператором; задания открытых строек сохраняются (схема 5). */
     public ConstructionSites constructions() { return constructions; }
+
+    /** Доска заказов работ сессии (только память, пересчитывается планом запросов). */
+    public net.aulcolonies.economy.WorkOrderBoard orders() { return orders; }
 
     public void labelLoaded(ServerLevel level, Display.TextDisplay display) {
         if (display.getTags().contains(CitizenRoles.DISPLAY_MARKER)) labels.put(display.getUUID(), level.dimension());

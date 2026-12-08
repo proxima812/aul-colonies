@@ -1,0 +1,71 @@
+package net.aulcolonies.economy;
+
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.village.VillageId;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class WorkOrderBoardTest {
+    private static final VillageId VILLAGE = new VillageId(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+    private static final VillageId OTHER = new VillageId(UUID.fromString("00000000-0000-0000-0000-000000000002"));
+
+    private static WorkOrder order(String id, Profession profession, int priority) {
+        return new WorkOrder(id, profession, ItemSpec.item("minecraft:spruce_log"), 8, priority, "", "test");
+    }
+
+    @Test void ordersAreSortedByPriorityThenIdAndFilteredByProfession() {
+        var board = new WorkOrderBoard();
+        board.publish(VILLAGE, "plan", List.of(order("b", Profession.LUMBERJACK, 100), order("a", Profession.LUMBERJACK, 100),
+                order("c", Profession.LUMBERJACK, 300), order("d", Profession.FARMER, 500)));
+        assertEquals(List.of("c", "a", "b"), board.orders(VILLAGE, Profession.LUMBERJACK).stream().map(WorkOrder::id).toList());
+        assertEquals(List.of("d", "c", "a", "b"), board.orders(VILLAGE).stream().map(WorkOrder::id).toList());
+        assertTrue(board.orders(OTHER, Profession.LUMBERJACK).isEmpty());
+    }
+
+    @Test void publishReplacesOnlyTheSameSource() {
+        var board = new WorkOrderBoard();
+        board.publish(VILLAGE, "plan", List.of(order("a", Profession.LUMBERJACK, 1)));
+        board.publish(VILLAGE, "manual", List.of(order("m", Profession.LUMBERJACK, 2)));
+        board.publish(VILLAGE, "plan", List.of(order("b", Profession.LUMBERJACK, 3)));
+        assertEquals(List.of("b", "m"), board.orders(VILLAGE).stream().map(WorkOrder::id).toList());
+    }
+
+    @Test void emptyPublicationMakesTheVillageManaged() {
+        var board = new WorkOrderBoard();
+        assertFalse(board.managed(VILLAGE));
+        board.publish(VILLAGE, "plan", List.of());
+        assertTrue(board.managed(VILLAGE));
+        assertTrue(board.orders(VILLAGE).isEmpty());
+        board.clear(VILLAGE);
+        assertFalse(board.managed(VILLAGE));
+        assertFalse(WorkOrderSource.EMPTY.managed(VILLAGE));
+    }
+
+    @Test void rejectsDuplicateIdsAcrossSources() {
+        var board = new WorkOrderBoard();
+        board.publish(VILLAGE, "plan", List.of(order("a", Profession.LUMBERJACK, 1)));
+        assertThrows(IllegalArgumentException.class, () -> board.publish(VILLAGE, "manual", List.of(order("a", Profession.FARMER, 1))));
+        assertThrows(IllegalArgumentException.class, () -> board.publish(VILLAGE, "plan",
+                List.of(order("x", Profession.FARMER, 1), order("x", Profession.FARMER, 2))));
+        board.publish(OTHER, "manual", List.of(order("a", Profession.FARMER, 1)));
+        assertEquals(1, board.orders(OTHER).size());
+    }
+
+    @Test void workOrderValidation() {
+        assertThrows(IllegalArgumentException.class, () -> new WorkOrder(" ", Profession.FARMER, ItemSpec.item("minecraft:wheat"), 1, 1, "", ""));
+        assertThrows(IllegalArgumentException.class, () -> new WorkOrder("a", Profession.FARMER, ItemSpec.item("minecraft:wheat"), 0, 1, "", ""));
+    }
+
+    @Test void recipeNormalizesIngredients() {
+        var ingredient = new Recipe.Ingredient(List.of("minecraft:spruce_log", "minecraft:spruce_wood", "minecraft:spruce_log"), 1);
+        assertEquals(List.of("minecraft:spruce_log", "minecraft:spruce_wood"), ingredient.items());
+        assertTrue(ingredient.accepts("minecraft:spruce_wood"));
+        assertThrows(IllegalArgumentException.class, () -> new Recipe("r", "minecraft:spruce_planks", 4, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new Recipe.Ingredient(List.of(), 1));
+        assertTrue(RecipeBook.EMPTY.producing("minecraft:spruce_planks").isEmpty());
+    }
+}

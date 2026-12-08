@@ -50,6 +50,13 @@ public final class VillageEconomy {
         @Override public boolean isWood(String itemId) {
             return item(itemId).filter(item -> item.getDefaultInstance().is(ItemTags.LOGS)).isPresent();
         }
+
+        @Override public boolean inTag(String tagId, String itemId) {
+            var tag = Identifier.tryParse(tagId);
+            if (tag == null) return false;
+            var key = net.minecraft.tags.TagKey.create(Registries.ITEM, tag);
+            return item(itemId).filter(item -> item.getDefaultInstance().is(key)).isPresent();
+        }
     };
 
     /**
