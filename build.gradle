@@ -62,6 +62,21 @@ fabricApi {
 // Компилируем интеграционные тесты; запуск — только с gameTests/clientGameTests=true.
 check.dependsOn tasks.named('compileGametestJava')
 
+// Изоляция серверных Game Tests от настоящей сессии мода (docs/TESTING.md, «Изоляция прогона Game Test»): конфиг
+// прогона выключает автообнаружение поселений, иначе настоящая сессия берёт арены тестов под управление. Мир тестового
+// сервера создаётся заново: Loom его не удаляет, и реестр настоящей сессии переходил бы из прогона в прогон.
+def gameTestRunDir = layout.projectDirectory.dir('build/run/gameTest')
+def deleteGameTestWorld = tasks.register('deleteGameTestWorld', Delete) {
+    group = 'fabric'
+    delete gameTestRunDir.dir('world')
+}
+def copyGameTestConfig = tasks.register('copyGameTestConfig', Copy) {
+    group = 'fabric'
+    from 'src/gametest/config'
+    into gameTestRunDir.dir('config')
+}
+tasks.matching { it.name == 'runGameTest' }.configureEach { dependsOn deleteGameTestWorld, copyGameTestConfig }
+
 // Отдельные процессы сервера для проверки сохранения между запусками; только явный opt-in.
 def persistenceProbePhase = providers.gradleProperty('persistenceProbe')
 if (persistenceProbePhase.isPresent()) {
