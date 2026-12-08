@@ -29,6 +29,8 @@ import java.util.TreeMap;
 /**
  * План развития поселения в мире: раз в {@link #INTERVAL_TICKS} тиков применяет {@link HousingRule} к каждому активному
  * поселению и при решении {@code BUILD} выбирает участок ({@link VillagePlots}) и начинает стройку {@link #BLUEPRINT}.
+ * Нужду в доме передаёт {@link CitizenController#housingNeeded} как спрос на строителя: строителя назначает планировщик
+ * рабочей силы, стройка начинается на следующей проверке.
  * Читает только загруженные чанки и сущности; принудительной загрузки нет. Последнее решение хранится в памяти для
  * {@code /aul village plan}; сами решения не сохраняются — после рестарта они вычисляются заново.
  */
@@ -41,14 +43,25 @@ public final class VillageDevelopment {
 
     private final Map<VillageId, Plan> plans = new LinkedHashMap<>();
     private long ticks;
+    private int intervalTicks = INTERVAL_TICKS;
 
     public Optional<Plan> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
 
+    /**
+     * Тестовый параметр: проверка раз в {@code ticks} тиков вместо {@link #INTERVAL_TICKS}, чтобы Game Test полного
+     * цикла не ждал по минуте между решениями. Мод его не вызывает: в игре интервал всегда {@link #INTERVAL_TICKS}.
+     */
+    public void intervalForTests(int ticks) {
+        if (ticks < 1 || ticks > INTERVAL_TICKS) throw new IllegalArgumentException("Interval must be 1.." + INTERVAL_TICKS);
+        intervalTicks = ticks;
+    }
+
     public void tick(MinecraftServer server, ServerSession session, VillageEconomy economy) {
-        if (++ticks % INTERVAL_TICKS != 0) return;
+        if (++ticks % intervalTicks != 0) return;
         if (!session.citizens().enabled() || !session.villages().writable() || !session.warehouses().writable()) return;
         for (var village : session.villages().villages()) {
             if (village.state() == VillageState.ACTIVE) evaluate(server, session, economy, village);
+            else session.citizens().housingNeeded(village.id(), false);
         }
     }
 
@@ -63,7 +76,15 @@ public final class VillageDevelopment {
         boolean builder = residents.stream().anyMatch(villager -> CitizenRoles.get(villager).orElse(null) == Profession.BUILDER);
         var input = new HousingRule.Input(siteOpen, builder, loaded, residents.size(), loaded ? beds(level, village) : 0);
         var decision = HousingRule.decide(input);
-        String detail = decision == HousingRule.Decision.BUILD ? build(server, level, session, economy, village) : "";
+        // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
+        session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input));
+        String detail = switch (decision) {
+            case BUILD -> build(server, level, session, economy, village);
+            case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
+                    ? "квота строителей citizens.buildersPerVillage = 0: дом не будет начат"
+                    : "строителя назначит планировщик рабочей силы; стройка начнётся на следующей проверке";
+            default -> "";
+        };
         var plan = new Plan(level == null ? 0 : level.getGameTime(), input, decision, detail);
         plans.put(village.id(), plan);
         return plan;
