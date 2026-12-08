@@ -102,6 +102,15 @@ public final class BuilderGameTest {
             }
             helper.assertTrue(world.economy.ledger(world.village.id()).reservations().isEmpty(), "Reservations must be released");
             helper.assertTrue(world.economy.construction(world.village.id()).isEmpty(), "Construction requests must be cleared");
+            // Суточная статистика совпадает со сверкой: взято со склада минус сдано обратно = ушло в дом.
+            var statistics = world.session.warehouses().statistics().summary(world.village.id(), helper.getLevel().getGameTime(),
+                    net.aulcolonies.economy.EconomyStatistics.DAYS);
+            var net = new TreeMap<String, Long>();
+            statistics.items().forEach(line -> net.put(line.item(), line.withdrawn() - line.delivered()));
+            var spent = new TreeMap<String, Long>();
+            world.cottage.materials().items().forEach((item, count) -> spent.put(item, (long) count));
+            helper.assertTrue(net.equals(spent) && statistics.withdrawnBySource().keySet().equals(Set.of("builder")),
+                    "Withdrawal statistics must match the spent materials: " + statistics);
         });
     }
 

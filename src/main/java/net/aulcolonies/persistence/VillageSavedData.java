@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.construction.ConstructionJournal;
 import net.aulcolonies.economy.ReservationJournal;
+import net.aulcolonies.economy.VillagePriorities;
 import net.aulcolonies.village.VillageManager;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.SharedConstants;
@@ -30,19 +31,22 @@ public final class VillageSavedData extends SavedData {
     public static final String ID = "aul_colonies_villages";
     private static final long MAX_NBT_BYTES = 32L * 1024 * 1024;
     private static final Codec<VillageSavedData> CODEC = VillageSnapshot.CODEC.xmap(VillageSavedData::new,
-            data -> VillageSnapshot.of(data.manager, data.warehouses, data.reservations, data.constructions));
+            data -> VillageSnapshot.of(data.manager, data.warehouses, data.reservations, data.constructions, data.priorities));
     private static final SavedDataType<VillageSavedData> TYPE = new SavedDataType<>(ID,
             () -> new VillageSavedData(new VillageSnapshot(VillageSnapshot.SCHEMA_VERSION, List.of())), CODEC, null);
     private final VillageManager manager;
     private final WarehouseJournal warehouses;
     private final ReservationJournal reservations;
     private final ConstructionJournal constructions;
+    private final VillagePriorities priorities;
 
     private VillageSavedData(VillageSnapshot snapshot) {
         manager = new VillageManager(this::setDirty, true);
         warehouses = new WarehouseJournal(this::setDirty, true);
         reservations = new ReservationJournal(this::setDirty, true);
         constructions = new ConstructionJournal(this::setDirty, true);
+        // VillagePriorities вызывает onChange только при фактическом изменении значения.
+        priorities = new VillagePriorities(this::setDirty);
         snapshot.villages().forEach(manager::register);
         snapshot.warehousePlans().forEach(warehouses::importPlan);
         for (var container : snapshot.containers()) {
@@ -52,6 +56,8 @@ public final class VillageSavedData extends SavedData {
         }
         snapshot.reservations().forEach(reservations::restore);
         snapshot.constructions().forEach(constructions::restore);
+        snapshot.priorities().forEach(saved -> priorities.restore(saved.village(), saved.values()));
+        snapshot.statistics().forEach(warehouses.statistics()::restore);
         setDirty(false);
     }
 
@@ -88,15 +94,19 @@ public final class VillageSavedData extends SavedData {
                     if (version < 2 && payload.contains("warehousePlans")) throw new IOException("Schema 1 contains unexpected warehouse plans");
                     if (version < 3 && payload.contains("containers")) throw new IOException("Schema " + version + " contains unexpected containers");
                     if (version < 4 && payload.contains("reservations")) throw new IOException("Schema " + version + " contains unexpected reservations");
-                    if (payload.contains("constructions")) throw new IOException("Schema " + version + " contains unexpected constructions");
+                    if (version < 5 && payload.contains("constructions")) throw new IOException("Schema " + version + " contains unexpected constructions");
+                    if (payload.contains("priorities")) throw new IOException("Schema " + version + " contains unexpected priorities");
+                    if (payload.contains("statistics")) throw new IOException("Schema " + version + " contains unexpected statistics");
                     var codec = switch (version) {
                         case 1 -> VillageSnapshot.LEGACY_CODEC;
                         case 2 -> VillageSnapshot.V2_CODEC;
                         case 3 -> VillageSnapshot.V3_CODEC;
-                        default -> VillageSnapshot.V4_CODEC;
+                        case 4 -> VillageSnapshot.V4_CODEC;
+                        default -> VillageSnapshot.V5_CODEC;
                     };
                     var previous = codec.parse(NbtOps.INSTANCE, payload).getOrThrow();
-                    // Последовательные шаги n→n+1: 1→2 пустой журнал складов, 2→3 пустые контейнеры, 3→4 пустые резервы, 4→5 пустые стройки.
+                    // Последовательные шаги n→n+1: 1→2 пустой журнал складов, 2→3 пустые контейнеры, 3→4 пустые резервы,
+                    // 4→5 пустые стройки, 5→6 пустые приоритеты и статистика.
                     for (int step = version + 1; step <= VillageSnapshot.SCHEMA_VERSION; step++) previous = previous.upgradedTo(step);
                     backup(path, original, version);
                     snapshot = previous;
@@ -114,11 +124,11 @@ public final class VillageSavedData extends SavedData {
             if (migrated) ModConstants.LOGGER.info("[AUL Colonies] Migrated village schema {} -> {}; backup: {}",
                     migratedFrom, VillageSnapshot.SCHEMA_VERSION, backupPath(path, migratedFrom));
             return new Loaded(data.manager, true, migrated ? "migrated " + migratedFrom + "->" + VillageSnapshot.SCHEMA_VERSION : "ready",
-                    data.warehouses, data.reservations, data.constructions);
+                    data.warehouses, data.reservations, data.constructions, data.priorities);
         } catch (IOException | RuntimeException e) {
             ModConstants.LOGGER.error("[AUL Colonies] Village persistence protected; original file untouched: {}", e.toString());
             return new Loaded(new VillageManager(() -> {}, false), false, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(),
-                    new WarehouseJournal(() -> {}, false), new ReservationJournal(), new ConstructionJournal());
+                    new WarehouseJournal(() -> {}, false), new ReservationJournal(), new ConstructionJournal(), new VillagePriorities());
         }
     }
 
@@ -139,7 +149,10 @@ public final class VillageSavedData extends SavedData {
         if (!Arrays.equals(original, Files.readAllBytes(path))) throw new IOException("Village data changed during migration");
     }
 
-    /** {@code reservations} и {@code constructions} в защитном режиме — журналы только в памяти, файл не меняется. */
+    /**
+     * {@code reservations}, {@code constructions} и {@code priorities} в защитном режиме — только в памяти сессии, файл не меняется.
+     * Суточная статистика — {@code warehouses().statistics()}.
+     */
     public record Loaded(VillageManager villages, boolean available, String diagnostic, WarehouseJournal warehouses,
-                         ReservationJournal reservations, ConstructionJournal constructions) {}
+                         ReservationJournal reservations, ConstructionJournal constructions, VillagePriorities priorities) {}
 }

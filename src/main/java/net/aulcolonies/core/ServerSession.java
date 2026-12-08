@@ -30,7 +30,10 @@ public record ServerSession(AulConfig config, VillageManager villages, boolean p
                          ReservationJournal reservations, ConstructionJournal constructions) {
         this(config, villages, persistenceAvailable, diagnostic, warehouses, reservations, constructions, new VillagePriorities());
     }
-    /** {@code priorities} — приоритеты категорий по поселениям; пока только в памяти сессии (сохранение — схема 6). */
+    /**
+     * {@code priorities} — приоритеты категорий по поселениям. Из {@code VillageSavedData} приходят сохраняемые (схема 6);
+     * конструкторы без этого параметра создают приоритеты только в памяти сессии.
+     */
     public ServerSession(AulConfig config, VillageManager villages, boolean persistenceAvailable, String diagnostic, WarehouseJournal warehouses,
                          ReservationJournal reservations, ConstructionJournal constructions, VillagePriorities priorities) {
         this(config, villages, persistenceAvailable, diagnostic, new VillageDiscovery(config, villages), warehouses, new WarehouseMonitor(config, villages, warehouses),

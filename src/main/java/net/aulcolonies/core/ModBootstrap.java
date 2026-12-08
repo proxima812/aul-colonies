@@ -35,7 +35,7 @@ public final class ModBootstrap {
         this(config, version, minecraftVersion, server -> {
             var loaded = VillageSavedData.open(server);
             return new ServerSession(config, loaded.villages(), loaded.available(), loaded.diagnostic(), loaded.warehouses(), loaded.reservations(),
-                    loaded.constructions());
+                    loaded.constructions(), loaded.priorities());
         });
     }
 

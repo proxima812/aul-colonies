@@ -26,6 +26,7 @@
       "net.aulcolonies.SettlementContainerGameTest",
       "net.aulcolonies.RoleTagGameTest",
       "net.aulcolonies.ReservationPersistenceGameTest",
+      "net.aulcolonies.PriorityStatisticsGameTest",
       "net.aulcolonies.VillagePlotGameTest",
       "net.aulcolonies.VillageDevelopmentGameTest"
     ],

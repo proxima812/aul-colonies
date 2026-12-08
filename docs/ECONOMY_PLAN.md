@@ -80,7 +80,7 @@
 | `CitizenController#orders()` | доска заказов сессии (только память) |
 | `economy/Recipe`, `RecipeBook` | рецепт в чистой модели (входы — группы взаимозаменяемых предметов) и книга рецептов; `RecipeBook.EMPTY` до появления адаптера |
 | `economy/PriorityTable`, `VillagePriorities` | приоритеты категорий 0..1000 и переопределения по поселениям |
-| `ServerSession#priorities()` | приоритеты сессии; пока только в памяти, сохранение — задача A19 |
+| `ServerSession#priorities()` | приоритеты сессии; сохраняются в схеме 6 (A19), тестовые сессии — только в памяти |
 
 Проверки контрактов: unit `ItemSpecTest`, `WorkOrderBoardTest`, `PriorityTableTest`.
 
@@ -94,7 +94,7 @@
 | **A16** роли по спросу и полный цикл жилья | `WorkforcePlanner`, автоматический строитель, закрепление ролей, назначенных командой, квота строителей в конфиге | `citizen/*`, `CitizenController` (назначение), `config/*`, `HousingRule`, `VillageDevelopment` | Game Test полного цикла через настоящий `ModBootstrap.tick` без команд: нет кроватей → строитель назначен → дом построен → кровати → `ENOUGH_BEDS` |
 | **A17** ремесленник и настоящие рецепты | роль `CRAFTER`, `VanillaRecipeBook`, `CraftingWork` по заказам `CRAFTER`, обобщённый забор со склада | `Profession`, переводы, `CitizenJob.create`, `WarehouseWithdrawal`, новые классы | Game Tests: доски, плиты, дверь (форменный рецепт), факелы; чужие резервы не тронуты; сверка суммы |
 | **A18** лесоруб по заказам | выбор породы по заказу, простой без заказов в управляемом поселении, прежнее поведение в неуправляемом | `LumberjackWork`, `CitizenJob.create` | Game Tests: заказ ели — рубится ель, дуб цел; управляемое без заказов — не рубит; прежние тесты лесоруба зелёные. **Сделано в ветке `t3/a18-lumberjack-work-orders` (2026-12-08):** лесоруб уже читает доску `CitizenController#orders()`, 6 сценариев `LumberjackOrdersGameTest`, прежние 15 сценариев лесоруба без правок ([отчёт](VILLAGE_CORE_RUNTIME_REPORT.md#лесоруб-по-заказам-работ-a18)) |
-| **A19** сохранение приоритетов и статистика | схема 6 (переопределения приоритетов и суточная статистика добычи и расхода), миграция 5→6, `/aul village priority`, `/aul village stats` | `persistence/*`, `ServerSession`/`ModBootstrap` (подключение), новые команды, однострочные вызовы статистики в доставке и заборе | unit round-trip и миграция; Game Test: приоритет переживает рестарт, статистика совпадает со сверкой предметов |
+| **A19** сохранение приоритетов и статистика — **готово** в ветке `t3/persist-priorities-daily-economy-stats` (2026-12-08) | схема 6 (переопределения приоритетов и суточная статистика добычи и расхода), миграция 5→6, `/aul village priority`, `/aul village stats` | `persistence/*`, `ServerSession`/`ModBootstrap` (подключение), новые команды, однострочные вызовы статистики в доставке и заборе; статистика — `economy/EconomyStatistics`, доступ через `WarehouseJournal.statistics()` | unit round-trip и миграция; Game Test: приоритет переживает рестарт, статистика совпадает со сверкой предметов. Итог: 176 unit-тестов, 66 из 66 серверных Game Test в двух прогонах; [PERSISTENCE.md](PERSISTENCE.md#приоритеты-и-статистика-схема-6) |
 
 Подключение после слияния волны 3 (делает координатор): `VanillaRecipeBook` → план A15; заказы `CRAFTER` → ремесленник A17; заказы `LUMBERJACK` → лесоруб A18.
 

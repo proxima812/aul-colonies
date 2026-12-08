@@ -56,7 +56,7 @@ class ConstructionPersistenceTest {
         assertEquals(json, encode(snapshot(backward)), "Order of starts must not change the file");
         var parsed = VillageSnapshot.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
         assertEquals(List.of(home(), other()), parsed.constructions());
-        assertEquals(5, json.get("schemaVersion").getAsInt());
+        assertEquals(VillageSnapshot.SCHEMA_VERSION, json.get("schemaVersion").getAsInt());
     }
 
     @Test void dirtyOnlyForActualChanges() {
