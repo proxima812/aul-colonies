@@ -1,5 +1,39 @@
 # Изученные решения сторонних проектов
 
+## Фермер: выбор культуры — 2026-12-08
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`, только `src/main/java`:
+
+- [EntityAIWorkFarmer.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/agriculture/EntityAIWorkFarmer.java): `prepareForFarming` (~стр. 209), `canGoPlanting` (~337), `workAtField` (~517), `plantCrop` (~747), `findHarvestableSurface` (~782), константа `MAX_BLOCKS_MINED`;
+- [FarmField.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildingextensions/FarmField.java): поле `seed`, `getSeed`/`setSeed`, стадии `EMPTY → HOED → PLANTED`;
+- [FarmFieldUpdateSeedMessage.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/network/messages/server/colony/building/fields/FarmFieldUpdateSeedMessage.java) и окно поля [WindowField.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/client/gui/containers/WindowField.java) (`setSeed`, ~210);
+- [BuildingFarmer.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingFarmer.java): `getRequiredItemsAndAmount` (~127), `canEat` (~144), `FarmerFieldsModule.canAssignExtensionOverride` (~299), `CraftingModule.getAdditionalRecipesForDisplayPurposesOnly` (~379);
+- выбор поля — [BuildingExtensionsModule.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/BuildingExtensionsModule.java) (`getExtensionToWorkOn`, ~136).
+
+Как это устроено в MineColonies:
+
+- **Культуру задаёт игрок.** У каждого поля (пугала) одно семя `FarmField.seed`. Меняет его только окно поля: `WindowField.setSeed` отправляет `FarmFieldUpdateSeedMessage`. Поле без семени нельзя назначить фермеру (`canAssignExtensionOverride`).
+- **Запросы колонии на выбор не влияют.** Других вызовов `setSeed`, кроме окна и чтения NBT, в коде нет. В `core/colony/requestsystem` нет ни упоминаний полей и фермера, ни резолвера «вырастить культуру».
+- **Поле обрабатывается целиком, по стадиям:** вспахать (`FARMER_HOE`) → посадить семя поля (`FARMER_PLANT`) → собрать созревшее (`FARMER_HARVEST`). Клетки обходятся кольцами от пугала (`nextValidCell`). Поля фермера перебираются по очереди: сначала непроверенные, затем давно проверенные (`getExtensionToWorkOn`).
+- **Семена.** Если семени поля нет в инвентаре, фермер идёт в хижину и создаёт запрос на стопку семян: `checkIfRequestForItemExistOrCreateAsync(seeds, 64, 1)`. Закрывает его склад, курьер или игрок. Хижина держит по стопке семени каждого поля (`getRequiredItemsAndAmount`). Семена полей и пшеницу фермер не ест (`canEat`).
+- **Сдача и удобрения.** Урожай сдаётся после 64 действий (`MAX_BLOCKS_MINED`) или в конце прохода поля. Компост и костная мука доращивают незрелые культуры (`findHarvestableSurface`).
+- «Рецепты» фермера из таблиц добычи культур (`getAdditionalRecipesForDisplayPurposesOnly`) нужны только для показа в JEI.
+
+Что взяли:
+
+- Сажается определённая культура, а не первое семя из инвентаря. У нас это культура заказа, а без него — та же культура, что собрана на этой грядке.
+- Фермер держит запас семян (у нас прежние 16 каждого вида).
+
+Что сделали иначе и почему:
+
+- **Культуру выбирает план поселения** через заказы `FARMER`, а не игрок. Цель волны 4 — сажать то, что нужно поселению. Полей с пугалом и интерфейса у нас нет.
+- **Решение принимается на каждой освободившейся грядке.** Поле перестраивается под спрос постепенно, созревшее не срезается раньше времени.
+- **Поле не переключается целиком.** Растущие культуры и груз в руках засчитываются заказу. Новых грядок под культуру сажается не больше, чем не хватает до количества заказа. Без заказов на месте собранного сажается та же культура — как у поля с постоянным семенем.
+- **За семенами фермер не ходит и запросов на них не создаёт.** Наши запросы пересчитываются из остатков, а семена — продукция самого фермера (`ProducerCatalog`), поэтому план не просит их у игрока. Нехватка семян видна в этапе работы: «нет семян для заказа …». Забор семян со склада — предложение на будущее ([ограничения A21](VILLAGE_CORE_RUNTIME_REPORT.md#фермер-по-заказам-работ-a21)).
+- **Удобрений нет:** костной муки поселение пока не добывает.
+
+Код MineColonies (GPL-3.0) не копировался.
+
 ## Лесоруб: выбор породы — 2026-12-08
 
 Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`: [EntityAIWorkLumberjack.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIWorkLumberjack.java) (`decide`, `findTrees`, `findTree`, `setNewTree`, `plantSapling`, `isCorrectSapling`, константы `SEARCH_RANGE`, `MAX_BLOCKS_MINED`, `WAIT_BEFORE_SEARCH`), [BuildingLumberjack.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingLumberjack.java) (настройки `REPLANT`, `RESTRICT`, `DEFOLIATE`, `getRequiredItemsAndAmount`), модуль `ITEMLIST_SAPLING` в [BuildingModules.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/BuildingModules.java), [PathJobFindTree.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/pathfinding/pathjobs/PathJobFindTree.java) и [Tree.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/util/Tree.java) (`checkTree`, `supposedToCut`, `calcSapling`, `getSaplingsForLeaf`).
