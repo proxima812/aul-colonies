@@ -142,10 +142,12 @@ public final class CitizenController {
     List<WorkforcePlanner.Demand> demand(VillageId village, int adults) {
         var quotas = config.citizens();
         boolean managed = orders.managed(village);
-        boolean builder = constructions.active(village) != null || housingNeeded.contains(village);
+        var site = constructions.active(village);
+        // R4: открытой стройке — по строителю на каждые сто оставшихся шагов; нужде в доме без стройки — один.
+        int builders = site != null ? site.buildersWanted() : housingNeeded.contains(village) ? 1 : 0;
         int lumberjacks = WorkforcePlanner.quota(quotas.lumberjacksPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
         int farmers = WorkforcePlanner.quota(quotas.farmersPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
-        return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, worker(quotas.buildersPerVillage(), adults)),
+        return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builders, worker(quotas.buildersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
                         worker(quotas.craftersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0), worker(quotas.couriersPerVillage(), adults)),

@@ -58,8 +58,12 @@ final class BuildSite implements WarehouseWithdrawal.Task {
     private State state = State.ACTIVE;
     private String reason = "";
     private int cursor;
-    private UUID builder;
-    private long builderSeen;
+    /** Строители стройки (R4) и когда каждый был виден; захват истекает через {@link #CLAIM_TIMEOUT} тиков. */
+    private final Map<UUID, Long> builders = new java.util.LinkedHashMap<>();
+    /** Шаг, который сейчас делает каждый строитель: другие строители берут следующие шаги того же этапа. */
+    private final Map<UUID, Integer> held = new java.util.HashMap<>();
+    /** Незавершённых шагов на последней сверке резерва — для спроса на строителей. */
+    private int remainingSteps;
     private SortedMap<String, Long> missing = new TreeMap<>();
 
     BuildSite(VillageId village, String dimension, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
@@ -153,6 +157,27 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         return new Bounds(origin, origin.offset(size.x(), size.y(), size.z()));
     }
 
+    /**
+     * Шаг для строителя {@code villager} (R4): первый незавершённый шаг этапа первого незавершённого шага, который не делает
+     * другой строитель. Этапы не перескакиваются (опоры раньше навесных блоков); если все шаги этапа заняты, строитель
+     * помогает с первым. {@code -1} — стройка готова.
+     */
+    int next(ServerLevel level, Villager villager) {
+        int first = next(level);
+        if (first < 0) return first;
+        var stage = steps.get(first).stage();
+        var others = new java.util.HashSet<Integer>();
+        held.forEach((id, index) -> { if (!id.equals(villager.getUUID()) && builders.containsKey(id)) others.add(index); });
+        int chosen = first;
+        for (int index = first; index < steps.size() && steps.get(index).stage() == stage; index++) {
+            if (others.contains(index) || done(level, steps.get(index))) continue;
+            chosen = index;
+            break;
+        }
+        held.put(villager.getUUID(), chosen);
+        return chosen;
+    }
+
     /** Первый незавершённый шаг; сначала от последней позиции, затем полный проход — блок могли сломать позади. */
     int next(ServerLevel level) {
         int found = BuildProgress.next(steps, cursor, step -> done(level, step));
@@ -177,6 +202,7 @@ final class BuildSite implements WarehouseWithdrawal.Task {
             long rest = count - carried.getOrDefault(item, 0);
             if (rest > 0) want.put(item, rest);
         });
+        remainingSteps = steps.size() - completed(level);
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, journal));
         missing = new TreeMap<>(TaskReservations.sync(ledger(), owner(), NeedPolicy.CONSTRUCTION_PRIORITY, want, stock, this::placeholder));
         var requests = new ArrayList<MaterialRequest>();
@@ -208,22 +234,33 @@ final class BuildSite implements WarehouseWithdrawal.Task {
             if (entry.owner().equals(placeholder(entry.itemId()))) ledger().release(entry.id());
         }
         economy.submitConstruction(village, List.of());
-        builder = null;
+        builders.clear();
+        held.clear();
     }
 
-    /** Один строитель на стройку; захват освобождается, если владелец не появлялся {@link #CLAIM_TIMEOUT} тиков. */
+    /** Строителей на одной стройке не больше этого числа (R4); их число ограничивает и квота профессии. */
+    static final int MAX_BUILDERS = 4;
+    /** Шагов на одного строителя при расчёте спроса: стройка из 300 шагов просит до трёх строителей. */
+    static final int STEPS_PER_BUILDER = 100;
+
+    /** Захват места строителя; захват освобождается, если строитель не появлялся {@link #CLAIM_TIMEOUT} тиков. */
     boolean claim(Villager villager, long now) {
-        if (builder != null && !builder.equals(villager.getUUID()) && now - builderSeen <= CLAIM_TIMEOUT) return false;
-        builder = villager.getUUID();
-        builderSeen = now;
+        builders.entrySet().removeIf(entry -> !entry.getKey().equals(villager.getUUID()) && now - entry.getValue() > CLAIM_TIMEOUT);
+        held.keySet().retainAll(builders.keySet());
+        if (!builders.containsKey(villager.getUUID()) && builders.size() >= MAX_BUILDERS) return false;
+        builders.put(villager.getUUID(), now);
         return true;
     }
 
     void unclaim(Villager villager) {
-        if (villager.getUUID().equals(builder)) builder = null;
+        builders.remove(villager.getUUID());
+        held.remove(villager.getUUID());
     }
 
-    UUID builder() { return builder; }
+    /** Сколько строителей нужно стройке: один на {@link #STEPS_PER_BUILDER} оставшихся шагов, от одного до {@link #MAX_BUILDERS}. */
+    int buildersWanted() {
+        return Math.max(1, Math.min(MAX_BUILDERS, Math.ceilDiv(Math.max(1, remainingSteps), STEPS_PER_BUILDER)));
+    }
 
     static String itemId(net.minecraft.world.item.Item item) { return BuiltInRegistries.ITEM.getKey(item).toString(); }
 }

@@ -101,7 +101,7 @@ final class BuilderWork implements CitizenJob {
     private void build(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
         if (site == null) { stage = Stage.IDLE; return; }
         if (!site.loaded(level)) { wait(villager, now, "площадка не загружена"); return; }
-        int index = site.next(level);
+        int index = site.next(level, villager);
         if (index < 0) { finish(level, villager, village, warehouses); return; }
         if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) {
             wait(villager, now, "mob_griefing=false: строитель не меняет блоки");
