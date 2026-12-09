@@ -38,6 +38,7 @@ public final class FabricEventHandlers {
         ZoneBanners.register();
         // Прилавок склада: Shift+ПКМ пустой рукой по сундуку склада — ванильное окно торговли (P5).
         VillageMarket.register(bootstrap);
+        VillageMarket.registerSync();
         // Репутация игрока у каждой деревни (P6).
         VillageReputation.register(bootstrap);
         // Переселение жителей в деревни со свободными кроватями и едой.

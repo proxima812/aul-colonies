@@ -48,7 +48,10 @@ public final class MarketPlan {
         return plan(wanted, surplus, chest, room, maxStack, 1.0);
     }
 
-    /** {@code sellMultiplier} — скидка репутации: партия продажи за изумруд умножается (не меньше 1, не больше стопки). */
+    /**
+     * {@code sellMultiplier} — скидка репутации: партия продажи за изумруд умножается (не меньше 1, не больше стопки);
+     * {@code 0} — деревня не продаёт (изгой).
+     */
     public static List<Offer> plan(Map<String, Long> wanted, Map<String, Long> surplus, Map<String, Long> chest,
                                    Map<String, Long> room, ToIntFunction<String> maxStack, double sellMultiplier) {
         var offers = new ArrayList<Offer>();
@@ -64,7 +67,7 @@ public final class MarketPlan {
         long emeraldRoom = room.getOrDefault(EMERALD, 0L);
         var sells = surplus.entrySet().stream().filter(entry -> exact(entry.getKey()) && !entry.getKey().equals(EMERALD))
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).toList();
-        for (var entry : sells) {
+        for (var entry : sellMultiplier <= 0 ? List.<Map.Entry<String, Long>>of() : sells) {
             int stack = maxStack.applyAsInt(entry.getKey());
             int batch = (int) Math.min(stack, Math.max(1, Math.floor(sellBatch(stack) * sellMultiplier)));
             long available = Math.min(entry.getValue(), chest.getOrDefault(entry.getKey(), 0L));

@@ -75,16 +75,12 @@ public final class VillageMarket implements Merchant {
             if (found.isEmpty()) return InteractionResult.PASS;
             var village = found.get().village();
             int score = VillageReputation.get(viewer, village.id());
-            if (!net.aulcolonies.village.Reputation.trades(score)) {
-                viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id())
-                        + PlayerText.t(viewer, ": деревня не торгует с изгоями.", ": the village does not trade with outcasts.")));
-                return InteractionResult.SUCCESS;
-            }
             var market = new VillageMarket(level, bootstrap, village, found.get().pair(), pos);
             // Заработок на стройке (P7) выплачивается здесь же, изумрудами из этого сундука.
             var chest = market.container();
             if (chest != null) PlayerWork.pay(viewer, village, chest);
-            market.sellMultiplier = net.aulcolonies.village.Reputation.sellMultiplier(score);
+            // Изгою деревня ничего не продаёт, но покупает у него нужное и платит заработанное (P6).
+            market.sellMultiplier = net.aulcolonies.village.Reputation.trades(score) ? net.aulcolonies.village.Reputation.sellMultiplier(score) : 0;
             market.refresh();
             if (market.offers.isEmpty()) {
                 viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id()) + PlayerText.t(viewer,
@@ -92,9 +88,39 @@ public final class VillageMarket implements Merchant {
                 return InteractionResult.SUCCESS;
             }
             market.setTradingPlayer(viewer);
+            OPEN.add(market);
             market.openTradingScreen(viewer, Component.literal(PlayerText.t(viewer, "Склад ", "Warehouse ") + PlayerText.village(viewer, village.id())), 1);
             return InteractionResult.SUCCESS;
         });
+    }
+
+    /** Открытые окна прилавков: их предложения сверяются с сундуком каждый тик (см. {@link #sync}). */
+    private static final java.util.List<VillageMarket> OPEN = new java.util.ArrayList<>();
+
+    /**
+     * Ванильное окно выдаёт товар раньше, чем {@link #notifyTrade} спишет его со склада, поэтому предложения держатся в
+     * согласии с сундуком: если его содержимое изменилось (курьер, другой игрок, воронка), предложения пересчитываются в том же
+     * тике и окно получает новые числа. Остаётся только окно в пределах одного тика.
+     */
+    public static void registerSync() {
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+            OPEN.removeIf(market -> !(market.trader instanceof ServerPlayer player) || player.isRemoved()
+                    || !(player.containerMenu instanceof MerchantMenu) || market.level.getServer() != server);
+            for (var market : OPEN) market.sync();
+        });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> OPEN.clear());
+    }
+
+    private Map<String, Long> seen = Map.of();
+
+    private void sync() {
+        var container = container();
+        var now = container == null ? Map.<String, Long>of() : contents(container);
+        if (now.equals(seen)) return;
+        refresh();
+        if (trader instanceof ServerPlayer player && player.containerMenu instanceof MerchantMenu menu) {
+            player.sendMerchantOffers(menu.containerId, offers, 1, 0, false, false);
+        }
     }
 
     /** Сундук склада поселения в точке: чей он и какая пара. */
@@ -129,8 +155,18 @@ public final class VillageMarket implements Merchant {
         var session = bootstrap.session(level.getServer());
         if (container == null || economy.isEmpty() || session.isEmpty()) return;
         var snapshot = economy.get().requests().plan(village.id());
-        var chest = contents(container);
-        Map<String, Long> wanted = snapshot.map(value -> (Map<String, Long>) value.plan().player()).orElse(Map.of());
+        var chest = new HashMap<>(contents(container));
+        seen = Map.copyOf(chest);
+        // Платить можно только свободными изумрудами: изумруды на счетах игроков (P8) и в резервах задач не трогаются.
+        var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, session.get().warehouses()));
+        long payable = Math.max(0, stock.getOrDefault(MarketPlan.EMERALD, 0L) - economy.get().ledger(village.id()).reserved(MarketPlan.EMERALD));
+        chest.put(MarketPlan.EMERALD, Math.min(chest.getOrDefault(MarketPlan.EMERALD, 0L), payable));
+        // Инструменты и прочее с износом деревня у игрока не покупает: шаблон сделки не различает изношенный предмет.
+        var wanted = new TreeMap<String, Long>();
+        snapshot.ifPresent(value -> value.plan().player().forEach((id, count) -> {
+            var item = item(id);
+            if (item != null && !new ItemStack(item).isDamageableItem()) wanted.put(id, count);
+        }));
         var ids = new java.util.HashSet<>(wanted.keySet());
         ids.add(MarketPlan.EMERALD);
         var room = room(container, ids);
