@@ -155,6 +155,7 @@ public final class VillageRequests {
             session.citizens().tradeNeeded(village.id(), VillageTrade.find(level, session, economy, village).isPresent());
         }
         afterPublish(session, village, report.ledger(), plan, now);
+        releaseOrphans(level.getServer(), report.ledger(), village);
         var snapshot = new Snapshot(now, report.population(), plan, aged.bonuses(), transit, unavailable);
         plans.put(village.id(), snapshot);
         stale.remove(village.id());
@@ -190,6 +191,37 @@ public final class VillageRequests {
         session.citizens().lightingNeeded(village.id(), stocked > 0 || carried || golem);
         result.add(NeedPolicy.lighting(Math.min(GuardWork.BATCH, spots.size()), priorities));
         return result;
+    }
+
+    /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец. */
+    private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX);
+
+    /**
+     * Резервы жителей, которых нет среди живых загруженных (смерть, выгрузка, рестарт): снимаются, как сиротские резервы
+     * курьера. Работа после рестарта начинается заново, поэтому резерв без живого владельца никому не нужен.
+     */
+    private static void releaseOrphans(MinecraftServer server, ReservationLedger ledger, Village village) {
+        var owners = new java.util.TreeSet<String>();
+        for (var entry : ledger.reservations()) {
+            for (var prefix : WORKER_OWNERS) if (entry.owner().startsWith(prefix)) owners.add(entry.owner());
+        }
+        for (var owner : owners) {
+            java.util.UUID id;
+            try {
+                id = java.util.UUID.fromString(owner.substring(owner.lastIndexOf(':') + 1));
+            } catch (IllegalArgumentException e) {
+                ledger.releaseOwner(owner);
+                continue;
+            }
+            boolean alive = false;
+            for (var level : server.getAllLevels()) {
+                if (level.getEntity(id) instanceof net.minecraft.world.entity.npc.villager.Villager villager && villager.isAlive()) alive = true;
+            }
+            if (!alive) {
+                ledger.releaseOwner(owner);
+                ModConstants.LOGGER.info("[AUL Colonies] Village {}: released orphaned reservation {}", village.id().value(), owner);
+            }
+        }
     }
 
     /** Кому какой инструмент нужен: каменотёсу — кирка, пастуху — ножницы, лесорубу — топор. */

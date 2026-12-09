@@ -257,6 +257,12 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         held.remove(villager.getUUID());
     }
 
+    /** Клетки, уже оплаченные игрокам (P7); только память сессии. */
+    private final java.util.Set<BlockPos> credited = new java.util.HashSet<>();
+
+    /** {@code true}, если клетку ещё не оплачивали. */
+    boolean credit(BlockPos pos) { return credited.add(pos.immutable()); }
+
     /** Сколько строителей сейчас на стройке (R5: новый строитель идёт туда, где их меньше). */
     int builderCount() { return builders.size(); }
 

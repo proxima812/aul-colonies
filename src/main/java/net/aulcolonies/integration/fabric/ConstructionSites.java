@@ -199,25 +199,21 @@ public final class ConstructionSites {
 
     /** Отменяет стройку: резерв снимается, уже поставленные блоки остаются, строитель относит материалы на склад. */
     public Optional<String> cancel(VillageId village) {
-        if (unresolved.containsKey(village)) {
-            var stored = journal.get(village.value());
-            unresolved.remove(village);
-            if (stored.isEmpty()) return Optional.empty();
-            journal.removeVillage(village.value());
-            var id = id(stored.get());
-            if (restoredEconomy != null) {
-                restoredEconomy.ledger(village).releaseOwner("task:build:" + id);
-                restoredEconomy.submitConstruction(village, List.of());
-            }
-            return Optional.of(id);
+        var ids = new java.util.LinkedHashSet<String>();
+        // Все задания поселения в журнале, в том числе невосстановленные: резерв каждого снимается.
+        for (var saved : journal.saved()) {
+            if (!saved.village().equals(village.value())) continue;
+            ids.add(id(saved));
+            if (restoredEconomy != null) restoredEconomy.ledger(village).releaseOwner("task:build:" + id(saved));
         }
-        var open = open(village);
-        if (open.isEmpty()) return Optional.empty();
-        for (var site : open) {
+        for (var site : open(village)) {
             site.close(BuildSite.State.CANCELLED);
-            journal.remove(saved(site));
+            ids.add(site.id());
         }
-        return Optional.of(String.join(", ", open.stream().map(BuildSite::id).toList()));
+        unresolved.remove(village);
+        journal.removeVillage(village.value());
+        if (restoredEconomy != null) restoredEconomy.submitConstruction(village, List.of());
+        return ids.isEmpty() ? Optional.empty() : Optional.of(String.join(", ", ids));
     }
 
     /** Все клетки как в чертеже: стройка закрывается и убирается из сохранений; новый дом получает метку постройки. */
@@ -259,7 +255,9 @@ public final class ConstructionSites {
             for (var step : site.steps()) {
                 if (!site.pos(step).equals(pos)) continue;
                 var expected = site.target(step);
-                return !expected.isAir() && BuildSite.matches(level.getBlockState(pos), expected) ? Optional.of(site.village()) : Optional.empty();
+                // Клетка оплачивается один раз на стройку: сломать и поставить заново — не новая работа.
+                return !expected.isAir() && BuildSite.matches(level.getBlockState(pos), expected) && site.credit(pos)
+                        ? Optional.of(site.village()) : Optional.empty();
             }
         }
         return Optional.empty();

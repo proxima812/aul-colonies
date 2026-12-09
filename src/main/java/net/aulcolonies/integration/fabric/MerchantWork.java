@@ -45,6 +45,8 @@ final class MerchantWork implements CitizenJob {
     private long startedAt;
     private VillageTrade.Deal deal;
     private TradeTask task;
+    /** Оплата сделки: изумруды покупателя, зарезервированные ещё до похода за товаром. */
+    private TradeTask payment;
     private TreeMap<String, Long> wants = new TreeMap<>();
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
@@ -93,6 +95,17 @@ final class MerchantWork implements CitizenJob {
         if (found.isEmpty()) { waitFor(now, "нет сделок с соседями"); return; }
         deal = found.get();
         startedAt = now;
+        // Оплату резервируем сразу у покупателя: товар не уйдёт, если изумрудов у соседей уже нет.
+        payment = new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
+        var buyerStock = VillageEconomy.stockById(WarehouseStock.read(level, deal.buyer(), warehouses));
+        var unpaid = TaskReservations.sync(payment.ledger(), payment.owner(), NeedPolicy.CONSTRUCTION_PRIORITY,
+                new TreeMap<>(Map.of(MarketPlan.EMERALD, (long) deal.price())), buyerStock, item -> "");
+        if (!unpaid.isEmpty()) {
+            payment.ledger().releaseOwner(payment.owner());
+            deal = null;
+            waitFor(now, "у соседей нет свободных изумрудов");
+            return;
+        }
         task = new TradeTask(economy.ledger(village.id()), OWNER_PREFIX + villager.getUUID());
         wants = new TreeMap<>(Map.of(deal.item(), (long) deal.count()));
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
@@ -167,7 +180,7 @@ final class MerchantWork implements CitizenJob {
     /** Товар сдан: оплата — изумруды из склада покупателя под резервом в его журнале. */
     private void startCollect(ServerLevel level, Villager villager, WarehouseJournal warehouses, VillageEconomy economy, long now) {
         stage = Stage.RETURN;
-        task = new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
+        task = payment != null ? payment : new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
         wants = new TreeMap<>(Map.of(MarketPlan.EMERALD, (long) deal.price()));
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, deal.buyer(), warehouses));
         TaskReservations.sync(task.ledger(), task.owner(), NeedPolicy.CONSTRUCTION_PRIORITY, wants, stock, item -> "");
@@ -212,6 +225,8 @@ final class MerchantWork implements CitizenJob {
     }
 
     private void finish() {
+        if (payment != null) payment.ledger().releaseOwner(payment.owner());
+        payment = null;
         deal = null;
         stage = Stage.IDLE;
     }
@@ -238,6 +253,7 @@ final class MerchantWork implements CitizenJob {
         withdrawal.clear();
         delivery.clear();
         if (task != null) task.ledger().releaseOwner(task.owner());
+        if (payment != null) payment.ledger().releaseOwner(payment.owner());
     }
 
     @Override
