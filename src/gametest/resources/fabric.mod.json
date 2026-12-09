@@ -43,7 +43,9 @@
       "net.aulcolonies.VillageFoundingGameTest",
       "net.aulcolonies.VillageRoadsGameTest",
       "net.aulcolonies.PlayerMechanicsGameTest",
-      "net.aulcolonies.WorkToolsGameTest"
+      "net.aulcolonies.WorkToolsGameTest",
+      "net.aulcolonies.GovernanceGameTest",
+      "net.aulcolonies.BellGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
