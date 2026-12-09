@@ -1,14 +1,19 @@
 package net.aulcolonies;
 
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.construction.BlueprintLibrary;
+import net.aulcolonies.construction.BlueprintTransform;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.economy.EconomyStatistics;
 import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.VillageBoard;
 import net.aulcolonies.integration.fabric.VillageElections;
 import net.aulcolonies.integration.fabric.VillageGreeting;
 import net.aulcolonies.integration.fabric.VillageReputation;
 import net.aulcolonies.village.Reputation;
+import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageNames;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -126,25 +131,58 @@ public final class PlayerLanguageGameTest {
             var economy = bootstrap.economy(server).orElseThrow();
             helper.assertTrue(economy.requests().evaluate(server, session, economy, village).isPresent(), "The request plan is computed");
             helper.assertTrue(economy.governance().evaluate(level, session, economy, village).isPresent(), "The mayor is appointed");
+            var cottage = BlueprintLibrary.load(server.getResourceManager()).blueprints().get("aul_colonies:small_cottage");
+            var started = session.citizens().constructions().start(level, village, cottage, helper.absolutePos(new BlockPos(10, ColonyArena.GROUND, 19)),
+                    BlueprintTransform.IDENTITY, economy, session.warehouses());
+            helper.assertTrue(started.started(), "The cottage starts: " + started.message());
             var english = player(helper, "en_us");
             var russian = player(helper, "ru_ru");
             var en = text(VillageBoard.lines(level, bootstrap, session, village, english));
             var ru = text(VillageBoard.lines(level, bootstrap, session, village, russian));
             helper.assertTrue(en.stream().anyMatch(line -> line.startsWith("Residents ")) && en.stream().anyMatch(line -> line.startsWith("Tier: "))
+                            && en.stream().anyMatch(line -> line.startsWith("Construction: small cottage"))
                             && en.stream().anyMatch(line -> line.startsWith("Mayor: ")) && en.stream().anyMatch(line -> line.startsWith("Mayor election "))
                             && en.stream().anyMatch(line -> line.startsWith("The village needs") || line.equals("The village needs nothing from players")),
                     "English summary has residents, tier, mayor, election and needs: " + en);
             helper.assertTrue(en.stream().noneMatch(PlayerLanguageGameTest::cyrillic), "No Cyrillic in the filled English summary: " + en);
             helper.assertTrue(ru.stream().anyMatch(line -> line.startsWith("Жителей ")) && ru.stream().anyMatch(line -> line.startsWith("Уровень: "))
+                            && ru.stream().anyMatch(line -> line.startsWith("Стройка: дом"))
                             && ru.stream().anyMatch(line -> line.startsWith("Мэр: ")) && ru.stream().anyMatch(line -> line.startsWith("Выборы мэра ")),
                     "Russian summary: " + ru);
             ModConstants.LOGGER.info("[AUL Colonies test] Filled English summary: {}", en);
             ModConstants.LOGGER.info("[AUL Colonies test] Filled Russian summary: {}", ru);
             chunk.removeAttached(VillageElections.TYPE);
+            session.citizens().constructions().cancel(village.id());
             bootstrap.stop(server);
             ColonyArena.release(helper);
             helper.succeed();
         }));
+    }
+
+    /**
+     * Летопись «вчера добыто» ({@link VillageBoard#chronicle}) на отдельной статистике с заданным «сейчас» — общее время
+     * тестового мира не сдвигается. Три самых больших сдачи прошлого дня по убыванию; сдача сегодняшнего дня не входит; в
+     * первый день мира и после пустого дня строки нет.
+     */
+    @GameTest(structure = ColonyArena.COLONY, maxTicks = 20)
+    public void chronicleShowsYesterdaysTopDeliveriesInBothLanguages(GameTestHelper helper) {
+        var id = VillageId.create();
+        var statistics = new EconomyStatistics();
+        long day = EconomyStatistics.TICKS_PER_DAY;
+        statistics.delivered(id, 100, Profession.LUMBERJACK, "minecraft:oak_log", 12);
+        statistics.delivered(id, 200, Profession.FARMER, "minecraft:wheat", 5);
+        statistics.delivered(id, 300, Profession.QUARRYMAN, "minecraft:cobblestone", 30);
+        statistics.delivered(id, 400, Profession.SHEPHERD, "minecraft:white_wool", 2);
+        statistics.delivered(id, day + 50, Profession.QUARRYMAN, "minecraft:cobblestone", 99);
+        var en = VillageBoard.chronicle(statistics, id, day + 1000, false).map(Component::getString).orElse("");
+        var ru = VillageBoard.chronicle(statistics, id, day + 1000, true).map(Component::getString).orElse("");
+        helper.assertTrue(en.equals("Gathered yesterday: Cobblestone ×30, Oak Log ×12, Wheat ×5"), "English chronicle: " + en);
+        helper.assertTrue(ru.startsWith("Вчера добыто: ") && ru.endsWith(" ×5") && ru.contains(" ×30, ") && !ru.contains("×99") && !ru.contains("×2"),
+                "Russian chronicle: " + ru);
+        helper.assertTrue(VillageBoard.chronicle(statistics, id, 1000, false).isEmpty(), "No chronicle on the first day of the world");
+        helper.assertTrue(VillageBoard.chronicle(statistics, id, 3 * day, false).isEmpty(), "No chronicle after an empty day");
+        ModConstants.LOGGER.info("[AUL Colonies test] Chronicle: '{}' / '{}'", en, ru);
+        helper.succeed();
     }
 
     private static ServerPlayer player(GameTestHelper helper, String language) {

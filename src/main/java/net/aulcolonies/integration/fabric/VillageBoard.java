@@ -4,6 +4,7 @@ import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.governance.Election;
 import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageNames;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -88,19 +89,7 @@ public final class VillageBoard {
                     .withStyle(ChatFormatting.GOLD));
         }
         // Летопись: что жители сдали на склад за прошлый игровой день. В первый день мира вчерашнего дня нет.
-        if (session.warehouses().writable() && level.getGameTime() >= net.aulcolonies.economy.EconomyStatistics.TICKS_PER_DAY) {
-            var yesterday = session.warehouses().statistics().summary(id, level.getGameTime() - net.aulcolonies.economy.EconomyStatistics.TICKS_PER_DAY, 1);
-            var top = yesterday.items().stream().filter(line -> line.delivered() > 0)
-                    .sorted(java.util.Comparator.comparingLong(net.aulcolonies.economy.EconomyStatistics.Line::delivered).reversed()).limit(3).toList();
-            if (!top.isEmpty()) {
-                MutableComponent chronicle = Component.literal(ru ? "Вчера добыто: " : "Gathered yesterday: ").withStyle(ChatFormatting.GRAY);
-                for (int index = 0; index < top.size(); index++) {
-                    if (index > 0) chronicle.append(", ");
-                    chronicle.append(item(top.get(index).item(), ru)).append(" ×" + top.get(index).delivered());
-                }
-                lines.add(chronicle);
-            }
-        }
+        if (session.warehouses().writable()) chronicle(session.warehouses().statistics(), id, level.getGameTime(), ru).ifPresent(lines::add);
 
         var site = session.citizens().constructions().status(level, id);
         if (site.isPresent()) {
@@ -169,6 +158,24 @@ public final class VillageBoard {
                     : "Sell it to the village: sneak + right-click a warehouse chest with an empty hand").withStyle(ChatFormatting.GRAY));
         }
         return lines;
+    }
+
+    /**
+     * Летопись сводки: три предмета, больше всего сданных на склад за прошлый игровой день. В первый день мира вчерашнего дня
+     * нет, и пустой день строки не даёт.
+     */
+    public static java.util.Optional<Component> chronicle(net.aulcolonies.economy.EconomyStatistics statistics, VillageId id, long gameTime, boolean ru) {
+        if (gameTime < net.aulcolonies.economy.EconomyStatistics.TICKS_PER_DAY) return java.util.Optional.empty();
+        var yesterday = statistics.summary(id, gameTime - net.aulcolonies.economy.EconomyStatistics.TICKS_PER_DAY, 1);
+        var top = yesterday.items().stream().filter(line -> line.delivered() > 0)
+                .sorted(java.util.Comparator.comparingLong(net.aulcolonies.economy.EconomyStatistics.Line::delivered).reversed()).limit(3).toList();
+        if (top.isEmpty()) return java.util.Optional.empty();
+        MutableComponent chronicle = Component.literal(ru ? "Вчера добыто: " : "Gathered yesterday: ").withStyle(ChatFormatting.GRAY);
+        for (int index = 0; index < top.size(); index++) {
+            if (index > 0) chronicle.append(", ");
+            chronicle.append(item(top.get(index).item(), ru)).append(" ×" + top.get(index).delivered());
+        }
+        return java.util.Optional.of(chronicle);
     }
 
     /** Имя из бирки, если житель загружен и назван игроком; иначе имя из UUID. */
