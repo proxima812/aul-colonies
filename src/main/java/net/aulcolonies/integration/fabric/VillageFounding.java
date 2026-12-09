@@ -64,7 +64,7 @@ public final class VillageFounding {
      * без новой схемы сохранений — как {@link VillageElections#TYPE}). Только такому поселению нужен колокол ({@link BellPost}):
      * ванильные деревни находятся по колоколу, а у поселений без метки колокола никто не ждёт.
      */
-    static final AttachmentType<Boolean> FOUNDED = AttachmentRegistry.create(
+    public static final AttachmentType<Boolean> FOUNDED = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "founded"), builder -> builder.persistent(Codec.BOOL));
 
     private final ModBootstrap bootstrap;
