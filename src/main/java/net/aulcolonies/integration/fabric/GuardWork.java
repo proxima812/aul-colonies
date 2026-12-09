@@ -96,7 +96,7 @@ final class GuardWork implements CitizenJob {
         // Голем (вторая обязанность): материалы в руках - к месту сборки; голема не хватает и материалы на складе - за ними.
         if (golems(level, village) > 0) {
             if (carriesGolem(villager)) {
-                target = golemSite(level, village);
+                target = golemSite(level, village, blacklist.keySet());
                 if (target == null) {
                     waitFor(now, "нет места для сборки голема у центра", Stage.SEARCH);
                     return;
@@ -236,7 +236,7 @@ final class GuardWork implements CitizenJob {
      * Место сборки у центра: природная земля, над ней пустой объём 3x3x3 (голем шире блока), без зон игрока, ближайшее
      * к центру в кольце 4-12 блоков.
      */
-    private static BlockPos golemSite(ServerLevel level, Village village) {
+    private static BlockPos golemSite(ServerLevel level, Village village, java.util.Set<BlockPos> skip) {
         var center = village.center();
         var zones = ZoneBanners.of(level, village);
         BlockPos best = null;
@@ -250,6 +250,7 @@ final class GuardWork implements CitizenJob {
                 if (chunk == null || net.aulcolonies.village.Zone.blocksWork(zones, x - 1, z - 1, x + 1, z + 1)) continue;
                 int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
                 var base = new BlockPos(x, top, z);
+                if (skip.contains(base)) continue;
                 if (!LightingSurvey.natural(level.getBlockState(base.below())) || !clear(level, base)) continue;
                 best = base;
                 bestDistance = distance;

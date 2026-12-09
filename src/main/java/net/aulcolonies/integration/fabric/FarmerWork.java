@@ -102,7 +102,7 @@ final class FarmerWork implements CitizenJob {
         if (CitizenJob.offDuty(level, villager)) return;
         // Как у ванильного фермера: без mob_griefing житель не меняет блоки, но доставка остаётся.
         boolean mayFarm = level.getGameRules().get(GameRules.MOB_GRIEFING);
-        if (!mayFarm && (stage == Stage.WALK_TO_FIELD || stage == Stage.WORK)) {
+        if (!mayFarm && (stage == Stage.WALK_TO_FIELD || stage == Stage.WORK || stage == Stage.TILL)) {
             release(villager);
             target = null;
             cooldown = 0;
@@ -260,7 +260,9 @@ final class FarmerWork implements CitizenJob {
         if (ProtectedBlocks.isProtected(level, ground)) return false;
         boolean nextToField = false;
         for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            if (level.getBlockState(ground.relative(direction)).is(Blocks.FARMLAND)) nextToField = true;
+            var next = ground.relative(direction);
+            // Соседний чанк может быть не загружен: читать его нельзя (иначе синхронная загрузка).
+            if (level.isLoaded(next) && level.getBlockState(next).is(Blocks.FARMLAND)) nextToField = true;
         }
         if (!nextToField) return false;
         for (var pos : BlockPos.betweenClosed(ground.offset(-4, 0, -4), ground.offset(4, 1, 4))) {

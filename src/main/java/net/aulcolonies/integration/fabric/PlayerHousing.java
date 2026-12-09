@@ -37,31 +37,48 @@ import java.util.Optional;
 public final class PlayerHousing {
     public static final int PRICE_PER_BED = 8;
     public static final int TAX_DAYS = 7;
-    public static final AttachmentType<Map<String, Integer>> ACCOUNT = AttachmentRegistry.create(
-            Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "account"),
-            builder -> builder.persistent(Codec.unboundedMap(Codec.STRING, Codec.INT)).copyOnDeath());
+    /** Владелец резерва изумрудов счёта игрока в журнале поселения. */
+    static final String ACCOUNT_PREFIX = "account:";
     static final String OWNER = BuildingMarkers.TAG + ".owner.";
     static final String PAID = BuildingMarkers.TAG + ".paid.";
-    static final String OVERDUE = BuildingMarkers.TAG + ".overdue";
+    /** Предупреждение о долге с днём предупреждения: {@code …overdue.<день>}. */
+    static final String OVERDUE = BuildingMarkers.TAG + ".overdue.";
     private static final int CHECK_TICKS = 1200;
     private static int ticks;
 
     private PlayerHousing() {}
 
-    /** Регистрирует тип вложения до загрузки миров. */
-    public static void initialize() {}
-
+    /**
+     * Счёт игрока — это резерв изумрудов в журнале поселения (владелец {@code account:<UUID игрока>}): изумруды лежат в
+     * сундуках склада, деревня их не тратит, а если их вынесут воронкой или сломают сундук, сверка журнала с остатками
+     * уменьшит резерв — счёт не может быть больше настоящих изумрудов.
+     */
     public static int balance(ServerPlayer player, VillageId village) {
-        return player.getAttachedOrElse(ACCOUNT, Map.of()).getOrDefault(village.value().toString(), 0);
+        var economy = net.aulcolonies.AulColoniesMod.bootstrap().economy(player.level().getServer());
+        return economy.map(value -> (int) Math.min(Integer.MAX_VALUE, value.ledger(village).reservedBy(ACCOUNT_PREFIX + player.getUUID()))).orElse(0);
     }
 
-    /** Изменение счёта; не уходит ниже нуля. Возвращает новое значение. */
+    /** Изменение счёта: пополнение резервирует изумруды склада (не больше свободных), списание уменьшает резерв. */
     public static int adjust(ServerPlayer player, VillageId village, int delta) {
-        var account = new HashMap<>(player.getAttachedOrElse(ACCOUNT, Map.of()));
-        int next = Math.max(0, account.getOrDefault(village.value().toString(), 0) + delta);
-        account.put(village.value().toString(), next);
-        player.setAttached(ACCOUNT, Map.copyOf(account));
-        return next;
+        var bootstrap = net.aulcolonies.AulColoniesMod.bootstrap();
+        var server = player.level().getServer();
+        var economy = bootstrap.economy(server);
+        var session = bootstrap.session(server);
+        if (economy.isEmpty() || session.isEmpty() || delta == 0) return balance(player, village);
+        var ledger = economy.get().ledger(village);
+        var owner = ACCOUNT_PREFIX + player.getUUID();
+        if (delta > 0) {
+            var found = session.get().villages().find(village);
+            var level = found.map(value -> CitizenController.level(server, value)).orElse(null);
+            if (level != null && session.get().warehouses().writable()) {
+                var stock = VillageEconomy.stockById(WarehouseStock.read(level, found.get(), session.get().warehouses()));
+                ledger.reserve(owner, 0, net.aulcolonies.economy.MarketPlan.EMERALD, delta, stock);
+            }
+        } else {
+            ledger.find(owner, net.aulcolonies.economy.MarketPlan.EMERALD)
+                    .ifPresent(reservation -> ledger.reduce(reservation.id(), Math.min(-delta, reservation.count())));
+        }
+        return balance(player, village);
     }
 
     public static void register(ModBootstrap bootstrap) {
@@ -209,18 +226,19 @@ public final class PlayerHousing {
                 var name = PlayerText.village(player, village.id());
                 if (balance(player, village.id()) >= tax) {
                     adjust(player, village.id(), -tax);
-                    marker.getTags().removeIf(tag -> tag.startsWith(PAID) || tag.equals(OVERDUE));
+                    marker.getTags().removeIf(tag -> tag.startsWith(PAID) || tag.startsWith(OVERDUE));
                     marker.addTag(PAID + today);
                     player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог за дом " + tax + " изумрудов списан со счёта.",
                             ": house tax of " + tax + " emeralds charged.")).withStyle(ChatFormatting.GRAY));
-                } else if (!marker.getTags().contains(OVERDUE)) {
-                    marker.addTag(OVERDUE);
+                } else if (marker.getTags().stream().noneMatch(tag -> tag.startsWith(OVERDUE))) {
+                    marker.addTag(OVERDUE + today);
                     player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог за дом " + tax
                             + " изумрудов, на счёте мало. Пополните счёт в течение дня, иначе дом вернётся деревне.", ": house tax is " + tax
                             + " emeralds, your balance is too low. Top it up within a day or the house returns to the village."))
                             .withStyle(ChatFormatting.GOLD));
-                } else if (today - paid >= TAX_DAYS + 1) {
-                    marker.getTags().removeIf(tag -> tag.startsWith(OWNER) || tag.startsWith(PAID) || tag.equals(OVERDUE));
+                } else if (today - marker.getTags().stream().filter(tag -> tag.startsWith(OVERDUE))
+                        .mapToLong(tag -> number(tag.substring(OVERDUE.length()), today)).max().orElse(today) >= 1) {
+                    marker.getTags().removeIf(tag -> tag.startsWith(OWNER) || tag.startsWith(PAID) || tag.startsWith(OVERDUE));
                     player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог не уплачен — дом вернулся деревне.",
                             ": tax unpaid — the house returned to the village.")).withStyle(ChatFormatting.RED));
                 }

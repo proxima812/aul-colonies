@@ -94,7 +94,8 @@ public final class VillageMigration {
         var box = new AABB(center.x() - reach, center.y() - 24, center.z() - reach, center.x() + reach + 1, center.y() + 24, center.z() + reach + 1);
         var dimension = level.dimension().identifier().toString();
         for (var villager : level.getEntitiesOfClass(Villager.class, box, villager -> villager.isAlive() && !villager.isBaby())) {
-            if (migrating(villager)) continue;
+            // Бездомный — без своей кровати: жителя чужого (незарегистрированного) поселения не переманиваем.
+            if (migrating(villager) || villager.getBrain().hasMemoryValue(MemoryModuleType.HOME)) continue;
             var point = new VillageLocation(dimension, villager.getBlockX(), villager.getBlockY(), villager.getBlockZ());
             if (villages.stream().noneMatch(other -> other.center().dimension().equals(dimension) && CitizenController.inside(other, point.x(), point.z()))) {
                 return villager;
@@ -166,6 +167,11 @@ public final class VillageMigration {
             }
             if (CitizenController.inside(village, villager.getBlockX(), villager.getBlockZ())) {
                 villager.removeTag(TAG + migrant.target().value());
+                // Старые кровать и рабочее место освобождаются (POI), иначе они остались бы занятыми навсегда.
+                villager.releasePoi(MemoryModuleType.HOME);
+                villager.releasePoi(MemoryModuleType.JOB_SITE);
+                villager.releasePoi(MemoryModuleType.POTENTIAL_JOB_SITE);
+                villager.releasePoi(MemoryModuleType.MEETING_POINT);
                 var brain = villager.getBrain();
                 brain.eraseMemory(MemoryModuleType.HOME);
                 brain.eraseMemory(MemoryModuleType.JOB_SITE);

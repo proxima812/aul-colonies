@@ -22,7 +22,6 @@ public final class AulColoniesMod implements ModInitializer {
         ProtectedBlocks.initialize();
         net.aulcolonies.integration.fabric.VillageReputation.initialize();
         net.aulcolonies.integration.fabric.PlayerWork.initialize();
-        net.aulcolonies.integration.fabric.PlayerHousing.initialize();
         var loader = FabricLoader.getInstance();
         String version = loader.getModContainer(ModConstants.MOD_ID).orElseThrow()
                 .getMetadata().getVersion().getFriendlyString();

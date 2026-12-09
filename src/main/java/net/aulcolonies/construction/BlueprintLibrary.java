@@ -56,7 +56,26 @@ public final class BlueprintLibrary {
         return mapping.isEmpty() ? base : BlueprintResolver.resolve(WoodSpecies.substitute(base.blueprint(), mapping));
     }
 
+    /** Последняя загрузка: библиотеку читают из тика (план развития, налог), а разбор файлов дорогой. */
+    private record Cached(ResourceManager resources, long loadedAt, LoadResult result) {}
+
+    private static volatile Cached cached;
+    /** Сколько живёт загруженная библиотека; {@code /reload} даёт новый менеджер ресурсов и сбрасывает её сразу. */
+    private static final long CACHE_NANOS = 30_000_000_000L;
+
+    /** Сбрасывает кэш (после {@code /aul blueprint import}). */
+    public static void invalidate() { cached = null; }
+
     public static LoadResult load(ResourceManager resources) {
+        var current = cached;
+        long now = System.nanoTime();
+        if (current != null && current.resources() == resources && now - current.loadedAt() < CACHE_NANOS) return current.result();
+        var result = read(resources);
+        cached = new Cached(resources, now, result);
+        return result;
+    }
+
+    private static LoadResult read(ResourceManager resources) {
         var blueprints = new LinkedHashMap<String, ResolvedBlueprint>();
         var errors = new LinkedHashMap<String, String>();
         var found = resources.listResources(DIRECTORY, location -> location.getPath().endsWith(SUFFIX));

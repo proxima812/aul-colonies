@@ -64,7 +64,12 @@ final class BlueprintCommands {
             source.sendFailure(Component.literal("AUL Colonies: структура не подходит для чертежа: " + exception.getMessage()));
             return 0;
         }
-        var file = directory.get().resolve(id.getNamespace()).resolve(id.getPath() + ".json");
+        var root = directory.get().toAbsolutePath().normalize();
+        var file = root.resolve(id.getNamespace()).resolve(id.getPath() + ".json").normalize();
+        if (!file.startsWith(root) || id.getPath().contains("..")) {
+            source.sendFailure(Component.literal("AUL Colonies: недопустимый ID чертежа " + id + "."));
+            return 0;
+        }
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, json, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
@@ -72,6 +77,7 @@ final class BlueprintCommands {
             source.sendFailure(Component.literal("AUL Colonies: не удалось записать " + file + ": " + exception.getMessage()));
             return 0;
         }
+        BlueprintLibrary.invalidate();
         var library = BlueprintLibrary.load(source.getServer().getResourceManager());
         var loaded = library.blueprints().get(id.toString());
         String note = loaded == null ? "не загружен: " + library.errors().getOrDefault(id.toString(), "ID занят чертежом датапака")
