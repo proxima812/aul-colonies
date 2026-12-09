@@ -192,7 +192,8 @@ public final class AulCommands {
         return Component.literal(village.id().value() + " | " + center.dimension()
                 + " | " + center.x() + " " + center.y() + " " + center.z()
                 + " | радиус=" + village.radius() + " | " + village.state()
-                + " | жителей: " + village.citizens().size());
+                + " | жителей: " + village.citizens().size()
+                + " | «" + net.aulcolonies.village.VillageNames.village(village.id()) + "»");
     }
 
     private static int status(CommandSourceStack source, ModBootstrap bootstrap) {

@@ -1,0 +1,139 @@
+package net.aulcolonies.integration.fabric;
+
+import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageLocation;
+import net.aulcolonies.village.VillageNames;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Сводка поселения для любого игрока (P1): Shift+ПКМ по колоколу на территории зарегистрированного поселения вместо звона.
+ * Только чтение памяти сессии — плана развития, плана запросов, мэра и строек; мир не меняется, чанки не загружаются.
+ */
+public final class VillageBoard {
+    /** Предметов «нужно от игрока» в сводке не больше этого числа, остальное — счётчиком. */
+    public static final int MAX_PLAYER_ITEMS = 5;
+    /** Нужное от игрока: по убыванию количества, затем по ключу — порядок не зависит от карты плана. */
+    private static final Comparator<Map.Entry<String, Long>> WANTED_ORDER =
+            Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey());
+
+    private VillageBoard() {}
+
+    /** Подключает обработчик; вызывается один раз в onInitialize. */
+    public static void register(ModBootstrap bootstrap) {
+        UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND || !player.isShiftKeyDown() || player.isSpectator()) {
+                return InteractionResult.PASS;
+            }
+            if (!(world instanceof ServerLevel level) || !(player instanceof ServerPlayer viewer)) return InteractionResult.PASS;
+            if (!bootstrap.config().general().enabled()) return InteractionResult.PASS;
+            var pos = hit.getBlockPos();
+            if (!level.getBlockState(pos).is(Blocks.BELL)) return InteractionResult.PASS;
+            var session = bootstrap.session(level.getServer());
+            if (session.isEmpty()) return InteractionResult.PASS;
+            var point = new VillageLocation(level.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ());
+            var village = session.get().villages().findContaining(point);
+            if (village.isEmpty()) return InteractionResult.PASS;
+            for (var line : lines(level, bootstrap, session.get(), village.get())) viewer.sendSystemMessage(line);
+            return InteractionResult.SUCCESS;
+        });
+    }
+
+    static List<Component> lines(ServerLevel level, ModBootstrap bootstrap, ServerSession session, Village village) {
+        var lines = new ArrayList<Component>();
+        var id = village.id();
+        lines.add(Component.literal("«" + VillageNames.village(id) + "»").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
+
+        var plan = bootstrap.development(level.getServer()).flatMap(development -> development.plan(id));
+        var requests = bootstrap.economy(level.getServer()).flatMap(economy -> economy.requests().plan(id));
+        if (plan.isPresent() && plan.get().input().territoryLoaded()) {
+            var input = plan.get().input();
+            lines.add(Component.literal("Жителей " + input.residents() + ", кроватей " + input.beds() + ", свободных " + Math.max(0, input.freeBeds())));
+        } else if (requests.isPresent()) {
+            lines.add(Component.literal("Жителей " + requests.get().population()));
+        } else {
+            lines.add(Component.literal("Жителей пока не пересчитывали"));
+        }
+
+        var site = session.citizens().constructions().status(level, id);
+        if (site.isPresent()) {
+            var status = site.get();
+            String progress = status.total() > 0 && status.completed() >= 0 ? " — " + (100 * status.completed() / status.total()) + "%" : "";
+            String pause = status.state() == ConstructionSites.State.PAUSED && !status.reason().isEmpty() ? ", пауза: " + status.reason() : "";
+            lines.add(Component.literal("Стройка: " + building(status.blueprint()) + progress + pause));
+        } else {
+            lines.add(Component.literal("Стройки сейчас нет"));
+        }
+
+        var mayor = bootstrap.economy(level.getServer()).flatMap(economy -> economy.governance().report(id));
+        if (mayor.isPresent()) {
+            var reasons = mayor.get().decision().reasons();
+            lines.add(Component.literal("Мэр: " + citizenName(level, mayor.get().mayor()) + (reasons.isEmpty() ? "" : " — " + reasons.getFirst())));
+        }
+
+        if (requests.isEmpty()) {
+            lines.add(Component.literal("Нужды ещё не посчитаны").withStyle(ChatFormatting.GRAY));
+        } else if (requests.get().plan().player().isEmpty()) {
+            lines.add(Component.literal("От игрока ничего не нужно: деревня справляется сама").withStyle(ChatFormatting.GREEN));
+        } else {
+            var wanted = requests.get().plan().player().entrySet().stream().sorted(WANTED_ORDER).toList();
+            MutableComponent line = Component.literal("Деревне нужно: ").withStyle(ChatFormatting.YELLOW);
+            for (int index = 0; index < Math.min(MAX_PLAYER_ITEMS, wanted.size()); index++) {
+                if (index > 0) line.append(", ");
+                line.append(item(wanted.get(index).getKey())).append(" ×" + wanted.get(index).getValue());
+            }
+            if (wanted.size() > MAX_PLAYER_ITEMS) line.append(" и ещё " + (wanted.size() - MAX_PLAYER_ITEMS));
+            lines.add(line);
+            lines.add(Component.literal("Положите это в склад деревни").withStyle(ChatFormatting.GRAY));
+        }
+        return lines;
+    }
+
+    /** Имя из бирки, если житель загружен и назван игроком; иначе имя из UUID. */
+    static String citizenName(ServerLevel level, UUID id) {
+        var entity = level.getEntity(id);
+        if (entity != null && entity.hasCustomName()) return entity.getCustomName().getString();
+        return VillageNames.citizen(id);
+    }
+
+    /** Ключ запроса: предмет — переводимое ванильное имя, тег и категория — словами. */
+    static Component item(String key) {
+        if (key.equals("@food")) return Component.literal("еда");
+        if (key.equals("#minecraft:logs")) return Component.literal("брёвна");
+        if (key.startsWith("@") || key.startsWith("#")) return Component.literal(key);
+        var parsed = Identifier.tryParse(key);
+        if (parsed == null) return Component.literal(key);
+        return BuiltInRegistries.ITEM.getOptional(parsed).map(item -> new ItemStack(item).getHoverName()).orElse(Component.literal(key));
+    }
+
+    /** ID чертежа (с вариантом подстановки породы) → слово для игрока. */
+    static String building(String blueprint) {
+        String path = blueprint.substring(blueprint.indexOf(':') + 1);
+        int variant = path.indexOf('.');
+        if (variant >= 0) path = path.substring(0, variant);
+        return switch (path) {
+            case "small_cottage" -> "дом";
+            case "small_workshop" -> "мастерская";
+            default -> path;
+        };
+    }
+
+}
