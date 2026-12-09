@@ -14,7 +14,7 @@
 - **Real resources.** A chest renamed "Warehouse" on an anvil and placed in a village becomes its warehouse. Villagers take and store real items, use real tools (which wear out), and follow real crafting and smelting recipes.
 - **Roles by demand.** Builders, crafters, couriers, smelters, lumberjacks, farmers, quarrymen, shepherds, guards and merchants are assigned where the village needs them. Each role has a colour tag over the villager's head.
 - **Growth.** Houses are built from blueprints when beds run out, damaged houses are repaired, couriers feed villagers so the village grows, and homeless villagers move to places with free beds and food.
-- **Roads.** Once a village has enough beds, its builder lays a dirt path to a neighbouring village with a real shovel, going around water, cliffs and buildings. Progress is shown in the bell summary.
+- **Roads.** Once a village has enough beds, its builder lays a dirt path to a neighbouring village with a real shovel, going around water, cliffs and buildings; a one-block hole is filled with real dirt from the warehouse. Finished roads are re-checked every three game days and worn tiles are made into path again. Progress is shown in the bell summary.
 - **Trade and work with the village.** Shift + right-click an empty hand on a warehouse chest to trade with the village for emeralds. Help build a site and get paid. Build reputation with each village separately.
 - **Mayor elections.** Every 7 game days villagers and players elect the village mayor. Stand with `/aul candidate` (reputation 20+), vote with `/aul vote <name>` on the last day of the term. A player who wins is the mayor; an NPC deputy decides for them for now.
 - **Homes for players.** Buy a house built by the mod with emeralds and keep it by paying the periodic tax.
@@ -39,7 +39,7 @@ Server-side: players don't need to install anything. Install the mod on the serv
 
 ## Not in 1.0
 
-A player mayor has no powers yet (an NPC deputy decides for them). Child villages and roads are built only across loaded terrain; child villages have no bell. Roads are one-block dirt paths without bridges or paving.
+A player mayor has no powers yet (an NPC deputy decides for them). Child villages and roads are built only across loaded terrain; child villages have no bell. Roads are one-block dirt paths without bridges over water or paving.
 
 ## About
 
