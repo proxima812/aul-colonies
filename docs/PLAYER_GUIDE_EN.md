@@ -140,7 +140,7 @@ The other `/aul` commands are for server administrators.
 
 ## Not in 1.0 yet
 
-- Founding child villages: a large village does not yet send settlers to found a new one.
+- A bell in child villages: a large village founds a new one (a settler carries a warehouse chest), but there is no bell there, so no bell summary.
 - Roads and mayoral elections.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.

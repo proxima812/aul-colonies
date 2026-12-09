@@ -37,7 +37,7 @@ Server-side: players don't need to install anything. Install the mod on the serv
 
 ## Not in 1.0
 
-Founding new villages from a large one, roads and mayoral elections are not part of 1.0.
+Roads and mayoral elections are not part of 1.0. Child villages are founded only across loaded terrain and have no bell.
 
 ## About
 

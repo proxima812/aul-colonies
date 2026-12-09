@@ -147,7 +147,7 @@ public final class VillageMigration {
         }
     }
 
-    private static boolean migrating(Villager villager) {
+    static boolean migrating(Villager villager) {
         for (var tag : villager.getTags()) if (tag.startsWith(TAG)) return true;
         return false;
     }
@@ -159,7 +159,8 @@ public final class VillageMigration {
             var migrant = entry.getValue();
             var village = session.villages().find(migrant.target()).orElse(null);
             var entity = migrant.level().getEntity(entry.getKey());
-            if (village == null || !(entity instanceof Villager villager) || !villager.isAlive()
+            // Цель заброшена (основание P11 не состоялось) — переселение отменяется.
+            if (village == null || village.state() == VillageState.ABANDONED || !(entity instanceof Villager villager) || !villager.isAlive()
                     || migrant.level().getGameTime() - migrant.since() > GIVE_UP_TICKS) {
                 if (entity instanceof Villager villager) villager.removeTag(TAG + migrant.target().value());
                 migrants.remove(entry.getKey());
@@ -167,6 +168,8 @@ public final class VillageMigration {
             }
             if (CitizenController.inside(village, villager.getBlockX(), villager.getBlockZ())) {
                 villager.removeTag(TAG + migrant.target().value());
+                // Житель теперь принадлежит новой деревне: её обход назначит ему роль, прежняя его больше не считает.
+                CitizenRoles.setHome(villager, village.id());
                 // Старые кровать и рабочее место освобождаются (POI), иначе они остались бы занятыми навсегда.
                 villager.releasePoi(MemoryModuleType.HOME);
                 villager.releasePoi(MemoryModuleType.JOB_SITE);
