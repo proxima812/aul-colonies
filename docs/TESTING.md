@@ -2,6 +2,8 @@
 
 ## Фактический статус
 
+2026-12-09, Windows. Язык сообщений игроку (`PlayerLanguageGameTest`, [отчёт](VILLAGE_CORE_RUNTIME_REPORT.md#язык-сообщений-игроку-серверный-game-test)): сценарий нашёл и исправил падение сводки у колокола в первый игровой день мира; `build` — 380 unit-тестов, полный `runGameTest` — `All 147 required tests passed`.
+
 2026-12-09, Windows. После слияния тестов дорог с тестами выборов и колокола: `build --warning-mode fail` — 380 unit-тестов, 0 сбоев; полный `runGameTest` — `All 146 required tests passed` в трёх из четырёх прогонов, два последних подряд зелёные. Единственный сбой — `WorkToolsGameTest.quarrymanTakesThePickaxeFromTheWarehouseDigsAndWearsItOut` только в общем прогоне (класс отдельно 5/5); диагностика добавлена в тест, подробности — в [плане проверок](TEST_PLAN.md#нестабильный-тест-каменотёса-с-киркой).
 
 2026-12-09, Windows. Серверные Game Tests выборов мэра G3, полномочий игрока-мэра G4 и колокола дочерней деревни P11 (`GovernanceGameTest`, `BellGameTest`; [отчёт](VILLAGE_CORE_RUNTIME_REPORT.md#выборы-мэра-полномочия-игрока-мэра-и-колокол-дочерней-деревни-2026-12-09)): `build` — 370 unit-тестов, 0 сбоев; полный `runGameTest` дважды подряд — `All 142 required tests passed` (134 прежних и 8 новых). Ошибок в коде мода сценарии не нашли; прежние нестабильные `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` и `RoleSharingGameTest.smallVillageTakesTurnsOnLogAndPlankOrdersWithoutCommands` по разу падали в промежуточных прогонах. Новые тестовые классы нужно вносить в `fabric.mod.json` (`fabric-gametest`), иначе фильтр находит 0 тестов.

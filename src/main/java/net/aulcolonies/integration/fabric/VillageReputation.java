@@ -241,7 +241,7 @@ public final class VillageReputation {
     }
 
     /** Для сводки: репутация игрока у деревни словами. */
-    static String describe(Entity viewer, VillageId village) {
+    public static String describe(Entity viewer, VillageId village) {
         if (!(viewer instanceof Player player)) return "";
         int score = get(player, village);
         return score + " — " + Reputation.standing(score).label(PlayerText.russian(player));

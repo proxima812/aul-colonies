@@ -61,7 +61,7 @@ public final class VillageBoard {
         });
     }
 
-    static List<Component> lines(ServerLevel level, ModBootstrap bootstrap, ServerSession session, Village village, ServerPlayer viewer) {
+    public static List<Component> lines(ServerLevel level, ModBootstrap bootstrap, ServerSession session, Village village, ServerPlayer viewer) {
         var lines = new ArrayList<Component>();
         var id = village.id();
         boolean ru = PlayerText.russian(viewer);
@@ -87,8 +87,8 @@ public final class VillageBoard {
             lines.add(Component.literal((ru ? "Уровень: " : "Tier: ") + tier.label(ru) + " (" + net.aulcolonies.village.VillageTier.progress(residents, buildings, ru) + ")")
                     .withStyle(ChatFormatting.GOLD));
         }
-        // Летопись: что жители сдали на склад за прошлый игровой день.
-        if (session.warehouses().writable()) {
+        // Летопись: что жители сдали на склад за прошлый игровой день. В первый день мира вчерашнего дня нет.
+        if (session.warehouses().writable() && level.getGameTime() >= net.aulcolonies.economy.EconomyStatistics.TICKS_PER_DAY) {
             var yesterday = session.warehouses().statistics().summary(id, level.getGameTime() - net.aulcolonies.economy.EconomyStatistics.TICKS_PER_DAY, 1);
             var top = yesterday.items().stream().filter(line -> line.delivered() > 0)
                     .sorted(java.util.Comparator.comparingLong(net.aulcolonies.economy.EconomyStatistics.Line::delivered).reversed()).limit(3).toList();

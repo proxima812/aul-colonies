@@ -57,12 +57,13 @@ public final class VillageGreeting {
             if (village.isEmpty()) continue;
             var id = village.get().id();
             next.put(player.getUUID(), id);
-            if (!id.equals(where.get(player.getUUID()))) player.displayClientMessage(line(server, id, player), true);
+            if (!id.equals(where.get(player.getUUID()))) player.displayClientMessage(line(bootstrap, server, id, player), true);
         }
         where = next;
     }
 
-    private MutableComponent line(MinecraftServer server, VillageId id, net.minecraft.server.level.ServerPlayer player) {
+    /** Строка при входе на территорию на языке игрока. */
+    public static MutableComponent line(ModBootstrap bootstrap, MinecraftServer server, VillageId id, net.minecraft.server.level.ServerPlayer player) {
         boolean ru = PlayerText.russian(player);
         var line = Component.literal(PlayerText.village(player, id)).withStyle(ChatFormatting.GOLD);
         var plan = bootstrap.development(server).flatMap(development -> development.plan(id))
@@ -70,7 +71,7 @@ public final class VillageGreeting {
         var requests = bootstrap.economy(server).flatMap(economy -> economy.requests().plan(id));
         if (plan.isPresent()) {
             int residents = plan.get().input().residents();
-            line.append(Component.literal(" · " + net.aulcolonies.village.VillageTier.of(residents, buildings(server, id)).label(ru)
+            line.append(Component.literal(" · " + net.aulcolonies.village.VillageTier.of(residents, buildings(bootstrap, server, id)).label(ru)
                     + (ru ? " · жителей " : " · residents ") + residents).withStyle(ChatFormatting.WHITE));
         }
         else requests.ifPresent(snapshot -> line.append(Component.literal((ru ? " · жителей " : " · residents ") + snapshot.population())
@@ -82,7 +83,7 @@ public final class VillageGreeting {
         return line;
     }
 
-    private int buildings(MinecraftServer server, VillageId id) {
+    private static int buildings(ModBootstrap bootstrap, MinecraftServer server, VillageId id) {
         var village = bootstrap.session(server).flatMap(session -> session.villages().find(id));
         var level = village.map(found -> CitizenController.level(server, found)).orElse(null);
         return level == null ? 0 : BuildingMarkers.of(level, village.get()).size();
