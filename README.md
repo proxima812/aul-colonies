@@ -23,6 +23,7 @@ Foundation готов и проверен. **Village Core**: волны 1–4 з
 
 ## Документация
 
+- [Журнал изменений](CHANGELOG.md), [руководство игрока](docs/PLAYER_GUIDE.md) и [Player Guide (English)](docs/PLAYER_GUIDE_EN.md).
 - [Архитектура](docs/ARCHITECTURE.md) — подсистемы, жизненные циклы, сохранение и бюджеты.
 - [План Village Core](docs/VILLAGE_CORE_PLAN.md), [экономика и волны работ](docs/ECONOMY_PLAN.md), [план роста поселения](docs/GROWTH_PLAN.md), [план роли игрока](docs/PLAYER_PLAN.md).
 - [Профессии](docs/PROFESSIONS.md), [строительство](docs/CONSTRUCTION.md), [ремесло](docs/CRAFTING.md), [управление](docs/GOVERNANCE_PLAN.md).
