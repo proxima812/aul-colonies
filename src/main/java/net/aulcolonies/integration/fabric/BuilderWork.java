@@ -32,6 +32,7 @@ import java.util.SequencedMap;
  * за {@link #ACTION_TICKS} тиков → по завершении отнести остаток на склад. Предметы не создаются: каждый блок
  * стоит столько, сколько считает {@code MaterialList}. Нехватка, защищённый блок, недоступная цель и
  * {@code mob_griefing=false} приостанавливают стройку с причиной; проверка повторяется раз в {@link #RETRY_TICKS}.
+ * Без стройки строитель прокладывает дорогу к соседней деревне ({@link RoadWork}), если она у деревни есть.
  */
 final class BuilderWork implements CitizenJob {
     static final int ACTION_TICKS = 3;
@@ -39,6 +40,7 @@ final class BuilderWork implements CitizenJob {
     private static final int UNREACHABLE_RETRY = 400;
     private static final int OBSTRUCTED_LIMIT = 100;
     private static final double REACH = 7.0;
+    private static final int ROAD_DEPOSIT = 32;
     private static final int STAND_GAP = 2;
 
     private enum Stage { IDLE, BUILD, FETCH, DEPOSIT, WAIT }
@@ -53,6 +55,7 @@ final class BuilderWork implements CitizenJob {
     private final WalkProgress walk = new WalkProgress();
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
+    private final RoadWork road;
     private SequencedMap<String, Long> wants = new LinkedHashMap<>();
     /** Сколько каждого предмета строитель оставляет себе при доставке на склад; пусто — отдать всё. */
     private Map<String, Integer> keep = Map.of();
@@ -61,6 +64,7 @@ final class BuilderWork implements CitizenJob {
 
     BuilderWork(ConstructionSites sites) {
         this.sites = sites;
+        this.road = new RoadWork(sites);
     }
 
     @Override
@@ -77,6 +81,7 @@ final class BuilderWork implements CitizenJob {
             keep = Map.of();
             if (stage != Stage.DEPOSIT) { stopWalking(villager); stage = Stage.IDLE; }
             if (current != null && current.claim(villager, now)) {
+                road.stop(villager);
                 site = current;
                 if (stage != Stage.DEPOSIT) stage = Stage.BUILD;
                 // Новый строитель (или та же стройка после рестарта): резерв учитывает то, что уже у него в руках.
@@ -92,11 +97,15 @@ final class BuilderWork implements CitizenJob {
         }
     }
 
-    /** Без стройки строитель только относит груз на склад. */
+    /** Без стройки строитель относит груз на склад, а затем прокладывает дорогу, если она у деревни есть. */
     private void idle(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
         if (site != null) { stage = Stage.BUILD; return; }
-        if (now < retryAt || !delivery.needed(villager, 1)) return;
-        if (!startDeposit(level, villager, village, warehouses)) retryAt = now + RETRY_TICKS;
+        // На дороге drops (снежки, семена) копятся до порога: поход на склад ради каждого был бы дольше самой работы.
+        if (now >= retryAt && delivery.needed(villager, road.active() ? ROAD_DEPOSIT : 1)) {
+            if (startDeposit(level, villager, village, warehouses)) { road.stop(villager); return; }
+            retryAt = now + RETRY_TICKS;
+        }
+        road.tick(level, villager, village, warehouses);
     }
 
     private void build(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
@@ -342,9 +351,9 @@ final class BuilderWork implements CitizenJob {
 
     // --- инвентарь ---
 
-    /** Груз строителя — всё, кроме еды и семян, которые ванильный житель собирает для себя. */
+    /** Груз строителя — всё, кроме еды и семян, которые ванильный житель собирает для себя, и лопаты для дороги. */
     private static boolean isCargo(ItemStack stack) {
-        return !stack.is(ItemTags.VILLAGER_PICKS_UP);
+        return !stack.is(ItemTags.VILLAGER_PICKS_UP) && !stack.is(ItemTags.SHOVELS);
     }
 
     private Map<String, Integer> needs(ServerLevel level, Villager villager) {
@@ -405,9 +414,10 @@ final class BuilderWork implements CitizenJob {
     @Override
     public void release(Villager villager) {
         CitizenJob.super.release(villager);
+        road.stop(villager);
         if (site != null) site.unclaim(villager);
     }
 
     @Override
-    public String stage() { return stage.name(); }
+    public String stage() { return stage == Stage.IDLE && road.active() ? "ROAD" : stage.name(); }
 }

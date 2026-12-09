@@ -1,0 +1,392 @@
+package net.aulcolonies.integration.fabric;
+
+import net.aulcolonies.construction.Cell;
+import net.aulcolonies.construction.PlotPlanner;
+import net.aulcolonies.construction.RoadPlanner;
+import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageId;
+import net.aulcolonies.village.VillageState;
+import net.aulcolonies.village.Zone;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Marker;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Дороги между соседними деревнями (этап 7.2). Деревня, которой хватает кроватей и у которой нет стройки, выбирает ближайшую
+ * активную соседнюю деревню в {@link #REACH} блоках (родитель или дочерняя из P11, сосед торговца), с которой дороги ещё
+ * нет, и ищет путь {@link RoadPlanner} от своего края территории к краю соседней. Поиск идёт порциями по
+ * {@link #NODES_PER_TICK} узлов за тик и читает только загруженные колонны. Прокладывает дорогу строитель деревни
+ * ({@link RoadWork}): верхний блок природной земли становится ванильной тропой, остальное остаётся как есть.
+ *
+ * <p>Состояние только в памяти сессии: путь после рестарта ищется заново, готовые клетки — тропа в мире, а пара деревень
+ * отмечена невидимой меткой {@code minecraft:marker} у начала дороги с тегами деревни, соседа и готовности (как метки
+ * построек {@link BuildingMarkers}); схема сохранений мода не меняется.
+ */
+public final class VillageRoads {
+    /** Соседняя деревня — центр не дальше этого числа блоков (дальняя точка основания P11). */
+    public static final int REACH = 208;
+    static final int NODES_PER_TICK = 2000;
+    /** Путь не найден: та же пара пробуется снова не раньше чем через столько тиков. */
+    static final long RETRY_TICKS = 6000;
+    static final String TAG = "aul_colonies.road";
+    private static final String VILLAGE = TAG + ".village.";
+    private static final String TARGET = TAG + ".to.";
+    private static final String DONE = TAG + ".done";
+
+    /**
+     * Природная земля, которую лопата превращает в тропу: {@code ShovelItem.FLATTENABLES} Minecraft 1.21.11 (трава, земля,
+     * подзол, каменистая земля, мицелий, корнистая земля). Песок, гравий, камень и доски остаются как есть — по ним и так ходят.
+     */
+    static final Set<Block> FLATTENABLE = Set.of(Blocks.GRASS_BLOCK, Blocks.DIRT, Blocks.PODZOL, Blocks.COARSE_DIRT, Blocks.MYCELIUM,
+            Blocks.ROOTED_DIRT);
+
+    public enum State { SEARCHING, BUILDING, NO_PATH }
+
+    /** Снимок для сводки у колокола и плана развития. */
+    public record Status(VillageId target, State state, int percent, String reason) {}
+
+    /** Дорога одной деревни к соседней; только память сессии. */
+    static final class Road {
+        final VillageId village;
+        final VillageId target;
+        final ResourceKey<Level> dimension;
+        RoadPlanner.Search search;
+        List<Cell> path = List.of();
+        /** Клетки до этой уже готовы (тропа или проходимый блок). */
+        int cursor;
+        String reason = "";
+        long retryAt;
+        /** Тик, когда строитель дороги последний раз работал с лопатой в руках; вне территории его не видит план запросов. */
+        long equippedAt = Long.MIN_VALUE;
+        /** Путь сброшен ({@link #replan}) и будет найден заново: для сводки это поиск, а не неудача. */
+        boolean replanning;
+        private int minX, minZ, maxX, maxZ;
+        private List<Zone> zones = List.of();
+        private long zonesAt = Long.MIN_VALUE;
+
+        Road(VillageId village, VillageId target, ResourceKey<Level> dimension) {
+            this.village = village;
+            this.target = target;
+            this.dimension = dimension;
+        }
+
+        boolean ready() { return !path.isEmpty(); }
+
+        BlockPos pos(int index) {
+            var cell = path.get(index);
+            return new BlockPos(cell.x(), cell.y(), cell.z());
+        }
+
+        /** Ближайшая к точке клетка пути. */
+        int nearest(BlockPos pos) {
+            int best = 0;
+            long bestDistance = Long.MAX_VALUE;
+            for (int index = 0; index < path.size(); index++) {
+                var cell = path.get(index);
+                long dx = cell.x() - pos.getX(), dz = cell.z() - pos.getZ();
+                long distance = dx * dx + dz * dz;
+                if (distance < bestDistance) { bestDistance = distance; best = index; }
+            }
+            return best;
+        }
+
+        int percent() { return path.isEmpty() ? 0 : cursor * 100 / path.size(); }
+    }
+
+    private final Map<VillageId, Road> roads = new LinkedHashMap<>();
+    /** Пары «деревня → сосед», путь для которых не найден, до тика повтора. */
+    private final Map<String, Long> failed = new HashMap<>();
+
+    /**
+     * План развития (раз в 1200 тиков): деревне хватает кроватей и стройки нет. Выбирает соседа и начинает поиск пути;
+     * {@code true} — у деревни есть дорога в работе (ищется путь или прокладывается), это спрос на строителя.
+     */
+    boolean update(ServerLevel level, ServerSession session, Village village) {
+        long now = level.getGameTime();
+        var road = roads.get(village.id());
+        var target = road == null ? Optional.<Village>empty() : session.villages().find(road.target).filter(other -> neighbour(village, other));
+        if (road != null && target.isEmpty()) {
+            roads.remove(village.id());
+            road = null;
+        }
+        if (road != null && (road.ready() || road.search != null)) return true;
+        // Сброшенный путь ищется заново сразу; неудачный — не раньше срока повтора, а пока можно взяться за другого соседа.
+        if (road == null || now < road.retryAt) {
+            var next = choose(level, session, village, now);
+            if (next == null) return false;
+            road = new Road(village.id(), next.id(), level.dimension());
+            roads.put(village.id(), road);
+            target = Optional.of(next);
+        }
+        plan(level, session, village, target.orElseThrow(), road);
+        return true;
+    }
+
+    /** Ближайшая соседняя деревня без дороги: сначала начатая этой деревней (метка без готовности), затем любая. */
+    private Village choose(ServerLevel level, ServerSession session, Village village, long now) {
+        failed.values().removeIf(until -> until <= now);
+        var own = markers(level, village);
+        var candidates = new ArrayList<Village>();
+        for (var other : session.villages().villages()) {
+            if (!neighbour(village, other) || failed.containsKey(pair(village.id(), other.id()))) continue;
+            var mine = find(own, other.id());
+            if (mine.isPresent() && mine.get().getTags().contains(DONE)) continue;
+            // Дорога этой пары уже за соседом: в его памяти или по его метке.
+            var theirs = roads.get(other.id());
+            if (theirs != null && theirs.target.equals(village.id())) continue;
+            if (find(markers(level, other), village.id()).isPresent()) continue;
+            if (mine.isPresent()) return other;
+            candidates.add(other);
+        }
+        candidates.sort(Comparator.comparingLong(other -> distanceSq(village, other)));
+        return candidates.isEmpty() ? null : candidates.getFirst();
+    }
+
+    private static boolean neighbour(Village village, Village other) {
+        return !other.id().equals(village.id()) && other.state() == VillageState.ACTIVE
+                && other.center().dimension().equals(village.center().dimension()) && distanceSq(village, other) <= (long) REACH * REACH;
+    }
+
+    private static long distanceSq(Village a, Village b) {
+        long dx = a.center().x() - b.center().x(), dz = a.center().z() - b.center().z();
+        return dx * dx + dz * dz;
+    }
+
+    private static String pair(VillageId from, VillageId to) { return from.value() + ">" + to.value(); }
+
+    /** Запреты коридора между деревнями (дома, склады, структуры, контейнеры, защищённые блоки, знамёна) и начало поиска. */
+    private static void plan(ServerLevel level, ServerSession session, Village village, Village target, Road road) {
+        var from = village.center();
+        var to = target.center();
+        int midX = (from.x() + to.x()) / 2, midZ = (from.z() + to.z()) / 2;
+        var settings = RoadPlanner.Settings.DEFAULT;
+        int half = Math.max(Math.abs(from.x() - to.x()), Math.abs(from.z() - to.z())) / 2 + Math.max(village.radius(), target.radius())
+                + settings.margin();
+        var survey = VillagePlots.survey(level, midX, midZ, half, session.warehouses());
+        road.search = RoadPlanner.start(new RoadPlanner.Request(from.x(), from.z(), village.radius(), to.x(), to.z(), target.radius(),
+                survey.forbidden(), settings), terrain(level));
+        road.reason = "";
+    }
+
+    /**
+     * Колонны {@link VillagePlots#terrain}; пашня, блоки с данными и блоки выше полного (забор, стена) передаются планировщику
+     * как жидкость — для него это только «нельзя».
+     */
+    private static PlotPlanner.Terrain terrain(ServerLevel level) {
+        var base = VillagePlots.terrain(level);
+        return new PlotPlanner.Terrain() {
+            @Override public PlotPlanner.Column column(int x, int z) {
+                var column = base.column(x, z);
+                if (column == null || column.liquid()) return column;
+                var pos = new BlockPos(x, column.ground(), z);
+                var state = level.getBlockState(pos);
+                if (state.is(Blocks.FARMLAND) || state.hasBlockEntity() || state.getCollisionShape(level, pos).max(Direction.Axis.Y) > 1.0) {
+                    return new PlotPlanner.Column(column.ground(), true, false);
+                }
+                return column;
+            }
+
+            @Override public int maxY() { return base.maxY(); }
+        };
+    }
+
+    /** Продолжает поиски путей: одна дорога за тик, не больше {@link #NODES_PER_TICK} узлов. */
+    void tick(MinecraftServer server) {
+        for (var road : roads.values()) {
+            if (road.search == null) continue;
+            var level = server.getLevel(road.dimension);
+            if (level == null) { road.search = null; continue; }
+            switch (road.search.step(NODES_PER_TICK)) {
+                case RUNNING -> {}
+                case FOUND -> found(level, road);
+                case NO_PATH, EXHAUSTED -> {
+                    long now = level.getGameTime();
+                    road.reason = road.search.unloaded() > 0 ? "местность между деревнями загружена не полностью" : "обход воды, обрывов и построек не найден";
+                    ModConstants.LOGGER.info("[AUL Colonies] Village {}: no road to {} ({}, explored {}, unloaded columns {})",
+                            road.village.value(), road.target.value(), road.search.status(), road.search.explored(), road.search.unloaded());
+                    road.search = null;
+                    road.replanning = false;
+                    road.retryAt = now + RETRY_TICKS;
+                    failed.put(pair(road.village, road.target), road.retryAt);
+                }
+            }
+            return;
+        }
+    }
+
+    private void found(ServerLevel level, Road road) {
+        road.path = road.search.path();
+        road.search = null;
+        road.replanning = false;
+        road.cursor = 0;
+        road.retryAt = 0;
+        road.minX = road.maxX = road.path.getFirst().x();
+        road.minZ = road.maxZ = road.path.getFirst().z();
+        for (var cell : road.path) {
+            road.minX = Math.min(road.minX, cell.x());
+            road.maxX = Math.max(road.maxX, cell.x());
+            road.minZ = Math.min(road.minZ, cell.z());
+            road.maxZ = Math.max(road.maxZ, cell.z());
+        }
+        if (marker(level, road).isEmpty()) {
+            var marker = EntityType.MARKER.create(level, EntitySpawnReason.TRIGGERED);
+            if (marker != null) {
+                var start = road.pos(0);
+                marker.setPos(start.getX() + 0.5, start.getY() + 1, start.getZ() + 0.5);
+                marker.addTag(TAG);
+                marker.addTag(VILLAGE + road.village.value());
+                marker.addTag(TARGET + road.target.value());
+                level.addFreshEntity(marker);
+            }
+        }
+        next(level, road);
+        ModConstants.LOGGER.info("[AUL Colonies] Village {}: road to {} planned, {} cells, {}% done", road.village.value(),
+                road.target.value(), road.path.size(), road.percent());
+    }
+
+    /** Дорога деревни с найденным путём; {@code null} — прокладывать нечего. */
+    Road road(VillageId village) {
+        var road = roads.get(village);
+        return road != null && road.ready() ? road : null;
+    }
+
+    /** Строитель дороги недавно (за {@link #RETRY_TICKS} тиков) работал с лопатой — новая лопата не нужна. */
+    boolean equipped(VillageId village, long now) {
+        var road = roads.get(village);
+        return road != null && road.equippedAt != Long.MIN_VALUE && now - road.equippedAt >= 0 && now - road.equippedAt < RETRY_TICKS;
+    }
+
+    /** Есть дорога в работе (путь ищется или прокладывается): нужен строитель и лопата. */
+    public boolean pending(VillageId village) {
+        var road = roads.get(village);
+        return road != null && (road.ready() || road.search != null || road.replanning);
+    }
+
+    /**
+     * Первая клетка, которую ещё нужно сделать тропой, начиная с курсора; клетки, которые делать не нужно или нельзя
+     * (не природная земля, защищённый блок, зона знамени игрока, над клеткой твёрдый блок или жидкость), пропускаются.
+     * Незагруженная клетка возвращается как есть — работа ставит паузу. {@code -1} — дорога готова.
+     */
+    int next(ServerLevel level, Road road) {
+        long now = level.getGameTime();
+        if (now - road.zonesAt >= ZoneBanners.REFRESH_TICKS || now < road.zonesAt) {
+            road.zones = ZoneBanners.scan(level, road.minX, road.minZ, road.maxX, road.maxZ);
+            road.zonesAt = now;
+        }
+        while (road.cursor < road.path.size()) {
+            var pos = road.pos(road.cursor);
+            if (!level.isLoaded(pos) || !level.isLoaded(pos.above())) return road.cursor;
+            if (todo(level, road, pos)) return road.cursor;
+            road.cursor++;
+        }
+        return -1;
+    }
+
+    private static boolean todo(ServerLevel level, Road road, BlockPos pos) {
+        if (!FLATTENABLE.contains(level.getBlockState(pos).getBlock())) return false;
+        if (ProtectedBlocks.isProtected(level, pos) || Zone.blocksWork(road.zones, pos.getX(), pos.getZ(), pos.getX(), pos.getZ())) return false;
+        var above = level.getBlockState(pos.above());
+        return above.isAir() || (above.canBeReplaced() && above.getFluidState().isEmpty() && !above.hasBlockEntity());
+    }
+
+    /** Путь перестал подходить (клетка недостижима): он будет найден заново на следующей проверке плана развития. */
+    void replan(Road road, String reason) {
+        road.path = List.of();
+        road.cursor = 0;
+        road.reason = reason;
+        road.replanning = true;
+    }
+
+    /** Все клетки готовы: метка получает тег готовности, деревня возьмётся за следующего соседа. */
+    void finish(ServerLevel level, Road road) {
+        roads.remove(road.village, road);
+        var marker = marker(level, road);
+        marker.ifPresent(found -> found.addTag(DONE));
+        ModConstants.LOGGER.info("[AUL Colonies] Village {}: road to {} finished ({} cells)", road.village.value(), road.target.value(),
+                road.path.size());
+    }
+
+    private Optional<Marker> marker(ServerLevel level, Road road) {
+        var center = road.path.isEmpty() ? null : road.pos(0);
+        if (center == null) return Optional.empty();
+        var box = new AABB(center).inflate(32);
+        return level.getEntities(EntityType.MARKER, box, marker -> marker.getTags().contains(VILLAGE + road.village.value())
+                && marker.getTags().contains(TARGET + road.target.value())).stream().min(Comparator.comparing(Entity::getUUID));
+    }
+
+    /** Загруженные метки дорог деревни (у края её территории). */
+    private static List<Marker> markers(ServerLevel level, Village village) {
+        var center = village.center();
+        long reach = village.radius() + 16L;
+        var box = new AABB(center.x() - reach, level.getMinY(), center.z() - reach, center.x() + reach + 1, level.getMaxY(),
+                center.z() + reach + 1);
+        var tag = VILLAGE + village.id().value();
+        var result = new ArrayList<>(level.getEntities(EntityType.MARKER, box, marker -> marker.getTags().contains(tag)));
+        result.sort(Comparator.comparing(Entity::getUUID));
+        return result;
+    }
+
+    private static Optional<Marker> find(List<Marker> markers, VillageId target) {
+        var tag = TARGET + target.value();
+        return markers.stream().filter(marker -> marker.getTags().contains(tag)).findFirst();
+    }
+
+    /** Дорога деревни в работе или с ненайденным путём. */
+    public Optional<Status> status(VillageId village) {
+        var road = roads.get(village);
+        if (road == null) return Optional.empty();
+        var state = road.ready() ? State.BUILDING : road.search != null || road.replanning ? State.SEARCHING : State.NO_PATH;
+        return Optional.of(new Status(road.target, state, road.percent(), road.reason));
+    }
+
+    /** Соседи, дороги к которым эта деревня достроила (по загруженным меткам). */
+    public List<VillageId> done(ServerLevel level, Village village) {
+        var result = new ArrayList<VillageId>();
+        for (var marker : markers(level, village)) {
+            if (!marker.getTags().contains(DONE)) continue;
+            for (var tag : marker.getTags()) {
+                if (!tag.startsWith(TARGET)) continue;
+                try {
+                    var id = new VillageId(UUID.fromString(tag.substring(TARGET.length())));
+                    if (!result.contains(id)) result.add(id);
+                } catch (IllegalArgumentException ignored) {
+                    // Испорченная метка пропускается.
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Пояснение для {@code /aul village plan}. */
+    String describe(VillageId village) {
+        var status = status(village).orElse(null);
+        if (status == null) return "соседей без дороги нет";
+        return "к " + net.aulcolonies.village.VillageNames.village(status.target()) + switch (status.state()) {
+            case SEARCHING -> " — ищется путь";
+            case BUILDING -> " — " + status.percent() + "%" + (status.reason().isEmpty() ? "" : ", пауза: " + status.reason());
+            case NO_PATH -> " — путь не найден: " + status.reason();
+        };
+    }
+}

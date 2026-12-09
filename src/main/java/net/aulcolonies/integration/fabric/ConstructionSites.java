@@ -44,8 +44,12 @@ public final class ConstructionSites {
     /** Сохранённые стройки, которые не удалось восстановить (например, чертёж пропал из data-пака), с причиной. */
     private final Map<VillageId, String> unresolved = new LinkedHashMap<>();
     private final ConstructionJournal journal;
+    /** Дороги к соседним деревням (этап 7.2): задание строителя без стройки; только память сессии. */
+    private final VillageRoads roads = new VillageRoads();
     private VillageEconomy restoredEconomy;
     private boolean restored;
+
+    public VillageRoads roads() { return roads; }
 
     /** {@code false}: задания строек не попадут в файл (защитный режим или изолированная сессия). */
     public boolean persistent() { return journal.persistent(); }

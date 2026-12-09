@@ -22,7 +22,7 @@ import java.util.function.Predicate;
 /**
  * Настоящий инструмент работника: берётся со склада под резерв {@code task:tool:<UUID>}, лежит в инвентаре жителя и
  * изнашивается за каждое действие ({@link #wear}). Сломанный инструмент исчезает, как у игрока. Нужен ли инструмент обязательно,
- * решает работа: пастуху без ножниц и каменотёсу без кирки работать нечем, лесоруб без топора рубит медленнее.
+ * решает работа: пастуху без ножниц, каменотёсу без кирки и строителю дороги без лопаты работать нечем, лесоруб без топора рубит медленнее.
  */
 final class ToolSupply {
     static final String OWNER_PREFIX = "task:tool:";
@@ -32,7 +32,9 @@ final class ToolSupply {
         AXE(stack -> stack.is(ItemTags.AXES), "minecraft:wooden_axe", "minecraft:stone_axe", "нет топора"),
         PICKAXE(stack -> stack.is(ItemTags.PICKAXES), "minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "нет кирки"),
         SHEARS(stack -> stack.is(Items.SHEARS), "minecraft:shears", "minecraft:shears", "нет ножниц"),
-        HOE(stack -> stack.is(ItemTags.HOES), "minecraft:wooden_hoe", "minecraft:stone_hoe", "нет мотыги");
+        HOE(stack -> stack.is(ItemTags.HOES), "minecraft:wooden_hoe", "minecraft:stone_hoe", "нет мотыги"),
+        /** Лопата строителя для дороги: трава и земля превращаются в тропу, износ — за каждый блок. */
+        SHOVEL(stack -> stack.is(ItemTags.SHOVELS), "minecraft:wooden_shovel", "minecraft:stone_shovel", "нет лопаты");
 
         final Predicate<ItemStack> matches;
         final String basic;

@@ -112,6 +112,20 @@ public final class VillageBoard {
         } else {
             lines.add(Component.literal(ru ? "Стройки сейчас нет" : "No construction now"));
         }
+        // Дороги к соседним деревням (этап 7.2): текущая с процентом готовых клеток и достроенные по меткам.
+        var roads = session.citizens().constructions().roads();
+        roads.status(id).ifPresent(road -> {
+            String state = switch (road.state()) {
+                case SEARCHING -> ru ? "ищется путь" : "finding a route";
+                case BUILDING -> road.percent() + "%" + (ru && !road.reason().isEmpty() ? ", пауза: " + road.reason() : "");
+                case NO_PATH -> ru ? "путь не найден: " + road.reason() : "no route found";
+            };
+            lines.add(Component.literal((ru ? "Дорога к " : "Road to ") + PlayerText.village(viewer, road.target()) + " — " + state));
+        });
+        for (var target : roads.done(level, village)) {
+            lines.add(Component.literal((ru ? "Дорога к " : "Road to ") + PlayerText.village(viewer, target) + (ru ? " — готова" : " — done"))
+                    .withStyle(ChatFormatting.GRAY));
+        }
 
         var mayor = bootstrap.economy(level.getServer()).flatMap(economy -> economy.governance().report(id));
         if (mayor.isPresent()) {
