@@ -197,7 +197,7 @@ public final class VillageMigration {
             int x = (int) Math.floor(villager.getX() + dx / length * step), z = (int) Math.floor(villager.getZ() + dz / length * step);
             var chunk = migrant.level().getChunkSource().getChunkNow(x >> 4, z >> 4);
             if (chunk == null) continue;
-            var waypoint = new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15), z);
+            var waypoint = new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z);
             villager.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(waypoint, 0.6f, 2));
         }
     }

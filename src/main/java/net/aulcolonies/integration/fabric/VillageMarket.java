@@ -18,6 +18,8 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.Item;
@@ -92,6 +94,41 @@ public final class VillageMarket implements Merchant {
             market.openTradingScreen(viewer, Component.literal(PlayerText.t(viewer, "Склад ", "Warehouse ") + PlayerText.village(viewer, village.id())), 1);
             return InteractionResult.SUCCESS;
         });
+    }
+
+    /**
+     * Ванильное меню торговли при Shift+клике по результату приводит торговца к {@code Entity} ради звука
+     * ({@code MerchantMenu.playTradeSound}); прилавок — не сущность, и клик бросил бы {@code ClassCastException}. Это меню
+     * повторяет ванильный Shift+клик по результату без звука (его играет {@link #notifyTrade}); остальное — ванильное.
+     */
+    private static final class Menu extends MerchantMenu {
+        private Menu(int containerId, Inventory inventory, Merchant merchant) {
+            super(containerId, inventory, merchant);
+        }
+
+        @Override
+        public ItemStack quickMoveStack(Player player, int index) {
+            if (index != RESULT_SLOT) return super.quickMoveStack(player, index);
+            var slot = slots.get(index);
+            if (slot == null || !slot.hasItem()) return ItemStack.EMPTY;
+            var stack = slot.getItem();
+            var original = stack.copy();
+            if (!moveItemStackTo(stack, 3, 39, true)) return ItemStack.EMPTY;
+            slot.onQuickCraft(stack, original);
+            if (stack.isEmpty()) slot.setByPlayer(ItemStack.EMPTY);
+            else slot.setChanged();
+            if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
+            slot.onTake(player, stack);
+            return original;
+        }
+    }
+
+    @Override
+    public void openTradingScreen(Player player, Component title, int level) {
+        var id = player.openMenu(new SimpleMenuProvider((containerId, inventory, ignored) -> new Menu(containerId, inventory, this), title));
+        if (id.isPresent() && !offers.isEmpty() && player instanceof ServerPlayer viewer) {
+            viewer.sendMerchantOffers(id.getAsInt(), offers, level, 0, false, false);
+        }
     }
 
     /** Открытые окна прилавков: их предложения сверяются с сундуком каждый тик (см. {@link #sync}). */

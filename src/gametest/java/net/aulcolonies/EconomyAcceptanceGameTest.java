@@ -152,7 +152,13 @@ public final class EconomyAcceptanceGameTest {
         for (int z : List.of(13, 15, 17)) bed(helper, new BlockPos(9, 2, z));
         helper.setBlock(CHEST, Blocks.CHEST);
 
-        var config = AulConfig.defaults();
+        var defaults = AulConfig.defaults();
+        var citizens = defaults.citizens();
+        // Сценарий не про освещение: с реально работающим освещением план заказал бы факелы у ремесленника, поэтому стражники отключены.
+        var config = new AulConfig(1, defaults.general(), defaults.villages(), new AulConfig.Citizens(citizens.aiEnabled(), citizens.maxUpdatesPerTick(),
+                citizens.lumberjacksPerVillage(), citizens.farmersPerVillage(), citizens.buildersPerVillage(), citizens.craftersPerVillage(),
+                citizens.couriersPerVillage(), citizens.smeltersPerVillage(), citizens.quarrymenPerVillage(), citizens.shepherdsPerVillage(), 0,
+                citizens.merchantsPerVillage()), defaults.economy(), defaults.construction());
         var bootstrap = new ModBootstrap(config, "1.0", "1.21.11", ignored -> new ServerSession(config));
         bootstrap.start(server);
         var session = bootstrap.session(server).orElseThrow();

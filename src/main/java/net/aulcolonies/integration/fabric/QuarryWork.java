@@ -386,7 +386,8 @@ final class QuarryWork implements CitizenJob {
             for (int dz = -1; dz <= SIZE; dz++) {
                 var chunk = level.getChunkSource().getChunkNow((x + dx) >> 4, (z + dz) >> 4);
                 if (chunk == null) return Optional.empty();
-                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (x + dx) & 15, (z + dz) & 15) - 1;
+                // ChunkAccess.getHeight — Y верхнего блока колонны: это и есть верх карьера.
+                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (x + dx) & 15, (z + dz) & 15);
                 var state = chunk.getBlockState(cursor.set(x + dx, top, z + dz));
                 if (!state.getFluidState().isEmpty()) return Optional.empty();
                 boolean inside = dx >= 0 && dz >= 0 && dx < SIZE && dz < SIZE;

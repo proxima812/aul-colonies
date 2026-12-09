@@ -341,9 +341,14 @@ public final class CourierGameTest {
                     .map(villager -> session.citizens().jobStage(villager.getUUID()).orElse("none")).toList());
             helper.assertTrue(bakeAt.get() > 0 && stockAt.get() > bakeAt.get() && courierAt.get() > bakeAt.get(),
                     "Order of events: bake " + bakeAt + ", bread on the stock " + stockAt + ", courier " + courierAt);
-            var courier = villagers.stream().filter(villager -> CitizenRoles.get(villager).orElse(null) == Profession.COURIER).toList();
-            helper.assertTrue(courier.size() == 1 && roles.get(courier.getFirst()).contains(Profession.CRAFTER),
-                    "The crafter without orders becomes the courier: " + roles.values());
+            // Курьером становится бывший ремесленник без заказов. После рождения ребёнка (кровать занята) деревне может
+            // понадобиться дом, и тот же житель затем уходит в строители — проверяется история ролей, а не роль в конце.
+            var courier = villagers.stream().filter(villager -> {
+                var history = roles.get(villager);
+                int crafter = history.indexOf(Profession.CRAFTER);
+                return crafter >= 0 && history.subList(crafter, history.size()).contains(Profession.COURIER);
+            }).toList();
+            helper.assertTrue(courier.size() == 1, "The crafter without orders becomes the courier: " + roles.values());
             for (var villager : villagers) helper.assertTrue(!CitizenRoles.pinned(villager), "Roles come from the planner, not commands");
             var parents = villagers.stream().filter(villager -> villager != courier.getFirst()).toList();
             for (var parent : parents) {

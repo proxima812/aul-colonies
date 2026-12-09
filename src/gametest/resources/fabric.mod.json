@@ -41,7 +41,9 @@
       "net.aulcolonies.EconomyAcceptanceGameTest",
       "net.aulcolonies.VillageMigrationGameTest",
       "net.aulcolonies.VillageFoundingGameTest",
-      "net.aulcolonies.VillageRoadsGameTest"
+      "net.aulcolonies.VillageRoadsGameTest",
+      "net.aulcolonies.PlayerMechanicsGameTest",
+      "net.aulcolonies.WorkToolsGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",

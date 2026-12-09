@@ -270,7 +270,7 @@ final class RoadWork {
             CitizenJob.walk(villager, goal, 0);
             return;
         }
-        CitizenJob.walk(villager, new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15), z), 1);
+        CitizenJob.walk(villager, new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z), 1);
     }
 
     private boolean pause(Villager villager, VillageRoads.Road road, long now, String reason) {

@@ -318,14 +318,15 @@ public final class CitizenController {
     }
 
     /**
-     * Домашняя деревня жителям территории: тем, у кого её ещё нет, и тем, чья деревня исчезла из реестра или заброшена
-     * (несостоявшееся основание P11). Жители живых чужих деревень свой тег сохраняют.
+     * Домашняя деревня жителям территории: тем, у кого её ещё нет, и тем, чья деревня в этом реестре заброшена
+     * (несостоявшееся основание P11). Тег деревни, которой в этом реестре нет, не переписывается: из реестра деревни не
+     * удаляются, а два реестра в одном мире (сессии Game Tests) иначе перетягивали бы жителя друг у друга без конца.
      */
     private void claim(ServerLevel level, Village village) {
         for (var villager : inTerritory(level, village)) {
             var home = CitizenRoles.home(villager);
             if (home.isPresent() && home.get().equals(village.id())) continue;
-            if (home.isPresent() && villages.find(home.get()).filter(other -> other.state() != VillageState.ABANDONED).isPresent()) continue;
+            if (home.isPresent() && villages.find(home.get()).map(other -> other.state() != VillageState.ABANDONED).orElse(true)) continue;
             CitizenRoles.setHome(villager, village.id());
         }
     }

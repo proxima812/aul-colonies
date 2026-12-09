@@ -151,7 +151,7 @@ final class MerchantWork implements CitizenJob {
         int x = (int) Math.floor(villager.getX() + dx / length * step), z = (int) Math.floor(villager.getZ() + dz / length * step);
         var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         if (chunk == null) { reason = "путь через незагруженную местность"; return false; }
-        brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15), z), SPEED, 2));
+        brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z), SPEED, 2));
         return false;
     }
 

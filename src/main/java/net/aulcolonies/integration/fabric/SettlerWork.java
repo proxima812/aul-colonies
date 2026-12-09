@@ -181,7 +181,7 @@ final class SettlerWork implements CitizenJob {
         var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         if (chunk == null) { reason = "путь через незагруженную местность"; return false; }
         reason = "";
-        brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15), z), SPEED, 1));
+        brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z), SPEED, 1));
         return false;
     }
 

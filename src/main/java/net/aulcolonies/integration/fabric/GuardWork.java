@@ -248,7 +248,8 @@ final class GuardWork implements CitizenJob {
                 int x = center.x() + dx, z = center.z() + dz;
                 var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
                 if (chunk == null || net.aulcolonies.village.Zone.blocksWork(zones, x - 1, z - 1, x + 1, z + 1)) continue;
-                int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
+                // ChunkAccess.getHeight — Y верхнего блока колонны, основание голема — на клетку выше.
+                int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1;
                 var base = new BlockPos(x, top, z);
                 if (skip.contains(base)) continue;
                 if (!LightingSurvey.natural(level.getBlockState(base.below())) || !clear(level, base)) continue;

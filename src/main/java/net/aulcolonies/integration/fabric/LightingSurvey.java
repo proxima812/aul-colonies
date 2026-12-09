@@ -34,7 +34,8 @@ public final class LightingSurvey {
                 if (!CitizenController.inside(village, x, z)) continue;
                 var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
                 if (chunk == null) continue;
-                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
+                // ChunkAccess.getHeight — Y верхнего блока колонны, клетка для факела — над ним.
+                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1;
                 var spot = new BlockPos(x, top, z);
                 if (!natural(chunk.getBlockState(spot.below())) || !chunk.getBlockState(spot).isAir()) continue;
                 if (level.getBrightness(LightLayer.BLOCK, spot) > 0 || !torch.canSurvive(level, spot)) continue;
