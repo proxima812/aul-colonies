@@ -73,7 +73,7 @@ public final class ConstructionSites {
             var villageId = new VillageId(saved.village());
             if (sites.containsKey(villageId)) continue;
             var village = villages.find(villageId);
-            var blueprint = library.blueprints().get(saved.blueprint());
+            var blueprint = library.find(saved.blueprint());
             String problem = village.isEmpty() ? "поселение не найдено"
                     : blueprint == null ? "чертёж " + saved.blueprint() + (library.errors().containsKey(saved.blueprint())
                     ? " отклонён: " + library.errors().get(saved.blueprint()) : " не найден")

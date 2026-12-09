@@ -82,8 +82,11 @@ public final class VillageDevelopment {
 
     private static String build(MinecraftServer server, ServerLevel level, ServerSession session, VillageEconomy economy, Village village) {
         var library = BlueprintLibrary.load(server.getResourceManager());
-        var blueprint = library.blueprints().get(BLUEPRINT);
-        if (blueprint == null) return "чертёж " + BLUEPRINT + " недоступен";
+        var base = library.blueprints().get(BLUEPRINT);
+        if (base == null) return "чертёж " + BLUEPRINT + " недоступен";
+        // Порода дерева — по запасам и деревьям поселения: в равнинной деревне без ели пол и плиты станут дубовыми.
+        var wood = WoodChoice.choose(level, village, session.warehouses(), base);
+        var blueprint = wood.blueprint();
         var center = village.center();
         var survey = VillagePlots.survey(level, center.x(), center.z(), village.radius(), session.warehouses())
                 .with(session.citizens().constructions().openAreas(center.dimension()));
@@ -95,7 +98,7 @@ public final class VillageDevelopment {
         var started = session.citizens().constructions().start(level, village, blueprint, new BlockPos(plot.x(), plot.y(), plot.z()),
                 plot.transform(), economy, session.warehouses());
         String where = "участок " + plot.x() + " " + plot.y() + " " + plot.z() + ", поворот " + plot.transform().turns() * 90
-                + (plot.transform().mirror() ? " с отражением" : "");
+                + (plot.transform().mirror() ? " с отражением" : "") + (wood.mapping().isEmpty() ? "" : ", порода: " + wood.describe());
         if (started.started()) {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} started housing: {}; {}", village.id().value(), where, started.message());
         }
