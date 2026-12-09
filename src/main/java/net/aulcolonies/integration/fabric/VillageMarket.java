@@ -1,0 +1,255 @@
+package net.aulcolonies.integration.fabric;
+
+import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.economy.MarketPlan;
+import net.aulcolonies.economy.RequestPlanner;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageNames;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.trading.ItemCost;
+import net.minecraft.world.item.trading.Merchant;
+import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraft.world.item.trading.MerchantOffers;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Прилавок склада (P5): Shift+ПКМ пустой рукой по сундуку склада поселения открывает ванильное окно торговли. Деревня
+ * покупает у игрока то, что план запросов отдаёт игроку, и продаёт излишки ({@link MarketPlan}). Расчёт идёт с тем же
+ * сундуком: отданное игроком кладётся в него, изумруды и проданные предметы берутся из него. Ничего не появляется из
+ * воздуха: если сундук не принял предмет, он выпадает рядом, а нехватка при списании пишется в лог.
+ */
+public final class VillageMarket implements Merchant {
+    private final ServerLevel level;
+    private final ModBootstrap bootstrap;
+    private final Village village;
+    private final WarehouseContainers.Pair pair;
+    private final BlockPos clicked;
+    private final Map<MerchantOffer, MarketPlan.Offer> plan = new IdentityHashMap<>();
+    private MerchantOffers offers = new MerchantOffers();
+    private Player trader;
+
+    private VillageMarket(ServerLevel level, ModBootstrap bootstrap, Village village, WarehouseContainers.Pair pair, BlockPos clicked) {
+        this.level = level;
+        this.bootstrap = bootstrap;
+        this.village = village;
+        this.pair = pair;
+        this.clicked = clicked;
+    }
+
+    /** Подключает обработчик; вызывается один раз в onInitialize. */
+    public static void register(ModBootstrap bootstrap) {
+        UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND || !player.isShiftKeyDown() || player.isSpectator()
+                    || !player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
+            if (!(world instanceof ServerLevel level) || !(player instanceof ServerPlayer viewer)) return InteractionResult.PASS;
+            if (!bootstrap.config().general().enabled()) return InteractionResult.PASS;
+            var pos = hit.getBlockPos();
+            if (!level.getBlockState(pos).is(Blocks.CHEST)) return InteractionResult.PASS;
+            var session = bootstrap.session(level.getServer());
+            if (session.isEmpty() || !session.get().warehouses().writable()) return InteractionResult.PASS;
+            for (var village : session.get().villages().villages()) {
+                if (!village.center().dimension().equals(level.dimension().identifier().toString())) continue;
+                var storage = WarehouseContainers.forVillage(village, session.get().warehouses());
+                for (var pair : storage.pairs()) {
+                    if (!pair.left().equals(pos) && !pair.right().equals(pos)) continue;
+                    var market = new VillageMarket(level, bootstrap, village, pair, pos);
+                    market.refresh();
+                    if (market.offers.isEmpty()) {
+                        viewer.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id())
+                                + "»: сейчас деревне нечего купить или продать у этого сундука."));
+                        return InteractionResult.SUCCESS;
+                    }
+                    market.setTradingPlayer(viewer);
+                    market.openTradingScreen(viewer, Component.literal("Склад «" + VillageNames.village(village.id()) + "»"), 1);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+            return InteractionResult.PASS;
+        });
+    }
+
+    private Container container() {
+        var session = bootstrap.session(level.getServer());
+        if (session.isEmpty()) return null;
+        return WarehouseContainers.forVillage(village, session.get().warehouses()).open(level, pair).container();
+    }
+
+    /** Пересчитывает предложения по текущему сундуку и последнему плану запросов поселения. */
+    private void refresh() {
+        plan.clear();
+        offers = new MerchantOffers();
+        var container = container();
+        var economy = bootstrap.economy(level.getServer());
+        var session = bootstrap.session(level.getServer());
+        if (container == null || economy.isEmpty() || session.isEmpty()) return;
+        var snapshot = economy.get().requests().plan(village.id());
+        var chest = contents(container);
+        Map<String, Long> wanted = snapshot.map(value -> (Map<String, Long>) value.plan().player()).orElse(Map.of());
+        var ids = new java.util.HashSet<>(wanted.keySet());
+        ids.add(MarketPlan.EMERALD);
+        var room = room(container, ids);
+        var surplus = new TreeMap<String, Long>();
+        if (snapshot.isPresent()) {
+            var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, session.get().warehouses()));
+            var allocated = new HashMap<String, Long>();
+            for (var resolution : snapshot.get().plan().requests()) allocate(resolution, allocated);
+            var ledger = economy.get().ledger(village.id());
+            stock.forEach((item, count) -> {
+                long free = count - ledger.reserved(item) - allocated.getOrDefault(item, 0L);
+                if (free > 0) surplus.put(item, free);
+            });
+        }
+        for (var offer : MarketPlan.plan(wanted, surplus, chest, room, VillageMarket::maxStack)) {
+            var item = item(offer.item());
+            if (item == null) continue;
+            var emerald = offer.emeralds();
+            var merchantOffer = offer.villageBuys()
+                    ? new MerchantOffer(new ItemCost(item, offer.count()), new ItemStack(Items.EMERALD, emerald), offer.maxUses(), 0, 0.0f)
+                    : new MerchantOffer(new ItemCost(Items.EMERALD, emerald), new ItemStack(item, offer.count()), offer.maxUses(), 0, 0.0f);
+            offers.add(merchantOffer);
+            plan.put(merchantOffer, offer);
+        }
+    }
+
+    private static void allocate(RequestPlanner.Resolution resolution, Map<String, Long> allocated) {
+        resolution.stock().forEach((item, count) -> allocated.merge(item, count, Long::sum));
+        resolution.craft().ifPresent(craft -> craft.inputs().forEach(input -> allocate(input, allocated)));
+    }
+
+    @Override
+    public void notifyTrade(MerchantOffer offer) {
+        var deal = plan.get(offer);
+        var container = container();
+        if (deal == null || container == null) {
+            ModConstants.LOGGER.warn("[AUL Colonies] Market trade without settlement at {} (village {})", clicked, village.id().value());
+            return;
+        }
+        if (deal.villageBuys()) {
+            put(container, offer.getCostA().copy());
+            take(container, Items.EMERALD, offer.getResult().getCount());
+        } else {
+            take(container, offer.getResult().getItem(), offer.getResult().getCount());
+            put(container, offer.getCostA().copy());
+        }
+        offer.increaseUses();
+        level.playSound(null, clicked, SoundEvents.VILLAGER_YES, net.minecraft.sounds.SoundSource.BLOCKS, 0.6f, 1.0f);
+        // Предложения — по фактическому сундуку после сделки; окно получает новые числа.
+        refresh();
+        if (trader instanceof ServerPlayer player && player.containerMenu instanceof MerchantMenu menu) {
+            player.sendMerchantOffers(menu.containerId, offers, 1, 0, false, false);
+        }
+    }
+
+    private void put(Container container, ItemStack stack) {
+        for (int slot = 0; slot < container.getContainerSize() && !stack.isEmpty(); slot++) {
+            var current = container.getItem(slot);
+            if (current.isEmpty()) {
+                container.setItem(slot, stack.copy());
+                stack.setCount(0);
+            } else if (ItemStack.isSameItemSameComponents(current, stack) && current.getCount() < current.getMaxStackSize()) {
+                int moved = Math.min(stack.getCount(), current.getMaxStackSize() - current.getCount());
+                current.grow(moved);
+                stack.shrink(moved);
+            }
+        }
+        container.setChanged();
+        // Сундук переполнили между пересчётами: предмет не пропадает, а выпадает у прилавка.
+        if (!stack.isEmpty()) Block.popResource(level, clicked.above(), stack);
+    }
+
+    private void take(Container container, Item item, int count) {
+        int left = count;
+        for (int slot = 0; slot < container.getContainerSize() && left > 0; slot++) {
+            var current = container.getItem(slot);
+            // Именные, зачарованные и изношенные стопки прилавок не трогает.
+            if (!current.is(item) || !current.getComponentsPatch().isEmpty()) continue;
+            int taken = Math.min(left, current.getCount());
+            current.shrink(taken);
+            left -= taken;
+        }
+        container.setChanged();
+        if (left > 0) {
+            ModConstants.LOGGER.warn("[AUL Colonies] Market at {} could not take {} x{} (village {})", clicked,
+                    BuiltInRegistries.ITEM.getKey(item), left, village.id().value());
+        }
+    }
+
+    private static Map<String, Long> contents(Container container) {
+        var result = new TreeMap<String, Long>();
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            var stack = container.getItem(slot);
+            if (!stack.isEmpty() && stack.getComponentsPatch().isEmpty()) {
+                result.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), (long) stack.getCount(), Long::sum);
+            }
+        }
+        return result;
+    }
+
+    /** Сколько предметов каждого вида из {@code ids} ещё влезет: пустые слоты плюс неполные стопки этого вида. */
+    private static Map<String, Long> room(Container container, java.util.Set<String> ids) {
+        long empty = 0;
+        var partial = new HashMap<String, Long>();
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            var stack = container.getItem(slot);
+            if (stack.isEmpty()) empty++;
+            else if (stack.getComponentsPatch().isEmpty()) {
+                partial.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), (long) (stack.getMaxStackSize() - stack.getCount()), Long::sum);
+            }
+        }
+        var result = new HashMap<String, Long>();
+        for (var id : ids) result.put(id, empty * maxStack(id) + partial.getOrDefault(id, 0L));
+        return result;
+    }
+
+    static int maxStack(String id) {
+        var item = item(id);
+        return item == null ? 64 : new ItemStack(item).getMaxStackSize();
+    }
+
+    private static Item item(String id) {
+        var parsed = Identifier.tryParse(id);
+        return parsed == null ? null : BuiltInRegistries.ITEM.getOptional(parsed).orElse(null);
+    }
+
+    @Override public void setTradingPlayer(Player player) { trader = player; }
+    @Override public Player getTradingPlayer() { return trader; }
+    @Override public MerchantOffers getOffers() { return offers; }
+    @Override public void overrideOffers(MerchantOffers offers) {}
+    @Override public void notifyTradeUpdated(ItemStack stack) {}
+    @Override public int getVillagerXp() { return 0; }
+    @Override public void overrideXp(int xp) {}
+    @Override public boolean showProgressBar() { return false; }
+    @Override public SoundEvent getNotifyTradeSound() { return SoundEvents.VILLAGER_YES; }
+    @Override public boolean canRestock() { return false; }
+    @Override public boolean isClientSide() { return false; }
+
+    @Override
+    public boolean stillValid(Player player) {
+        return trader == player && level.getBlockState(clicked).is(Blocks.CHEST)
+                && player.distanceToSqr(clicked.getX() + 0.5, clicked.getY() + 0.5, clicked.getZ() + 0.5) <= 64;
+    }
+}

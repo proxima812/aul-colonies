@@ -102,7 +102,7 @@ public final class VillageBoard {
             }
             if (wanted.size() > MAX_PLAYER_ITEMS) line.append(" и ещё " + (wanted.size() - MAX_PLAYER_ITEMS));
             lines.add(line);
-            lines.add(Component.literal("Положите это в склад деревни").withStyle(ChatFormatting.GRAY));
+            lines.add(Component.literal("Продайте это деревне: Shift+ПКМ пустой рукой по сундуку склада").withStyle(ChatFormatting.GRAY));
         }
         return lines;
     }

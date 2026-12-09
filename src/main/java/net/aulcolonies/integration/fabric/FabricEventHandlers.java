@@ -36,6 +36,8 @@ public final class FabricEventHandlers {
         VillageGreeting.register(bootstrap);
         // Зоны из именных знамён (P4): кэш сбрасывается при остановке сервера.
         ZoneBanners.register();
+        // Прилавок склада: Shift+ПКМ пустой рукой по сундуку склада — ванильное окно торговли (P5).
+        VillageMarket.register(bootstrap);
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.
