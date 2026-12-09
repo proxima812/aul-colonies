@@ -57,8 +57,8 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
- * Старение приоритетов и стабильные заказы плана (docs/ECONOMY_PLAN.md, задача A22) на настоящем мире: план запросов
- * {@link VillageRequests} с приоритетами поселения, настоящий ремесленник и журнал резервов сессии.
+ * Старение приоритетов и стабильные заказы плана (docs/ECONOMY_PLAN.md, задачи A22 и A25) на настоящем мире: план
+ * запросов {@link VillageRequests} с приоритетами поселения, настоящий ремесленник и журнал резервов сессии.
  *
  * <p>Стройка {@code small_cottage} открыта без строителя: её нехватка — запросы плана. Книга рецептов плана знает только
  * еловые доски (ID ванильного рецепта, по нему ремесленник и изготавливает), поэтому у ремесленника один заказ —
@@ -86,8 +86,9 @@ public final class RequestAgingGameTest {
 
     /**
      * Игрок поднимает приоритет стройки, пока ремесленник идёт за входами. ID заказа не меняется, поэтому резерв входов
-     * остаётся у того же заказа и получает новый приоритет: второго резерва нет, входы не заказываются лесорубу заново,
-     * доски изготовлены ровно по рецепту, а в конце в журнале нет ни одного резерва {@code task:craft:*}.
+     * остаётся у того же заказа и получает новый приоритет: второго резерва нет, входы не заказываются лесорубу заново ни
+     * на складе, ни в руках ремесленника (A25), доски изготовлены ровно по рецепту, а в конце в журнале нет ни одного
+     * резерва {@code task:craft:*}.
      */
     @GameTest(structure = ARENA, maxTicks = 1400)
     public void priorityChangeKeepsTheCraftingReservationOnItsOrder(GameTestHelper helper) {
@@ -95,7 +96,7 @@ public final class RequestAgingGameTest {
         scene.put(Items.SPRUCE_LOG, 19);
         var before = scene.totals();
         long[] crafts = {0};
-        int[] at = {0, 0, 0};
+        int[] at = {0, 0};
         for (int tick = 1; tick <= 1300; tick++) {
             final int now = tick;
             helper.runAtTickTime(tick, () -> {
@@ -128,13 +129,9 @@ public final class RequestAgingGameTest {
                 if (at[0] > 0 && at[1] == 0 && scene.ledger().find(CLAIM, SPRUCE_LOG).map(r -> r.priority() == 900).orElse(false)) {
                     at[1] = now;
                 }
-                // Наблюдение для отчёта: входы в руках план не видит и может снова заказать их добычу до сдачи досок.
-                if (at[2] == 0 && scene.session.citizens().orders().orders(scene.village.id(), Profession.LUMBERJACK).stream()
-                        .anyMatch(order -> order.item().equals(ItemSpec.item(SPRUCE_LOG)))) {
-                    at[2] = now;
-                    ModConstants.LOGGER.info("[AUL Colonies test] Spruce logs ordered again from the lumberjack at tick {} while the crafter"
-                            + " holds them: {}", now, scene.describe());
-                }
+                // До A25 план не видел входов в руках и на время партии снова заказывал их лесорубу.
+                helper.assertTrue(scene.lumberjackOrders(SPRUCE_LOG).isEmpty(),
+                        "Inputs of the started batch must not be gathered again, tick " + now + ": " + scene.describe());
             });
         }
         helper.succeedWhen(() -> {
@@ -147,7 +144,75 @@ public final class RequestAgingGameTest {
                     "No crafting order is left once planks are in the warehouse: " + scene.describe());
             scene.assertBalanced(before, Map.of(SPRUCE_LOG, -crafts[0], SPRUCE_PLANKS, planks));
             ModConstants.LOGGER.info("[AUL Colonies test] Priority change: claim at tick {}, reservation reprioritized at tick {},"
-                    + " {} crafts, lumberjack re-order of inputs at tick {}", at[0], at[1], crafts[0], at[2]);
+                    + " {} crafts", at[0], at[1], crafts[0]);
+        });
+    }
+
+    /**
+     * Груз начатой партии (A25): взятые брёвна и готовые доски в руках ремесленника план считает запасом. Пересчёт
+     * посреди партии оставляет заказ изготовления на доске с меньшим количеством и не заказывает лесорубу еловые брёвна.
+     * План здесь пересчитывается только вручную, поэтому после сдачи досок на доске остаётся заказ, посчитанный посреди
+     * партии: ремесленник не изготавливает по нему повторно (сделанное после той публикации уже засчитано заказу), хотя
+     * лишние брёвна на складе есть. Следующий пересчёт снимает заказ.
+     */
+    @GameTest(structure = ARENA, maxTicks = 1200)
+    public void batchCargoIsStockForThePlanAndIsNotCraftedTwice(GameTestHelper helper) {
+        var scene = Scene.prepare(helper, 1200, true, true);
+        scene.put(Items.SPRUCE_LOG, 30);
+        var before = scene.totals();
+        long[] crafts = {0};
+        long[] recalculated = {0};
+        int[] at = {0, 0, 0};
+        var lines = new ArrayList<String>();
+        var after = new ArrayList<WorkOrder>();
+        for (int tick = 1; tick <= 1100; tick++) {
+            final int now = tick;
+            helper.runAtTickTime(tick, () -> {
+                if (now == 1) {
+                    var first = scene.craftingOrders(scene.evaluate().plan().orders());
+                    helper.assertTrue(first.size() == 1 && first.getFirst().id().equals(ORDER), "The plan must order spruce planks: " + first);
+                    crafts[0] = Math.ceilDiv(first.getFirst().count(), 4);
+                }
+                scene.tickWithoutPlan();
+                var stage = scene.stage();
+                if (at[0] == 0) {
+                    if (!stage.startsWith("CRAFT " + ORDER + " 2/")) return;
+                    // Посреди партии: груз ремесленника — запас, заказ остаётся на доске и уменьшается на сделанное.
+                    var snapshot = scene.evaluate();
+                    var craft = scene.craftingOrders(snapshot.plan().orders());
+                    helper.assertTrue(!snapshot.transit().isEmpty() && craft.size() == 1 && craft.getFirst().id().equals(ORDER)
+                            && craft.getFirst().count() < 4 * crafts[0], "Order recalculated with the cargo: " + craft + " " + snapshot.transit());
+                    helper.assertTrue(scene.lumberjackOrders(SPRUCE_LOG).isEmpty(), "Cargo of the batch must not be gathered again: " + scene.describe());
+                    lines.addAll(scene.command("aul village requests " + scene.village.id().value()));
+                    recalculated[0] = craft.getFirst().count();
+                    at[0] = now;
+                    return;
+                }
+                if (at[1] == 0) {
+                    if (stage.equals("IDLE") && scene.carried().isEmpty() && scene.craftingOwners().isEmpty()) at[1] = now;
+                    return;
+                }
+                helper.assertTrue(!stage.startsWith("FETCH") && !stage.startsWith("CRAFT"),
+                        "The order computed mid-batch must not be crafted again after delivery, tick " + now + ": " + scene.describe());
+                if (at[2] == 0 && now - at[1] >= 100) {
+                    helper.assertTrue(scene.craftingOrders(scene.session.citizens().orders().orders(scene.village.id())).size() == 1,
+                            "The mid-batch order must still be on the board: " + scene.describe());
+                    after.addAll(scene.craftingOrders(scene.evaluate().plan().orders()));
+                    at[2] = now;
+                }
+            });
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(at[0] > 0 && at[1] > 0 && at[2] > 0, "Batch, delivery or the idle period was not observed: " + scene.describe());
+            helper.assertTrue(lines.stream().anyMatch(line -> line.startsWith("груз ремесленников (считается складом): minecraft:spruce_")),
+                    "Command shows the cargo: " + lines);
+            helper.assertTrue(after.isEmpty(), "Planks in the warehouse close the order: " + after);
+            long planks = 4 * crafts[0];
+            scene.assertChest(Map.of(SPRUCE_LOG, 30 - crafts[0], SPRUCE_PLANKS, planks));
+            scene.assertIdle();
+            scene.assertBalanced(before, Map.of(SPRUCE_LOG, -crafts[0], SPRUCE_PLANKS, planks));
+            ModConstants.LOGGER.info("[AUL Colonies test] Batch cargo: order recalculated to {} at tick {}, delivered by tick {}, {} crafts,"
+                    + " {} spare logs left", recalculated[0], at[0], at[1], crafts[0], 30 - crafts[0]);
         });
     }
 
@@ -376,6 +441,13 @@ public final class RequestAgingGameTest {
             requests.tick(server, session, economy);
         }
 
+        /** Жители и экономика без пересчёта плана: доска меняется только ручным {@link #evaluate()}. */
+        void tickWithoutPlan() {
+            var server = helper.getLevel().getServer();
+            session.citizens().tick(server);
+            economy.tick(server, session.villages(), session.warehouses());
+        }
+
         VillageRequests.Snapshot evaluate() {
             return requests.evaluate(helper.getLevel().getServer(), session, economy, village).orElseThrow();
         }
@@ -421,6 +493,12 @@ public final class RequestAgingGameTest {
 
         List<WorkOrder> craftingOrders(List<WorkOrder> orders) {
             return orders.stream().filter(order -> order.profession() == Profession.CRAFTER).toList();
+        }
+
+        /** Заказы лесорубу на точный предмет {@code itemId}. */
+        List<WorkOrder> lumberjackOrders(String itemId) {
+            return session.citizens().orders().orders(village.id(), Profession.LUMBERJACK).stream()
+                    .filter(order -> order.item().equals(ItemSpec.item(itemId))).toList();
         }
 
         /** Сколько брёвен (тег) план заказал лесорубу; 0 — заказа нет. */

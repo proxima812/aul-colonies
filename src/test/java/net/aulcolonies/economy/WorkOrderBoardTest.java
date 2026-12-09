@@ -60,6 +60,48 @@ class WorkOrderBoardTest {
         assertThrows(IllegalArgumentException.class, () -> new WorkOrder("a", Profession.FARMER, ItemSpec.item("minecraft:wheat"), 0, 1, "", ""));
     }
 
+    /**
+     * Номер публикации заявления (A25): повторная публикация того же заказа и смена приоритета его не меняют, новое
+     * количество — новое заявление; публикации других источников и поселений растят только номер доски.
+     */
+    @Test void declarationKeepsItsRevisionUntilTheOrderChanges() {
+        var board = new WorkOrderBoard();
+        assertEquals(0, board.revision());
+        var planks = craft(76, 100, "для task:build:a");
+        board.publish(VILLAGE, "plan", List.of(planks));
+        assertEquals(1, board.revision());
+        assertEquals(1, board.declaredAt(VILLAGE, "plan/craft/minecraft:oak_planks"));
+        board.publish(VILLAGE, "plan", List.of(planks));
+        board.publish(VILLAGE, "plan", List.of(craft(76, 900, "для task:build:a")));
+        assertEquals(3, board.revision());
+        assertEquals(1, board.declaredAt(VILLAGE, "plan/craft/minecraft:oak_planks"), "Same declaration, new priority");
+        board.publish(VILLAGE, "plan", List.of(craft(60, 900, "для task:build:a")));
+        assertEquals(4, board.declaredAt(VILLAGE, "plan/craft/minecraft:oak_planks"), "New count is a new declaration");
+        board.publish(VILLAGE, "manual", List.of(order("m", Profession.LUMBERJACK, 1)));
+        board.publish(OTHER, "plan", List.of(planks));
+        assertEquals(6, board.revision());
+        assertEquals(4, board.declaredAt(VILLAGE, "plan/craft/minecraft:oak_planks"));
+        assertEquals(5, board.declaredAt(VILLAGE, "m"));
+        assertEquals(6, board.declaredAt(OTHER, "plan/craft/minecraft:oak_planks"));
+        board.publish(VILLAGE, "plan", List.of());
+        assertEquals(0, board.declaredAt(VILLAGE, "plan/craft/minecraft:oak_planks"), "A removed order is forgotten");
+        board.publish(VILLAGE, "plan", List.of(planks));
+        assertEquals(8, board.declaredAt(VILLAGE, "plan/craft/minecraft:oak_planks"), "A returning order is a new declaration");
+        board.clear(VILLAGE);
+        assertEquals(0, board.declaredAt(VILLAGE, "m"));
+        assertEquals(8, board.revision(), "Clearing a village does not rewind the board");
+        assertEquals(0, WorkOrderSource.EMPTY.revision());
+        assertEquals(0, WorkOrderSource.EMPTY.declaredAt(VILLAGE, "m"));
+        assertTrue(planks.sameDeclaration(craft(76, 5, "для task:build:a")));
+        assertFalse(planks.sameDeclaration(craft(76, 100, "для task:build:b")));
+        assertFalse(planks.sameDeclaration(null));
+    }
+
+    private static WorkOrder craft(long count, int priority, String reason) {
+        return new WorkOrder("plan/craft/minecraft:oak_planks", Profession.CRAFTER, ItemSpec.item("minecraft:oak_planks"), count, priority,
+                "minecraft:oak_planks", reason);
+    }
+
     @Test void recipeNormalizesIngredients() {
         var ingredient = new Recipe.Ingredient(List.of("minecraft:spruce_log", "minecraft:spruce_wood", "minecraft:spruce_log"), 1);
         assertEquals(List.of("minecraft:spruce_log", "minecraft:spruce_wood"), ingredient.items());

@@ -24,4 +24,13 @@ public record WorkOrder(String id, Profession profession, ItemSpec item, long co
         if (id.isBlank()) throw new IllegalArgumentException("Work order ID must not be blank");
         if (count <= 0) throw new IllegalArgumentException("Work order count must be positive");
     }
+
+    /**
+     * То же заявление поселения: совпадают все поля, кроме приоритета. Приоритет меняют команда и старение запросов, а
+     * новое количество, предмет, рецепт или пояснение означает, что план заново посчитал нужду.
+     */
+    public boolean sameDeclaration(WorkOrder other) {
+        return other != null && id.equals(other.id) && profession == other.profession && item.equals(other.item)
+                && count == other.count && recipe.equals(other.recipe) && reason.equals(other.reason);
+    }
 }
