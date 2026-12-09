@@ -48,6 +48,11 @@ public final class VillageMigration {
 
     private VillageMigration(ModBootstrap bootstrap) { this.bootstrap = bootstrap; }
 
+    /** Отдельный экземпляр для изолированной сессии (Game Tests): тикается вызовом {@link #tick}. Игра использует {@link #register}. */
+    public static VillageMigration create(ModBootstrap bootstrap) {
+        return new VillageMigration(java.util.Objects.requireNonNull(bootstrap, "bootstrap"));
+    }
+
     public static void register(ModBootstrap bootstrap) {
         var instances = new IdentityHashMap<MinecraftServer, VillageMigration>();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> instances.put(server, new VillageMigration(bootstrap)));
@@ -58,7 +63,7 @@ public final class VillageMigration {
         });
     }
 
-    private void tick(MinecraftServer server) {
+    public void tick(MinecraftServer server) {
         ticks++;
         var session = bootstrap.session(server);
         if (session.isEmpty() || !bootstrap.config().general().enabled() || !session.get().citizens().enabled()) return;

@@ -55,13 +55,29 @@ public final class VillageFounding {
     private static final int ANNOUNCE_RADIUS = 256;
 
     private final ModBootstrap bootstrap;
+    /** Расстояния этого экземпляра; в игре всегда {@link #DISTANCES}. */
+    private final int[] distances;
     private int ticks;
 
-    private VillageFounding(ModBootstrap bootstrap) { this.bootstrap = bootstrap; }
+    private VillageFounding(ModBootstrap bootstrap, int[] distances) {
+        this.bootstrap = bootstrap;
+        this.distances = distances.clone();
+        if (this.distances.length == 0) throw new IllegalArgumentException("No founding distances");
+        java.util.Arrays.sort(this.distances);
+    }
+
+    /**
+     * Отдельный экземпляр для изолированной сессии (Game Tests): ведёт поселения своего {@code bootstrap}, тикается вызовом
+     * {@link #tick} и ищет место на заданных расстояниях — арена теста меньше {@link #DISTANCES}. Игра использует
+     * {@link #register}.
+     */
+    public static VillageFounding create(ModBootstrap bootstrap, int... distances) {
+        return new VillageFounding(java.util.Objects.requireNonNull(bootstrap, "bootstrap"), distances);
+    }
 
     public static void register(ModBootstrap bootstrap) {
         var instances = new IdentityHashMap<MinecraftServer, VillageFounding>();
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> instances.put(server, new VillageFounding(bootstrap)));
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> instances.put(server, new VillageFounding(bootstrap, DISTANCES)));
         ServerLifecycleEvents.SERVER_STOPPED.register(instances::remove);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             var instance = instances.get(server);
@@ -80,7 +96,7 @@ public final class VillageFounding {
         return VillageTier.of(input.residents(), BuildingMarkers.of(level, village).size()).compareTo(VillageTier.LARGE_VILLAGE) >= 0;
     }
 
-    private void tick(MinecraftServer server) {
+    public void tick(MinecraftServer server) {
         ticks++;
         var session = bootstrap.session(server);
         if (session.isEmpty() || !bootstrap.config().general().enabled() || !session.get().citizens().enabled()) return;
@@ -138,8 +154,8 @@ public final class VillageFounding {
      * Основание уже идёт: в пределах {@link #DISTANCES} от родителя есть незаброшенное поселение моложе
      * {@link SettlerWork#GIVE_UP_TICKS} тиков без зарегистрированных контейнеров склада.
      */
-    private static boolean pending(ServerSession session, Village parent, long now) {
-        long reach = DISTANCES[DISTANCES.length - 1] + 16L;
+    private boolean pending(ServerSession session, Village parent, long now) {
+        long reach = distances[distances.length - 1] + 16L;
         for (var other : session.villages().villages()) {
             if (other.id().equals(parent.id()) || other.state() == VillageState.ABANDONED
                     || !other.center().dimension().equals(parent.center().dimension())) continue;
@@ -162,7 +178,7 @@ public final class VillageFounding {
     }
 
     /** Место нового поселения: центр поверхности, где под первый дом находится участок; {@code null} — места нет. */
-    private static VillageLocation site(MinecraftServer server, ServerSession session, ServerLevel level, Village parent) {
+    private VillageLocation site(MinecraftServer server, ServerSession session, ServerLevel level, Village parent) {
         var blueprint = BlueprintLibrary.load(server.getResourceManager()).blueprints().get(VillageDevelopment.BLUEPRINT);
         if (blueprint == null) return null;
         int radius = parent.radius();
@@ -170,7 +186,7 @@ public final class VillageFounding {
         var villages = session.villages().villages();
         var terrain = VillagePlots.terrain(level);
         int attempts = 0;
-        for (int distance : DISTANCES) {
+        for (int distance : distances) {
             for (int direction = 0; direction < 8; direction++) {
                 double angle = Math.PI / 4 * direction;
                 int x = parent.center().x() + (int) Math.round(Math.cos(angle) * distance);
@@ -211,13 +227,13 @@ public final class VillageFounding {
      * Переселенцы в пути вне всех обходов (после рестарта или выгрузки) снова получают работу под домашней деревней.
      * Ищутся вокруг активных поселений на расстоянии пути основания.
      */
-    private static void adopt(MinecraftServer server, ServerSession session) {
+    private void adopt(MinecraftServer server, ServerSession session) {
         for (var village : session.villages().villages()) {
             if (village.state() != VillageState.ACTIVE) continue;
             var level = CitizenController.level(server, village);
             if (level == null || !CitizenController.centerLoaded(level, village)) continue;
             var center = village.center();
-            long reach = (long) village.radius() * 2 + DISTANCES[DISTANCES.length - 1];
+            long reach = (long) village.radius() * 2 + distances[distances.length - 1];
             var box = new AABB(center.x() - reach, center.y() - 64, center.z() - reach, center.x() + reach + 1, center.y() + 64, center.z() + reach + 1);
             for (var villager : level.getEntitiesOfClass(Villager.class, box, villager -> villager.isAlive() && SettlerWork.settling(villager))) {
                 session.citizens().adopt(level, villager);
