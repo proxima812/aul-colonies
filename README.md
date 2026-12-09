@@ -28,7 +28,7 @@ Foundation готов и проверен. Идёт **Village Core**: волны
 - [Долгосрочный план](docs/LONG_TERM_PLAN.md), [идеи разработки](docs/DEVELOPMENT_IDEAS.md), [дорожная карта](docs/ROADMAP.md), [решения](docs/DECISIONS.md).
 - [План проверок](docs/TEST_PLAN.md), [тестирование](docs/TESTING.md), [отчёт Village Core](docs/VILLAGE_CORE_RUNTIME_REPORT.md), [журнал реализации](docs/IMPLEMENTATION_LOG.md).
 - [Разработка](docs/DEVELOPMENT.md) — окружение, сборка и конфигурация; [зависимости](docs/DEPENDENCIES.md); [исследования](docs/RESEARCH_NOTES.md).
-- [Участие в проекте](CONTRIBUTING.md), [правила для агентов](AGENTS.md) и [настройка навыков агентов](docs/agents/issue-tracker.md): трекер задач в планах `docs/`, метки триажа, доменные документы.
+- [Участие в проекте](CONTRIBUTING.md), [правила для агентов](AGENTS.md) и [настройка навыков агентов](docs/agents/issue-tracker.md): трекер задач в планах `docs/`, метки триажа, доменные документы; [навыки Minecraft/Fabric](docs/agents/minecraft-skills.md) с поправками под 1.21.11.
 
 ## Сборка
 

@@ -30,3 +30,7 @@
 ### Domain docs
 
 Single-context: `GLOSSARY.md` в корне, ADR в `docs/adr/`, реестр `docs/DECISIONS.md`. См. `docs/agents/domain.md`.
+
+### Minecraft/Fabric
+
+Навыки `mc-tick-work`, `mc-shared-state`, `mc-persistence`, `mc-entity-ai`, `mc-mixin-craft` написаны под 1.21.1; перед применением сверяться с поправками под 1.21.11 в `docs/agents/minecraft-skills.md`.

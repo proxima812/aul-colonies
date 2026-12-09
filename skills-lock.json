@@ -84,6 +84,38 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "mc-mixin-craft": {
+      "commit": "82cfa7c957fa2ed1eb4fd4886e15e04182b4f92d",
+      "computedHash": "40c80ddc17ea42d1067fead7f62d45aebe7f2c26ecc9be658662e4bfa39ff0bc",
+      "installMode": "copy",
+      "skillPath": ".ai/skills/mc-mixin-craft/SKILL.md",
+      "source": "rfizzle/mercantile",
+      "sourceType": "github"
+    },
+    "mc-persistence": {
+      "commit": "82cfa7c957fa2ed1eb4fd4886e15e04182b4f92d",
+      "computedHash": "c7ead634f2c00d22e45891002aa8b270670d395774b8fa3ac81e50e6cea51827",
+      "installMode": "copy",
+      "skillPath": ".ai/skills/mc-persistence/SKILL.md",
+      "source": "rfizzle/mercantile",
+      "sourceType": "github"
+    },
+    "mc-shared-state": {
+      "commit": "82cfa7c957fa2ed1eb4fd4886e15e04182b4f92d",
+      "computedHash": "592e7e10ab56e5e910f55dc18ec76e4811ed03f28b2e7cb462002d1328f95941",
+      "installMode": "copy",
+      "skillPath": ".ai/skills/mc-shared-state/SKILL.md",
+      "source": "rfizzle/mercantile",
+      "sourceType": "github"
+    },
+    "mc-tick-work": {
+      "commit": "82cfa7c957fa2ed1eb4fd4886e15e04182b4f92d",
+      "computedHash": "5d646b69a661ec78b8c696591821cc42e0c9619a0386d0cbabdd246cd2901748",
+      "installMode": "copy",
+      "skillPath": ".ai/skills/mc-tick-work/SKILL.md",
+      "source": "rfizzle/mercantile",
+      "sourceType": "github"
+    },
     "pr": {
       "commit": "9169c92c5e536f285f006f878095963b4afc675e",
       "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861",
