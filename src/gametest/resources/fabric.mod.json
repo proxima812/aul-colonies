@@ -48,6 +48,8 @@
       "net.aulcolonies.BellGameTest",
       "net.aulcolonies.PlayerLanguageGameTest",
       "net.aulcolonies.BuildingRepairGameTest",
+      "net.aulcolonies.HousingChoiceGameTest",
+      "net.aulcolonies.MultiBuilderGameTest",
       "net.aulcolonies.BlueprintImportGameTest"
     ],
     "fabric-client-gametest": [
