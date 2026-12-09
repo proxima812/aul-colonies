@@ -58,7 +58,9 @@ public final class LumberjackPathGameTest {
         helper.succeedWhen(() -> {
             helper.assertTrue(helper.getBlockState(reachable).is(Blocks.OAK_SAPLING), "Reachable tree must be harvested and replanted");
             helper.assertTrue(logs(chest) == 3 && logs(worker.getInventory()) == 0,
-                    "Deliver exactly the reachable tree: chest=" + logs(chest) + ", worker=" + logs(worker.getInventory()));
+                    "Deliver exactly the reachable tree: chest=" + logs(chest) + ", worker=" + logs(worker.getInventory()) + ", worker at "
+                            + helper.relativePos(worker.blockPosition()) + ", walled attempts " + walledAttempts + ", ledge attempts " + ledgeAttempts
+                            + ", walled tree " + helper.getBlockState(walled) + ", ledge tree " + helper.getBlockState(ledge) + ", tags " + worker.getTags());
             assertLogs(helper, walled, 3, "Walled tree must stay whole");
             assertLogs(helper, ledge, 2, "Tree on the ledge must stay whole");
             assertStone(helper, wall);

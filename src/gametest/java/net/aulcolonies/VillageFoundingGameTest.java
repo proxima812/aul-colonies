@@ -609,7 +609,18 @@ public final class VillageFoundingGameTest {
     private static String describe(Villager carrier, List<Villager> companions) {
         return (carrier == null ? "" : ", settler at " + carrier.blockPosition() + " tags " + carrier.getTags()
                 + " chests " + carrier.getInventory().countItem(Items.CHEST))
-                + ", companions " + companions.stream().map(villager -> villager.blockPosition() + " " + villager.getTags()).toList();
+                + ", companions " + companions.stream().map(villager -> villager.blockPosition() + " " + villager.getTags() + companion(villager)).toList()
+                + (carrier == null ? "" : ", day time " + carrier.level().getDayTime() % 24000);
+    }
+
+    /** Диагностика спутника, не дошедшего до нового поселения: цель ходьбы, точка сбора, кровать, сон и ИИ. */
+    private static String companion(Villager villager) {
+        var brain = villager.getBrain();
+        return " walk " + brain.getMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.WALK_TARGET).map(target -> target.getTarget().currentBlockPosition().toShortString()).orElse("-")
+                + ", meeting " + brain.getMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.MEETING_POINT).map(point -> point.pos().toShortString()).orElse("-")
+                + ", home " + brain.getMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.HOME).map(point -> point.pos().toShortString()).orElse("-")
+                + ", activity " + brain.getActiveNonCoreActivity().map(Object::toString).orElse("-")
+                + (villager.isSleeping() ? ", sleeping" : "") + (villager.isNoAi() ? ", no AI" : "");
     }
 
     private static boolean migrating(Villager villager, Village target) {
