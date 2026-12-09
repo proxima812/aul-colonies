@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: long house for six citizens, 13x6x7, door in the south wall",
+  "size": {
+    "x": 13,
+    "y": 6,
+    "z": 7
+  },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "C": "minecraft:cobblestone",
+    "F": "minecraft:spruce_planks",
+    "P": "minecraft:oak_planks",
+    "S": "minecraft:spruce_slab[type=bottom]",
+    "T": "minecraft:crafting_table",
+    "-": "minecraft:glass_pane[east=true,west=true]",
+    "|": "minecraft:glass_pane[north=true,south=true]",
+    "D": "minecraft:oak_door[facing=north,half=lower,hinge=left]",
+    "d": "minecraft:oak_door[facing=north,half=upper,hinge=left]",
+    "B": "minecraft:white_bed[facing=north,part=head]",
+    "b": "minecraft:white_bed[facing=north,part=foot]",
+    "N": "minecraft:wall_torch[facing=south]",
+    "E": "minecraft:wall_torch[facing=east]",
+    "W": "minecraft:wall_torch[facing=west]"
+  },
+  "layers": [
+    [
+      "LCCCCCCCCCCCL",
+      "CFFFFFFFFFFFC",
+      "CFFFFFFFFFFFC",
+      "CFFFFFFFFFFFC",
+      "CFFFFFFFFFFFC",
+      "CFFFFFFFFFFFC",
+      "LCCCCCCCCCCCL"
+    ],
+    [
+      "LPPPPPPPPPPPL",
+      "PB.B.B.B.B.BP",
+      "Pb.b.b.b.b.bP",
+      "P...........P",
+      "PT..........P",
+      "P...........P",
+      "LPPPPPDPPPPPL"
+    ],
+    [
+      "LP-PPP-PPP-PL",
+      "P...N...N...P",
+      "P...........P",
+      "|...........|",
+      "P...........P",
+      "PE.........WP",
+      "L-PPPPdPPPP-L"
+    ],
+    [
+      "LPPPPPPPPPPPL",
+      "P...........P",
+      "P...........P",
+      "P...........P",
+      "P...........P",
+      "P...........P",
+      "LPPPPPPPPPPPL"
+    ],
+    [
+      "FFFFFFFFFFFFF",
+      "FFFFFFFFFFFFF",
+      "FFFFFFFFFFFFF",
+      "FFFFFFFFFFFFF",
+      "FFFFFFFFFFFFF",
+      "FFFFFFFFFFFFF",
+      "FFFFFFFFFFFFF"
+    ],
+    [
+      ".............",
+      ".SSSSSSSSSSS.",
+      ".SSSSSSSSSSS.",
+      ".SSSSSSSSSSS.",
+      ".SSSSSSSSSSS.",
+      ".SSSSSSSSSSS.",
+      "............."
+    ]
+  ]
+}

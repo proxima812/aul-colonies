@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: stone cottage for two citizens, 7x6x7, cobblestone walls, door in the south wall",
+  "size": {
+    "x": 7,
+    "y": 6,
+    "z": 7
+  },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "C": "minecraft:cobblestone",
+    "F": "minecraft:spruce_planks",
+    "S": "minecraft:spruce_slab[type=bottom]",
+    "T": "minecraft:crafting_table",
+    "-": "minecraft:glass_pane[east=true,west=true]",
+    "|": "minecraft:glass_pane[north=true,south=true]",
+    "D": "minecraft:oak_door[facing=north,half=lower,hinge=left]",
+    "d": "minecraft:oak_door[facing=north,half=upper,hinge=left]",
+    "B": "minecraft:white_bed[facing=north,part=head]",
+    "b": "minecraft:white_bed[facing=north,part=foot]",
+    "N": "minecraft:wall_torch[facing=south]",
+    "E": "minecraft:wall_torch[facing=east]",
+    "W": "minecraft:wall_torch[facing=west]"
+  },
+  "layers": [
+    [
+      "LCCCCCL",
+      "CFFFFFC",
+      "CFFFFFC",
+      "CFFFFFC",
+      "CFFFFFC",
+      "CFFFFFC",
+      "LCCCCCL"
+    ],
+    [
+      "LCCCCCL",
+      "CB.T.BC",
+      "Cb...bC",
+      "C.....C",
+      "C.....C",
+      "C.....C",
+      "LCCDCCL"
+    ],
+    [
+      "LC-C-CL",
+      "C..N..C",
+      "C.....C",
+      "|.....|",
+      "C.....C",
+      "CE...WC",
+      "L-CdC-L"
+    ],
+    [
+      "LCCCCCL",
+      "C.....C",
+      "C.....C",
+      "C.....C",
+      "C.....C",
+      "C.....C",
+      "LCCCCCL"
+    ],
+    [
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF",
+      "FFFFFFF"
+    ],
+    [
+      ".......",
+      ".SSSSS.",
+      ".SSSSS.",
+      ".SSSSS.",
+      ".SSSSS.",
+      ".SSSSS.",
+      "......."
+    ]
+  ]
+}

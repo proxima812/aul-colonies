@@ -134,6 +134,8 @@ public final class VillageBoard {
         return switch (path) {
             case "small_cottage" -> "дом";
             case "family_house" -> "большой дом";
+            case "stone_cottage" -> "каменный дом";
+            case "long_house" -> "длинный дом";
             case "small_workshop" -> "мастерская";
             default -> path;
         };

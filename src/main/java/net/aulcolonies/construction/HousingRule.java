@@ -54,19 +54,37 @@ public final class HousingRule {
         return Math.max(SPARE_BEDS, Math.ceilDiv(residents, RESIDENTS_PER_SPARE_BED));
     }
 
-    /** Кроватей в большом доме (R6) — его стоит строить, когда нехватка не меньше этого числа. */
-    public static final int FAMILY_HOUSE_BEDS = 4;
-    /** Нехватка кроватей, с которой выгоднее большой дом, чем малый на две кровати. */
-    public static final int FAMILY_HOUSE_SHORTAGE = 2;
-
     /** Чего не хватает до запаса: {@code spareBeds − freeBeds}, не меньше нуля. */
     public static int shortage(Input input) {
         return Math.max(0, input.spareBeds() - input.freeBeds());
     }
 
-    /** Большой дом (R6), если не хватает хотя бы {@link #FAMILY_HOUSE_SHORTAGE} кроватей; иначе малый. */
-    public static boolean familyHouse(Input input) {
-        return shortage(input) >= FAMILY_HOUSE_SHORTAGE;
+    /** Жилой чертёж из библиотеки: ID и число кроватей. */
+    public record House(String id, int beds) {}
+
+    /**
+     * Порядок попыток жилых чертежей (R6, разнообразие): сначала самые вместительные из тех, что не больше нужного
+     * ({@code max(2, нехватка)}), затем меньшие, затем остальные по возрастанию. Среди равных по кроватям чертёж
+     * чередуется по {@code built} — числу уже построенных домов, — чтобы деревня не состояла из одинаковых домов.
+     */
+    public static java.util.List<String> housingOrder(java.util.Collection<House> houses, int shortage, int built) {
+        int wanted = Math.max(2, shortage);
+        var fitting = new java.util.TreeMap<Integer, java.util.List<String>>(java.util.Comparator.reverseOrder());
+        var larger = new java.util.TreeMap<Integer, java.util.List<String>>();
+        for (var house : houses) {
+            if (house.beds() < 1) continue;
+            (house.beds() <= wanted ? fitting : larger).computeIfAbsent(house.beds(), ignored -> new java.util.ArrayList<>()).add(house.id());
+        }
+        var order = new java.util.ArrayList<String>();
+        for (var group : java.util.List.of(fitting, larger)) {
+            for (var ids : group.values()) {
+                var sorted = new java.util.ArrayList<>(ids);
+                java.util.Collections.sort(sorted);
+                java.util.Collections.rotate(sorted, -Math.floorMod(built, sorted.size()));
+                order.addAll(sorted);
+            }
+        }
+        return order;
     }
 
     /**

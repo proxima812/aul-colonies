@@ -40,8 +40,6 @@ import java.util.TreeMap;
 public final class VillageDevelopment {
     public static final int INTERVAL_TICKS = 1200;
     public static final String BLUEPRINT = "aul_colonies:small_cottage";
-    /** Большой дом на четыре кровати (R6) — при нехватке от двух кроватей. */
-    public static final String FAMILY_HOUSE = "aul_colonies:family_house";
     /** Мастерская с печами (A31): строится, когда печи нет, а плану нужна плавка. */
     public static final String WORKSHOP = "aul_colonies:small_workshop";
 
@@ -84,11 +82,15 @@ public final class VillageDevelopment {
                 || (decision == HousingRule.Decision.ENOUGH_BEDS && (workshop || repair != null)));
         String detail = switch (decision) {
             case BUILD -> {
-                // R6: при нехватке от двух кроватей — большой дом; не нашлось участка — малый.
-                if (!HousingRule.familyHouse(input)) yield build(server, level, session, economy, village, BLUEPRINT);
-                var family = build(server, level, session, economy, village, FAMILY_HOUSE);
-                yield siteOpen(level, session, village) ? family
-                        : "большой дом: " + family + "; малый дом: " + build(server, level, session, economy, village, BLUEPRINT);
+                // Жилые чертежи библиотеки (в том числе из датапаков) по нехватке кроватей с чередованием; первый, для
+                // которого нашёлся участок, начинается.
+                var attempts = new java.util.ArrayList<String>();
+                for (var id : housing(server, level, village, input)) {
+                    var result = build(server, level, session, economy, village, id);
+                    attempts.add(id + ": " + result);
+                    if (siteOpen(level, session, village)) break;
+                }
+                yield attempts.isEmpty() ? "нет жилых чертежей" : String.join("; ", attempts);
             }
             case ENOUGH_BEDS -> repair != null ? (builder ? "ремонт: " + session.citizens().constructions().repair(level, village,
                     repair.blueprint(), repair.building().origin(), repair.building().transform(), economy, session.warehouses()).message()
@@ -129,6 +131,30 @@ public final class VillageDevelopment {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} started housing: {}; {}", village.id().value(), where, started.message());
         }
         return where + ": " + started.message();
+    }
+
+    /** Попытки жилых чертежей: все чертежи библиотеки с кроватями ({@link HousingRule#housingOrder}), не больше трёх. */
+    private static java.util.List<String> housing(MinecraftServer server, ServerLevel level, Village village, HousingRule.Input input) {
+        var library = BlueprintLibrary.load(server.getResourceManager());
+        var houses = new java.util.ArrayList<HousingRule.House>();
+        library.blueprints().forEach((id, blueprint) -> {
+            int beds = beds(blueprint);
+            if (beds > 0) houses.add(new HousingRule.House(id, beds));
+        });
+        var order = HousingRule.housingOrder(houses, HousingRule.shortage(input), BuildingMarkers.of(level, village).size());
+        return order.subList(0, Math.min(3, order.size()));
+    }
+
+    /** Кроватей в чертеже: клетки с изголовьем кровати. */
+    static int beds(net.aulcolonies.construction.ResolvedBlueprint blueprint) {
+        int count = 0;
+        var identity = new net.aulcolonies.construction.BlueprintTransform(0, false);
+        for (var step : blueprint.steps(identity)) {
+            var state = blueprint.state(step.paletteIndex(), identity);
+            if (state.getBlock() instanceof net.minecraft.world.level.block.BedBlock
+                    && state.getValue(net.minecraft.world.level.block.BedBlock.PART) == net.minecraft.world.level.block.state.properties.BedPart.HEAD) count++;
+        }
+        return count;
     }
 
     private static boolean siteOpen(ServerLevel level, ServerSession session, Village village) {
