@@ -198,6 +198,7 @@ public final class CitizenController {
     }
 
     private void scan(ServerLevel level, Village village) {
+        claim(level, village);
         var residents = residents(level, village);
         var byId = new HashMap<UUID, Villager>();
         var citizens = new ArrayList<WorkforcePlanner.Citizen>();
@@ -208,8 +209,9 @@ public final class CitizenController {
                 role = Optional.of(Profession.UNASSIGNED);
             }
             byId.put(villager.getUUID(), villager);
-            // Ванильный фермер первым получает роль фермера; nitwit роли не получает.
-            citizens.add(new WorkforcePlanner.Citizen(villager.getUUID(), role.get(), CitizenRoles.pinned(villager), !isNitwit(villager),
+            // Ванильный фермер первым получает роль фермера; nitwit и уходящий переселенец (R9, P11) новой роли не получают.
+            citizens.add(new WorkforcePlanner.Citizen(villager.getUUID(), role.get(), CitizenRoles.pinned(villager),
+                    !isNitwit(villager) && !VillageMigration.migrating(villager),
                     isVanillaFarmer(villager) ? Profession.FARMER : null));
         }
         int adults = (int) citizens.stream().filter(WorkforcePlanner.Citizen::eligible).count();
@@ -256,11 +258,15 @@ public final class CitizenController {
                 if (entity instanceof Villager villager) worker.job.release(villager);
                 continue;
             }
-            if (CitizenRoles.get(villager).orElse(Profession.UNASSIGNED) != worker.profession) {
+            // Работа привязана к деревне, где её начали. Житель сменил домашнюю деревню (переселение, основание P11) —
+            // работа начинается заново под новой.
+            var home = CitizenRoles.home(villager).orElse(worker.village);
+            boolean changed = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED) != worker.profession;
+            if (changed || !home.equals(worker.village)) {
                 worker.job.release(villager);
                 // Груз отмечается только у настоящей прежней работы: роль, сменённая посреди сдачи, работать не начинала.
-                if (!(worker.job instanceof RoleHandover)) RoleHandover.begin(villager, worker.profession);
-                start(worker.dimension, worker.village, villager);
+                if (changed && !(worker.job instanceof RoleHandover)) RoleHandover.begin(villager, worker.profession);
+                start(worker.dimension, home, villager);
                 continue;
             }
             worker.job.tick(level, villager, village, warehouses);
@@ -281,6 +287,29 @@ public final class CitizenController {
         job.ifPresent(next -> workers.putLast(villager.getUUID(), new Worker(dimension, village, role, next)));
     }
 
+    /**
+     * Житель вне всех обходов — переселенец P11 в пути после рестарта или выгрузки: его работа начинается под домашней
+     * деревней, если её ещё нет в учёте.
+     */
+    void adopt(ServerLevel level, Villager villager) {
+        if (workers.containsKey(villager.getUUID())) return;
+        var home = CitizenRoles.home(villager).flatMap(villages::find).filter(village -> village.state() == VillageState.ACTIVE);
+        home.ifPresent(village -> start(level.dimension(), village.id(), villager));
+    }
+
+    /**
+     * Домашняя деревня жителям территории: тем, у кого её ещё нет, и тем, чья деревня исчезла из реестра или заброшена
+     * (несостоявшееся основание P11). Жители живых чужих деревень свой тег сохраняют.
+     */
+    private void claim(ServerLevel level, Village village) {
+        for (var villager : inTerritory(level, village)) {
+            var home = CitizenRoles.home(villager);
+            if (home.isPresent() && home.get().equals(village.id())) continue;
+            if (home.isPresent() && villages.find(home.get()).filter(other -> other.state() != VillageState.ABANDONED).isPresent()) continue;
+            CitizenRoles.setHome(villager, village.id());
+        }
+    }
+
     private void refreshLabels(MinecraftServer server) {
         for (var entry : List.copyOf(labels.entrySet())) {
             var level = server.getLevel(entry.getValue());
@@ -292,14 +321,27 @@ public final class CitizenController {
 
     private record Worker(ResourceKey<Level> dimension, VillageId village, Profession profession, CitizenJob job) {}
 
-    /** Взрослые живые жители внутри территории поселения. */
+    /**
+     * Взрослые живые жители этой деревни внутри её территории: без тега домашней деревни или с тегом этой деревни
+     * ({@link CitizenRoles#belongs}). Житель другой деревни, проходящий через территорию, сюда не попадает.
+     */
     public static List<Villager> residents(ServerLevel level, Village village) {
+        return territory(level, village, villager -> CitizenRoles.belongs(villager, village.id()));
+    }
+
+    /** Все взрослые живые жители внутри территории, чьи бы они ни были. */
+    private static List<Villager> inTerritory(ServerLevel level, Village village) {
+        return territory(level, village, villager -> true);
+    }
+
+    private static List<Villager> territory(ServerLevel level, Village village, java.util.function.Predicate<Villager> filter) {
         var center = village.center();
         int radius = village.radius();
         var result = new ArrayList<Villager>();
         level.getEntities(EntityTypeTest.forClass(Villager.class),
                 new AABB(center.x() - radius, center.y() - 24, center.z() - radius, center.x() + radius + 1, center.y() + 24, center.z() + radius + 1),
-                villager -> villager.isAlive() && !villager.isBaby() && inside(village, villager.getBlockX(), villager.getBlockZ()),
+                villager -> villager.isAlive() && !villager.isBaby() && inside(village, villager.getBlockX(), villager.getBlockZ())
+                        && filter.test(villager),
                 result, MAX_RESIDENTS);
         return result;
     }
