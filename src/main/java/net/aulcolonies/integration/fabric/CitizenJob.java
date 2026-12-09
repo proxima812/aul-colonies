@@ -37,6 +37,7 @@ interface CitizenJob {
             case FARMER -> Optional.of(new FarmerWork(orders));
             case CRAFTER -> Optional.of(new CraftingWork(sites, orders));
             case COURIER -> Optional.of(new CourierWork(sites));
+            case SMELTER -> Optional.of(new SmelterWork(sites, orders));
             default -> Optional.empty();
         };
     }
