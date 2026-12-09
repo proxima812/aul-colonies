@@ -9,10 +9,21 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Загружает чертежи из {@code data/<namespace>/blueprints/*.json}; ошибочные файлы пропускаются с причиной. */
+/**
+ * Загружает чертежи из {@code data/<namespace>/blueprints/*.json} и из папки сервера {@code config/aul_colonies/blueprints/
+ * <namespace>/<путь>.json} (туда их пишет {@code /aul blueprint import}); ошибочные файлы пропускаются с причиной. При
+ * совпадении ID чертёж датапака важнее.
+ */
 public final class BlueprintLibrary {
     public static final String DIRECTORY = "blueprints";
     private static final String SUFFIX = ".json";
+    /** Папка чертежей сервера; задаётся один раз при запуске мода, {@code null} — только датапаки. */
+    private static volatile java.nio.file.Path serverDirectory;
+
+    /** Задаёт папку чертежей сервера; вызывается в onInitialize. */
+    public static void serverDirectory(java.nio.file.Path directory) { serverDirectory = directory; }
+
+    public static java.util.Optional<java.nio.file.Path> serverDirectory() { return java.util.Optional.ofNullable(serverDirectory); }
 
     private BlueprintLibrary() {}
 
@@ -62,6 +73,29 @@ public final class BlueprintLibrary {
                 errors.put(id, exception.getMessage());
             }
         }
+        loadServerDirectory(blueprints, errors);
         return new LoadResult(blueprints, errors);
+    }
+
+    private static void loadServerDirectory(Map<String, ResolvedBlueprint> blueprints, Map<String, String> errors) {
+        var root = serverDirectory;
+        if (root == null || !java.nio.file.Files.isDirectory(root)) return;
+        try (var files = java.nio.file.Files.walk(root, 8)) {
+            for (var file : files.filter(path -> path.toString().endsWith(SUFFIX)).sorted().toList()) {
+                var relative = root.relativize(file);
+                if (relative.getNameCount() < 2) continue;
+                String namespace = relative.getName(0).toString();
+                String path = relative.subpath(1, relative.getNameCount()).toString().replace(java.io.File.separatorChar, '/');
+                String id = namespace + ":" + path.substring(0, path.length() - SUFFIX.length());
+                if (blueprints.containsKey(id)) continue;
+                try {
+                    blueprints.put(id, BlueprintResolver.resolve(BlueprintParser.parse(id, java.nio.file.Files.readString(file))));
+                } catch (IOException | BlueprintFormatException exception) {
+                    errors.put(id, exception.getMessage());
+                }
+            }
+        } catch (IOException exception) {
+            errors.put("server:" + root, exception.getMessage());
+        }
     }
 }

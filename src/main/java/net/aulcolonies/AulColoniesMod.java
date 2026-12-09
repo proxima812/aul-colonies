@@ -28,6 +28,8 @@ public final class AulColoniesMod implements ModInitializer {
         String minecraftVersion = SharedConstants.getCurrentVersion().name();
         var config = new ConfigLoader(loader.getConfigDir().resolve(ModConstants.MOD_ID + ".json"),
                 message -> ModConstants.LOGGER.warn("[AUL Colonies] {}", message)).load();
+        net.aulcolonies.construction.BlueprintLibrary.serverDirectory(
+                loader.getConfigDir().resolve(ModConstants.MOD_ID).resolve(net.aulcolonies.construction.BlueprintLibrary.DIRECTORY));
         bootstrap = new ModBootstrap(config, version, minecraftVersion);
         FabricEventHandlers.register(bootstrap);
         ModConstants.LOGGER.info("[AUL Colonies] Minecraft: {}", minecraftVersion);

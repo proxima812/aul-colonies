@@ -233,6 +233,14 @@
 2. Нехватка 1 — первый дом `small_cottage` (прежние сценарии не меняются), второй — `stone_cottage`; нехватка 6 — `long_house`, нет места под 13×7 — `family_house`.
 3. Датапак с чертежом на 3 кровати: при нехватке 3 строится он.
 
+## Чертёж из структурного блока
+
+Код: `StructureBlueprints`, `BlueprintCommands`, папка сервера в `BlueprintLibrary`; проверено сборкой.
+
+1. Построить дом 7×5×7 с двумя кроватями, сохранить структурным блоком `test:hut`, `/aul blueprint import test:hut` — файл `config/aul_colonies/blueprints/test/hut.json`, `/aul blueprint list` показывает «кроватей 2»; `/aul build start <UUID> test:hut …` строит копию из реальных материалов.
+2. Структура с водой или больше 64 видов блоков — понятный отказ; неизвестная структура — «не найдена».
+3. Чертёж из папки сервера с ID, занятым датапаком, не загружается и виден в ошибках.
+
 ## Нестабильные тесты лесоруба
 
 `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` и `keepsPlayerLogHouseTouchingNaturalCrown` иногда падают: лесоруб не рубит, в одном случае житель оказался за стенами загона. Гипотезы:
