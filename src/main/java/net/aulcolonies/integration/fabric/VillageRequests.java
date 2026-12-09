@@ -124,6 +124,9 @@ public final class VillageRequests {
         requests.addAll(construction(session, economy, village, priorities));
         requests.addAll(breeding(session, level, village, report, priorities));
         requests.addAll(lighting(session, level, village, report, priorities));
+        // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
+        var development = net.aulcolonies.AulColoniesMod.bootstrap().development(server).flatMap(last -> last.plan(village.id()));
+        if (VillageFounding.ready(level, village, development)) requests.add(NeedPolicy.expedition(priorities));
         long now = level.getGameTime();
         // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
         var unavailable = session.citizens().orders().unavailable(village.id(), now);
@@ -193,8 +196,9 @@ public final class VillageRequests {
         return result;
     }
 
-    /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец. */
-    private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX);
+    /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец, переселенец. */
+    private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX,
+            SettlerWork.OWNER_PREFIX);
 
     /**
      * Резервы жителей, которых нет среди живых загруженных (смерть, выгрузка, рестарт): снимаются, как сиротские резервы

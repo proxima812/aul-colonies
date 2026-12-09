@@ -38,7 +38,18 @@ public final class NeedPolicy {
     public static final String LIGHT_OWNER = NeedPlanner.OWNER_PREFIX + "light";
     public static final String LIGHT_ITEM = "minecraft:torch";
 
+    /** Владелец нормы сундука для основания дочерней деревни (P11): его уносит переселенец как склад нового поселения. */
+    public static final String EXPEDITION_OWNER = NeedPlanner.OWNER_PREFIX + "expedition";
+    public static final String EXPEDITION_ITEM = "minecraft:chest";
+
     private NeedPolicy() {}
+
+    /** Норма одного сундука для основания (P11): {@code need:expedition}, приоритет категории стройки. */
+    public static Request expedition(PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        return Request.stockNorm(EXPEDITION_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(EXPEDITION_ITEM), 1,
+                priorities.priority(NeedKind.CONSTRUCTION));
+    }
 
     /** Норма запаса инструмента: {@code need:tools/<вид>}, точный предмет, приоритет категории стройки. */
     public static Request tool(String kind, String item, long count, PriorityTable priorities) {

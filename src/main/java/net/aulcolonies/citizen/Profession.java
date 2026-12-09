@@ -16,7 +16,9 @@ public enum Profession {
     QUARRYMAN(0x5555FF, "Quarryman"),
     SHEPHERD(0xFFFFFF, "Shepherd"),
     GUARD(0xAA0000, "Guard"),
-    MERCHANT(0xFFD700, "Merchant");
+    MERCHANT(0xFFD700, "Merchant"),
+    /** Переселенец (P11): временная закреплённая роль основателя дочерней деревни. */
+    SETTLER(0xC08040, "Settler");
 
     private final int color;
     private final String englishName;
