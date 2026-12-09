@@ -45,7 +45,8 @@ public final class PerfMetrics {
         if (++ticks < WINDOW) return;
         var closed = new LinkedHashMap<String, Stat>();
         current.forEach((name, slot) -> closed.put(name, new Stat(slot[0], slot[1], ticks)));
-        last = Map.copyOf(closed);
+        // Порядок подсистем — как в тике (Map.copyOf его не сохраняет).
+        last = java.util.Collections.unmodifiableMap(closed);
         current.clear();
         ticks = 0;
     }
