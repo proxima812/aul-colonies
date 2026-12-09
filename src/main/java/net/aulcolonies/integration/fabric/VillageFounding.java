@@ -12,10 +12,14 @@ import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageState;
 import net.aulcolonies.village.VillageTier;
+import com.mojang.serialization.Codec;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,7 +39,8 @@ import java.util.function.Function;
  * ({@link #ready}), у которой на складе есть свободный сундук, ищет место в {@link #DISTANCES} блоках по восьми направлениям:
  * все чанки вокруг загружены (без принудительной загрузки), центр вне всех территорий с запасом {@link #MARGIN}, под
  * {@link VillageDevelopment#BLUEPRINT} находится участок ({@link VillagePlots#select}). Новое поселение записывается в
- * реестр без колокола: мод опознаёт свои поселения по записи. Один свободный взрослый становится переселенцем
+ * реестр без колокола и с меткой {@link #FOUNDED} на чанке центра: мод опознаёт свои поселения по записи. Колокол приносит
+ * игрок, вешает строитель ({@link BellWork}). Один свободный взрослый становится переселенцем
  * ({@link SettlerWork}: несёт сундук для склада), ещё один-два без роли идут следом с тегом переселения
  * ({@link VillageMigration}). Дальше поселение растёт само существующими механиками.
  *
@@ -54,10 +59,27 @@ public final class VillageFounding {
     private static final int MAX_MIGRANTS = 2;
     private static final int ANNOUNCE_RADIUS = 256;
 
+    /**
+     * Метка «основано модом» на чанке центра дочернего поселения (вложение Fabric Data Attachment, сохраняется вместе с чанком,
+     * без новой схемы сохранений — как {@link VillageElections#TYPE}). Только такому поселению нужен колокол ({@link BellPost}):
+     * ванильные деревни находятся по колоколу, а у поселений без метки колокола никто не ждёт.
+     */
+    static final AttachmentType<Boolean> FOUNDED = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "founded"), builder -> builder.persistent(Codec.BOOL));
+
     private final ModBootstrap bootstrap;
     private int ticks;
 
     private VillageFounding(ModBootstrap bootstrap) { this.bootstrap = bootstrap; }
+
+    /** Регистрирует тип вложения до загрузки миров. */
+    public static void initialize() {}
+
+    /** Поселение основано модом (P11), и чанк его центра загружен с меткой. */
+    static boolean founded(ServerLevel level, Village village) {
+        var chunk = level.getChunkSource().getChunkNow(village.center().x() >> 4, village.center().z() >> 4);
+        return chunk != null && chunk.getAttached(FOUNDED) != null;
+    }
 
     public static void register(ModBootstrap bootstrap) {
         var instances = new IdentityHashMap<MinecraftServer, VillageFounding>();
@@ -120,6 +142,8 @@ public final class VillageFounding {
             ModConstants.LOGGER.warn("[AUL Colonies] Village {}: founding site {} rejected: {}", parent.id().value(), site, e.getMessage());
             return;
         }
+        var centerChunk = level.getChunkSource().getChunkNow(site.x() >> 4, site.z() >> 4);
+        if (centerChunk != null) centerChunk.setAttached(FOUNDED, true);
         // Роль переселенца закреплена: планировщик её не меняет, пока основание не закончится.
         CitizenRoles.set(settler, Profession.SETTLER);
         CitizenRoles.setPinned(settler, true);

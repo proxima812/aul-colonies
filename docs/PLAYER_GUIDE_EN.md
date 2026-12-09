@@ -130,6 +130,8 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 
 A homeless villager, or a surplus villager from an overcrowded village, moves on their own to a place with free beds and food.
 
+**Child villages.** A large village with no free beds founds a child village: a settler carries a warehouse chest and places it at the centre of the new settlement. A bell cannot be crafted in survival, so the new settlement asks you for one: sell it at the settlement's warehouse market (Sneak + right-click an empty hand on the chest, [section 4](#4-warehouse-market--trading-with-the-village)) or put the bell into the warehouse chest. A free builder takes the bell and hangs it at the centre; after that the bell summary and the villagers' meeting point work.
+
 ## 10. Mayor elections
 
 A village is run by a mayor: the mayor adjusts the village priorities (food, housing, logs) and explains the decisions in the bell summary. A term lasts 7 game days.
@@ -164,7 +166,6 @@ The other `/aul` commands are for server administrators.
 
 ## Not in 1.0 yet
 
-- A bell in child villages: a large village founds a new one (a settler carries a warehouse chest), but there is no bell there, so no bell summary.
 - Paved roads, bridges and repair of finished roads: a road is only a dirt path for now.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.

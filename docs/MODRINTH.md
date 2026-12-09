@@ -39,7 +39,7 @@ Server-side: players don't need to install anything. Install the mod on the serv
 
 ## Not in 1.0
 
-A player mayor's powers are limited to priorities and the plan. Child villages and roads are built only across loaded terrain; child villages have no bell. Roads are one-block dirt paths without bridges or paving.
+A player mayor's powers are limited to priorities and the plan. Child villages and roads are built only across loaded terrain; a child village asks the player for a bell (the warehouse market buys it) and a builder hangs it. Roads are one-block dirt paths without bridges or paving.
 
 ## About
 

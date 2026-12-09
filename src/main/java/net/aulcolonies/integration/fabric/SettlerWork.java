@@ -210,12 +210,17 @@ final class SettlerWork implements CitizenJob {
         stage = Stage.IDLE;
         ModConstants.LOGGER.info("[AUL Colonies] Settler {} founded village {} with storage at {}", villager.getUUID(), destination.id().value(), pos);
         VillageFounding.announce(level, destination.center(), player -> PlayerText.t(player,
-                "Основано поселение " + PlayerText.village(player, destination.id()) + ": переселенец поставил сундук склада.",
-                "Settlement " + PlayerText.village(player, destination.id()) + " founded: the settler placed its storage chest."));
+                "Основано поселение " + PlayerText.village(player, destination.id()) + ": переселенец поставил сундук склада. Принесите колокол: положите его на склад поселения или продайте у прилавка.",
+                "Settlement " + PlayerText.village(player, destination.id()) + " founded: the settler placed its storage chest. Bring a bell: put it in the settlement storage or sell it at the counter."));
     }
 
     /** Место для сундука у центра: заменяемый блок на прочной опоре, над ним воздух (крышка должна открываться). */
     private static BlockPos spot(ServerLevel level, Village village) {
+        return spot(level, village, pos -> true);
+    }
+
+    /** То же место с дополнительным условием на клетку (колокол требует, чтобы блок мог стоять на этой опоре). */
+    static BlockPos spot(ServerLevel level, Village village, java.util.function.Predicate<BlockPos> fits) {
         var center = village.center();
         for (int reach = 1; reach <= PLACE_REACH; reach++) {
             for (int dz = -reach; dz <= reach; dz++) for (int dx = -reach; dx <= reach; dx++) {
@@ -227,6 +232,7 @@ final class SettlerWork implements CitizenJob {
                 var state = chunk.getBlockState(pos);
                 if (!state.canBeReplaced() || !state.getFluidState().isEmpty() || !chunk.getBlockState(pos.above()).isAir()) continue;
                 if (!chunk.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP)) continue;
+                if (!fits.test(pos)) continue;
                 return pos;
             }
         }
