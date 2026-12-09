@@ -1436,6 +1436,10 @@
 
 **Ответы команд** (`GovernanceGameTest.commandRepliesFollowTheClientLanguage`, среда настоящей сессии): игроки `CapturingPlayer` — `ServerPlayer` с заданным языком, который запоминает системные сообщения вместо отправки в сеть (команды выборов пишут игроку напрямую, а не в источник команды). Для `en_us` ответы `/aul vote`, `/aul vote Alpha` (окно закрыто), `/aul candidate` (мало репутации), `/aul mayor` (не мэр) и `/aul house info` — без кириллицы, например `"Ozyorki": mayor term 1, election in 7 days. Voting runs on the last day of the term.` и `You need at least 20 reputation with the village to stand (yours: 0): help the village.`; для `ru_ru` — по-русски.
 
+**Итоги выборов** (`GovernanceGameTest.electionResultsAreAnnouncedInTheClientLanguage`): игроки вошли на сервер (`CapturingPlayer.joined` — как мок-игрок Game Test, соединение поверх `EmbeddedChannel`), рассылка по игрокам на территории: `"Rzhanoe": mayor election, term 2. Winner: Alpha — 7 votes` / `«Ржаное»: выборы мэра, срок 2. Победил Alpha — 7 гол.`
+
+**Склад, прилавок, дом** (`PlayerMechanicsGameTest.warehouseCounterAndHouseMessagesFollowTheClientLanguage`): `The chest is now a warehouse of "Peschanka": …`, `"Peschanka": no emeralds in this chest to pay for 16 construction blocks.`, `"Peschanka": construction wages — emeralds: 1; blocks left on account: 0`, `"Peschanka": the village has nothing to buy or sell at this chest now.`, `AUL Colonies: stand inside a house built by the village.` — без кириллицы; игроку `ru_ru` — по-русски.
+
 **Строка дороги** (`VillageRoadsGameTest.builderPavesAPathAroundThePondWithAWearingShovel`): во время прокладки сводка содержит `Road to "<имя латиницей>" — N%` и `Дорога к «имя» — N%`, после — `Road to "…" — done` и `Дорога к «…» — готова`.
 
 **Не проверено:** и остальные сообщения на английском, ванильный клиент глазами — в [плане проверок](TEST_PLAN.md#язык-сообщений-игроку).

@@ -24,6 +24,23 @@ final class CapturingPlayer extends ServerPlayer {
         super(level.getServer(), level, new GameProfile(UUID.randomUUID(), name), options(language));
     }
 
+    /**
+     * Игрок, вошедший на сервер, как мок-игрок Game Test: соединение поверх {@code EmbeddedChannel}, игрок в списке игроков
+     * сервера и в мире — его видят рассылки мода (итоги выборов, строка при входе). Снять — {@link #leave}.
+     */
+    static CapturingPlayer joined(ServerLevel level, String name, String language) {
+        var player = new CapturingPlayer(level, name, language);
+        var connection = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
+        new io.netty.channel.embedded.EmbeddedChannel(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, player,
+                net.minecraft.server.network.CommonListenerCookie.createInitial(player.getGameProfile(), false));
+        return player;
+    }
+
+    void leave() {
+        level().getServer().getPlayerList().remove(this);
+    }
+
     static ClientInformation options(String language) {
         return new ClientInformation(language, 8, ChatVisiblity.FULL, true, 0, HumanoidArm.RIGHT, false, true, ParticleStatus.ALL);
     }

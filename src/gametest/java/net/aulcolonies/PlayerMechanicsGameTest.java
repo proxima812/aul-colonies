@@ -355,6 +355,85 @@ public final class PlayerMechanicsGameTest {
         });
     }
 
+    // --- язык сообщений игроку ---
+
+    /**
+     * Сообщения склада, выплаты у прилавка и покупки дома на языке клиента: игроку {@code en_us} — без кириллицы, игроку
+     * {@code ru_ru} — по-русски. Игроки вошли на сервер ({@link CapturingPlayer#joined}) и запоминают сообщения.
+     */
+    @GameTest(structure = ARENA, environment = REALM, maxTicks = 100)
+    public void warehouseCounterAndHouseMessagesFollowTheClientLanguage(GameTestHelper helper) {
+        var scene = new Scene(helper, 100);
+        var id = scene.village.id();
+        var english = CapturingPlayer.joined(scene.level, "Ann", "en_us");
+        var russian = CapturingPlayer.joined(scene.level, "Boris", "ru_ru");
+        scene.at(5, () -> {
+            try {
+                stand(scene, english, new BlockPos(22, 1, 22));
+                stand(scene, russian, new BlockPos(22, 1, 26));
+                english.take();
+                russian.take();
+                var en = new ArrayList<String>();
+                var ru = new ArrayList<String>();
+                // Склад из переименованного сундука.
+                scene.place(english, "Warehouse", new BlockPos(26, 1, 24));
+                scene.place(russian, "Склад", new BlockPos(26, 1, 28));
+                var enStorage = english.take();
+                var ruStorage = russian.take();
+                helper.assertTrue(enStorage.stream().anyMatch(line -> line.startsWith("The chest is now a warehouse of \"")), "English warehouse message: " + enStorage);
+                helper.assertTrue(ruStorage.stream().anyMatch(line -> line.startsWith("Сундук стал складом деревни «")), "Russian warehouse message: " + ruStorage);
+                en.addAll(enStorage);
+                ru.addAll(ruStorage);
+                // Выплата за стройку у прилавка: сначала без изумрудов, потом с ними.
+                var chestPos = new BlockPos(24, 1, 24);
+                var chest = scene.chest(chestPos);
+                english.setAttached(PlayerWork.TYPE, Map.of(id.value().toString(), 16));
+                russian.setAttached(PlayerWork.TYPE, Map.of(id.value().toString(), 16));
+                english.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                russian.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                scene.useChest(english, chestPos, true);
+                english.closeContainer();
+                scene.useChest(russian, chestPos, true);
+                russian.closeContainer();
+                chest.setItem(0, new ItemStack(Items.EMERALD, 2));
+                scene.useChest(english, chestPos, true);
+                english.closeContainer();
+                scene.useChest(russian, chestPos, true);
+                russian.closeContainer();
+                var enWages = english.take();
+                var ruWages = russian.take();
+                helper.assertTrue(enWages.stream().anyMatch(line -> line.contains("no emeralds in this chest to pay for 16 construction blocks"))
+                        && enWages.stream().anyMatch(line -> line.contains("construction wages — emeralds: 1")), "English wages: " + enWages);
+                helper.assertTrue(ruWages.stream().anyMatch(line -> line.contains("в этом сундуке нет изумрудов"))
+                        && ruWages.stream().anyMatch(line -> line.contains("плата за работу на стройке — изумрудов: 1")), "Russian wages: " + ruWages);
+                en.addAll(enWages);
+                ru.addAll(ruWages);
+                // Покупка дома вне дома деревни — отказ на языке клиента.
+                try {
+                    scene.server.getCommands().getDispatcher().execute("aul house buy", english.createCommandSourceStack());
+                    scene.server.getCommands().getDispatcher().execute("aul house buy", russian.createCommandSourceStack());
+                } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+                    helper.fail("aul house buy failed to run: " + e.getMessage());
+                }
+                var enHouse = english.take();
+                var ruHouse = russian.take();
+                helper.assertTrue(!enHouse.isEmpty() && !ruHouse.isEmpty() && ruHouse.stream().allMatch(PlayerMechanicsGameTest::cyrillic), "House replies: " + enHouse + " / " + ruHouse);
+                en.addAll(enHouse);
+                ru.addAll(ruHouse);
+                helper.assertTrue(en.stream().noneMatch(PlayerMechanicsGameTest::cyrillic), "No Cyrillic for the English client: " + en);
+                ModConstants.LOGGER.info("[AUL Colonies test] English player messages: {}", en);
+            } finally {
+                english.leave();
+                russian.leave();
+            }
+            scene.pass();
+        });
+    }
+
+    private static boolean cyrillic(String text) {
+        return text.chars().anyMatch(c -> Character.UnicodeBlock.of(c) == Character.UnicodeBlock.CYRILLIC);
+    }
+
     // --- P8: счёт, дом и налог ---
 
     /** Положенные в сундук склада изумруды зачисляются на счёт (резерв {@code account:<uuid>}); взятые сначала списываются со счёта. */

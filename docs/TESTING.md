@@ -2,7 +2,7 @@
 
 ## Фактический статус
 
-2026-12-09, Windows. Язык сообщений игроку (`PlayerLanguageGameTest`, [отчёт](VILLAGE_CORE_RUNTIME_REPORT.md#язык-сообщений-игроку-серверный-game-test)): сценарий нашёл и исправил падение сводки у колокола в первый игровой день мира; `build` — 380 unit-тестов, второй сценарий — заполненная английская сводка без кириллицы; полный `runGameTest` — `All 148 required tests passed` (дважды подряд); затем сценарии стройки в сводке и летописи — `All 149 required tests passed`, ответы команд на языке клиента — `All 150 required tests passed`.
+2026-12-09, Windows. Язык сообщений игроку (`PlayerLanguageGameTest`, [отчёт](VILLAGE_CORE_RUNTIME_REPORT.md#язык-сообщений-игроку-серверный-game-test)): сценарий нашёл и исправил падение сводки у колокола в первый игровой день мира; `build` — 380 unit-тестов, второй сценарий — заполненная английская сводка без кириллицы; полный `runGameTest` — `All 148 required tests passed` (дважды подряд); затем сценарии стройки в сводке и летописи — `All 149 required tests passed`, ответы команд на языке клиента — `All 150 required tests passed`; итоги выборов, склад, прилавок и дом на языке клиента — `All 152 required tests passed`.
 
 2026-12-09, Windows. После слияния тестов дорог с тестами выборов и колокола: `build --warning-mode fail` — 380 unit-тестов, 0 сбоев; полный `runGameTest` — `All 146 required tests passed` в трёх из четырёх прогонов, два последних подряд зелёные. Единственный сбой — `WorkToolsGameTest.quarrymanTakesThePickaxeFromTheWarehouseDigsAndWearsItOut` только в общем прогоне (класс отдельно 5/5); диагностика добавлена в тест, подробности — в [плане проверок](TEST_PLAN.md#нестабильный-тест-каменотёса-с-киркой).
 

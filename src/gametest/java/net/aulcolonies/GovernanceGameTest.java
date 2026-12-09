@@ -134,6 +134,47 @@ public final class GovernanceGameTest {
         });
     }
 
+    /**
+     * Итоги выборов рассылаются игрокам на территории на языке их клиента: английскому — без кириллицы, с именем победителя
+     * латиницей; русскому — по-русски. Игроки вошли на сервер ({@link CapturingPlayer#joined}), иначе рассылка их не видит.
+     */
+    @GameTest(structure = ARENA, environment = REALM, maxTicks = 100)
+    public void electionResultsAreAnnouncedInTheClientLanguage(GameTestHelper helper) {
+        var scene = new Scene(helper, 100);
+        scene.village(24, 24, 16);
+        var adults = scene.adults(4);
+        var voters = new ArrayList<ServerPlayer>();
+        for (int i = 0; i < 5; i++) voters.add(scene.player());
+        var english = CapturingPlayer.joined(helper.getLevel(), "Ann", "en_us");
+        var russian = CapturingPlayer.joined(helper.getLevel(), "Boris", "ru_ru");
+        scene.at(5, () -> {
+            try {
+                scene.stand(english, 22, 22);
+                scene.stand(russian, 22, 22);
+                scene.evaluate();
+                var incumbent = scene.holders().getFirst();
+                var chosen = adults.stream().filter(villager -> !villager.getUUID().equals(incumbent)).findFirst().orElseThrow();
+                String name = chosen.getCustomName().getString();
+                scene.rewind(6);
+                for (var voter : voters) helper.assertTrue(scene.command(voter, "aul vote " + name) == 1, "Vote for " + name);
+                english.take();
+                russian.take();
+                scene.rewind(7);
+                scene.evaluate();
+                var en = english.take().stream().filter(line -> line.contains("mayor election")).toList();
+                var ru = russian.take().stream().filter(line -> line.contains("выборы мэра")).toList();
+                helper.assertTrue(en.size() == 1 && !cyrillic(en.getFirst()) && en.getFirst().contains("Winner: " + name) && en.getFirst().endsWith(" votes"),
+                        "English election result: " + en);
+                helper.assertTrue(ru.size() == 1 && ru.getFirst().contains("Победил " + name) && ru.getFirst().endsWith(" гол."), "Russian election result: " + ru);
+                ModConstants.LOGGER.info("[AUL Colonies test] Election results: '{}' / '{}'", en.getFirst(), ru.getFirst());
+            } finally {
+                english.leave();
+                russian.leave();
+            }
+            scene.pass();
+        });
+    }
+
     private static boolean cyrillic(String text) {
         return text.chars().anyMatch(c -> Character.UnicodeBlock.of(c) == Character.UnicodeBlock.CYRILLIC);
     }
