@@ -143,6 +143,16 @@ public final class VillageRoads {
     private final Map<String, Road> finished = new HashMap<>();
     /** Пара «деревня → сосед» готовой дороги → тик, раньше которого её не проверяют. */
     private final Map<String, Long> repairDue = new HashMap<>();
+    private long repairTicks = REPAIR_TICKS;
+
+    /**
+     * Только для тестов: срок между проверками готовой дороги вместо {@link #REPAIR_TICKS}. Уже заведённые сроки не
+     * пересчитываются; игра этот метод не вызывает.
+     */
+    public void setRepairInterval(long ticks) {
+        if (ticks < 1) throw new IllegalArgumentException("Repair interval must be positive");
+        repairTicks = ticks;
+    }
 
     /**
      * План развития (раз в 1200 тиков): деревне хватает кроватей и стройки нет. Выбирает соседа и начинает поиск пути;
@@ -181,8 +191,8 @@ public final class VillageRoads {
             if (target == null) continue;
             String pair = pair(village.id(), targetId);
             var due = repairDue.get(pair);
-            if (due == null || due - now > REPAIR_TICKS) {
-                repairDue.put(pair, now + REPAIR_TICKS);
+            if (due == null || due - now > repairTicks) {
+                repairDue.put(pair, now + repairTicks);
                 continue;
             }
             if (now < due) continue;
@@ -196,7 +206,7 @@ public final class VillageRoads {
                 if (next(level, road) < 0) {
                     road.repair = false;
                     finished.put(pair, road);
-                    repairDue.put(pair, now + REPAIR_TICKS);
+                    repairDue.put(pair, now + repairTicks);
                     continue;
                 }
                 roads.put(village.id(), road);
@@ -292,7 +302,7 @@ public final class VillageRoads {
                     if (road.repair) {
                         // Путь для проверки готовой дороги не найден: она не ломается, срок сдвигается.
                         roads.remove(road.village, road);
-                        repairDue.put(pair(road.village, road.target), now + REPAIR_TICKS);
+                        repairDue.put(pair(road.village, road.target), now + repairTicks);
                         ModConstants.LOGGER.info("[AUL Colonies] Village {}: no path to check the road to {} ({}, explored {})",
                                 road.village.value(), road.target.value(), road.search.status(), road.search.explored());
                         return;
@@ -371,7 +381,8 @@ public final class VillageRoads {
      */
     int next(ServerLevel level, Road road) {
         long now = level.getGameTime();
-        if (now - road.zonesAt >= ZoneBanners.REFRESH_TICKS || now < road.zonesAt) {
+        // Разность с Long.MIN_VALUE переполняется: первое чтение зон нужно проверять отдельно.
+        if (road.zonesAt == Long.MIN_VALUE || now - road.zonesAt >= ZoneBanners.REFRESH_TICKS || now < road.zonesAt) {
             road.zones = ZoneBanners.scan(level, road.minX, road.minZ, road.maxX, road.maxZ);
             road.zonesAt = now;
         }
@@ -470,7 +481,7 @@ public final class VillageRoads {
         road.repair = false;
         road.reason = "";
         finished.put(pair, road);
-        repairDue.put(pair, level.getGameTime() + REPAIR_TICKS);
+        repairDue.put(pair, level.getGameTime() + repairTicks);
     }
 
     private Optional<Marker> marker(ServerLevel level, Road road) {
