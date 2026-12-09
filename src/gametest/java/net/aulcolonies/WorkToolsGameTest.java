@@ -180,7 +180,8 @@ public final class WorkToolsGameTest {
         world.run(1100);
         helper.succeedWhen(() -> {
             int dug = stone - world.blocks(Blocks.STONE, 0, 47).size();
-            helper.assertTrue(dug >= 8, "The quarryman digs: " + dug + " blocks, stage " + world.stage(quarryman));
+            helper.assertTrue(dug >= 8, "The quarryman digs: " + dug + " blocks, stage " + world.stage(quarryman) + ", alive " + quarryman.isAlive()
+                    + ", at " + helper.relativePos(quarryman.blockPosition()) + ", tags " + quarryman.getTags());
             ItemStack pickaxe = ItemStack.EMPTY;
             for (var stack : stacks(quarryman.getInventory())) if (stack.is(Items.STONE_PICKAXE)) pickaxe = stack;
             helper.assertTrue(!pickaxe.isEmpty() && count(chest, Items.STONE_PICKAXE) == 0, "The pickaxe moved from the chest to the quarryman");
