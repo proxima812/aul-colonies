@@ -1,6 +1,7 @@
 package net.aulcolonies;
 
 import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.FeedingRule;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.config.AulConfig;
 import net.aulcolonies.construction.BlueprintLibrary;
@@ -12,7 +13,9 @@ import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.EconomyStatistics;
+import net.aulcolonies.economy.NeedPolicy;
 import net.aulcolonies.economy.Recipe;
+import net.aulcolonies.economy.RequestPlanner;
 import net.aulcolonies.economy.WorkOrder;
 import net.aulcolonies.integration.fabric.ConstructionSites;
 import net.aulcolonies.integration.fabric.SettlementContainers;
@@ -53,10 +56,12 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * Приёмка волны 3 (A24): поселение без единой команды игрока строит дом, почти все материалы которого делает ремесленник
@@ -65,6 +70,10 @@ import java.util.TreeSet;
  *
  * <p>Поселение тестовой сессии регистрируется напрямую, колокола на арене нет: настоящая сессия мода в тестовом сервере
  * работает без автообнаружения и это поселение не видит (docs/TESTING.md, «Изоляция прогона Game Test»).
+ *
+ * <p>Части волны 4 в том же сценарии: груз ремесленника план считает запасом (A25), поэтому к игроку план не обращается
+ * ни разу; курьер и хлеб для размножения (A20) идут по правилам кормления — еды на складе нет, и курьер не нужен, а хлеб
+ * план просит только при свободной кровати (после второй кровати дома) и заказывает для него пшеницу фермеру.
  */
 public final class EconomyAcceptanceGameTest {
     private static final String ARENA = "aul_colonies_test:worker_arena";
@@ -104,12 +113,24 @@ public final class EconomyAcceptanceGameTest {
     private static final Set<String> HOUSE_CRAFTED = Set.of("minecraft:crafting_table", "minecraft:glass_pane", "minecraft:oak_door",
             "minecraft:oak_planks", "minecraft:red_bed", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:torch",
             "minecraft:white_bed");
+    /** Шерсть кроватей: пока она в руках ремесленника, первая версия теста видела ложные запросы к игроку (нити, шерсть). */
+    private static final Set<String> WOOL = Set.of("minecraft:white_wool", "minecraft:red_wool");
+    /**
+     * Хлеб для размножения (A20) при одной свободной кровати: пара ходячих жителей (жители без ИИ в перепись кормления не
+     * входят), каждому — хлеб до порога {@link FeedingRule#THRESHOLD} очков с пустым желудком, то есть 2 × 3.
+     */
+    private static final long BREEDING_BREAD = 2L * Math.ceilDiv(FeedingRule.THRESHOLD, FeedingRule.FOOD_POINTS.get(FeedingRule.BREAD));
+    private static final String WHEAT = "minecraft:wheat";
+    /** Рецепт хлеба игры: 3 пшеницы. */
+    private static final long WHEAT_PER_BREAD = 3;
 
     /**
-     * Четыре жителя на три кровати, склад из {@link #STOCK}, ни одной команды. Роли назначает планировщик рабочей силы:
-     * лесоруб и фермер — по квотам конфигурации по умолчанию на первом обходе, строитель — по нехватке кроватей, ремесленник
-     * — по заказам изготовления плана запросов. Ремесленник делает по рецептам сервера доски, плиты, дверь, кровати, палки,
-     * факелы, верстак и стеклянные панели, строитель достраивает дом, план развития доходит до {@code ENOUGH_BEDS}.
+     * Четыре жителя на три кровати, склад из {@link #STOCK}, ни одной команды. Роли назначает планировщик рабочей силы
+     * (кому какая и когда — {@link #expectedRoles}): лесоруб и фермер — по квотам конфигурации по умолчанию на первом
+     * обходе, строитель — по нехватке кроватей, ремесленник — по заказам изготовления плана запросов. Ремесленник делает по
+     * рецептам сервера доски, плиты, дверь, кровати, палки, факелы, верстак и стеклянные панели, строитель достраивает дом,
+     * план развития доходит до {@code ENOUGH_BEDS}. Каждый пересчёт плана запросов проверяет {@link #checkRequests}: груз
+     * ремесленника в плане, ни одного запроса к игроку и хлеб для размножения по правилам кормления.
      * Сверка по каждому предмету: было + изготовлено − израсходовано на рецепты − поставлено в дом + булыжник из камня
      * арены = осталось на складе и в инвентарях, на земле ничего. Изготовленное и израсходованное — из журнала изготовлений
      * по инвентарю ремесленника; каждое изготовление проверено по рецепту книги сервера, а оборот склада — по статистике.
@@ -151,19 +172,18 @@ public final class EconomyAcceptanceGameTest {
         });
         fill(chest, STOCK);
 
-        // Ванильный фермер получает роль фермера первым; трое жителей без профессии получают роли по возрастанию UUID
-        // (правило планировщика): лесоруб — на первом обходе, строитель — по нехватке кроватей, ремесленник — по заказам.
-        // Деревьев на арене нет, поэтому будущий лесоруб и фермер стоят без ИИ; строитель и ремесленник ходят сами.
+        // Ванильный фермер и трое жителей без профессии. Кому какая роль и когда — единственное место теста, зависящее
+        // от порядка спроса ролей: expectedRoles. Деревьев и грядок на арене нет, поэтому сами ходят только строитель и
+        // ремесленник, а остальные стоят без ИИ.
         var farmer = villager(helper, new BlockPos(12, 2, 23), VillagerProfession.FARMER);
-        farmer.setNoAi(true);
         var plain = new ArrayList<>(List.of(villager(helper, new BlockPos(16, 2, 23), null), villager(helper, new BlockPos(20, 2, 23), null),
                 villager(helper, new BlockPos(23, 2, 16), null)));
         plain.sort(Comparator.comparing(Villager::getUUID));
-        var lumberjack = plain.get(0);
-        var builder = plain.get(1);
-        var crafter = plain.get(2);
-        lumberjack.setNoAi(true);
-        var residents = List.of(farmer, lumberjack, builder, crafter);
+        var roles = expectedRoles(farmer, plain);
+        for (var role : roles) role.villager().setNoAi(!role.walks());
+        var builder = resident(roles, Profession.BUILDER);
+        var crafter = resident(roles, Profession.CRAFTER);
+        var residents = roles.stream().map(ExpectedRole::villager).toList();
         var before = totals(helper, chest, residents);
         var chestBefore = contents(chest);
         helper.assertTrue(beds(level, center) == 3, "Three vanilla beds expected, got " + beds(level, center));
@@ -186,17 +206,16 @@ public final class EconomyAcceptanceGameTest {
             // Правило общего мира: другие Game Tests выключают его на время своих сценариев, и строитель тогда ждёт.
             if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) progress.griefingOffTicks++;
             if (progress.doneAt < 0 && status.isPresent() && status.get().state() == ConstructionSites.State.DONE) progress.doneAt = tick;
+            progress.status = status;
+            long beds = beds(level, center);
+            if (progress.fifthBedAt < 0 && beds == 5) progress.fifthBedAt = tick;
 
             var snapshot = requests.plan(village.id()).orElse(null);
             if (snapshot != null && snapshot != progress.lastRequests) {
                 progress.lastRequests = snapshot;
                 progress.lastRequestsAt = tick;
                 progress.requestPasses++;
-                if (!snapshot.plan().player().isEmpty()) {
-                    progress.playerPasses++;
-                    progress.playerItems.addAll(snapshot.plan().player().keySet());
-                    if (progress.playerFirstAt < 0) progress.playerFirstAt = tick;
-                }
+                checkRequests(helper, progress, snapshot, contents(crafter.getInventory()), beds, chest);
             }
             var craftOrders = session.citizens().orders().orders(village.id(), Profession.CRAFTER);
             if (progress.craftOrdersAt < 0 && !craftOrders.isEmpty()) {
@@ -212,16 +231,7 @@ public final class EconomyAcceptanceGameTest {
                 helper.assertTrue(first.equals(expectedFirst), "First crafting orders must use the stock inputs only: " + craftOrders);
             }
 
-            watchRole(helper, progress, farmer, Profession.FARMER, "vanilla farmer", () -> helper.assertTrue(tick == FIRST_SCAN,
-                    "Farmer quota is filled on the first scan, got tick " + tick));
-            watchRole(helper, progress, lumberjack, Profession.LUMBERJACK, "lowest UUID", () -> helper.assertTrue(tick == FIRST_SCAN,
-                    "Lumberjack quota is filled on the first scan, got tick " + tick));
-            watchRole(helper, progress, builder, Profession.BUILDER, "middle UUID", () -> helper.assertTrue(!progress.decisions.isEmpty()
-                            && progress.decisions.stream().allMatch(decision -> decision == HousingRule.Decision.NO_BUILDER) && status.isEmpty(),
-                    "Builder must be assigned on housing demand, decisions " + progress.decisions + ", site " + status));
-            watchRole(helper, progress, crafter, Profession.CRAFTER, "highest UUID", () -> helper.assertTrue(progress.craftOrdersAt >= 0
-                            && tick - progress.craftOrdersAt <= FIRST_SCAN,
-                    "Crafter must be assigned on the first scan after crafting orders (orders at " + progress.craftOrdersAt + "), got " + tick));
+            for (var role : roles) watchRole(helper, progress, role);
 
             journal.observe(helper, contents(crafter.getInventory()), tick);
 
@@ -282,20 +292,23 @@ public final class EconomyAcceptanceGameTest {
                     "The cottage must be done and no new site opened: " + finalSite);
             assertCottage(helper, cottage, finalSite);
             helper.assertTrue(beds(level, center) == 5, "Two beds must appear, got " + beds(level, center));
-            assertRole(helper, farmer, Profession.FARMER, "vanilla farmer");
-            assertRole(helper, lumberjack, Profession.LUMBERJACK, "lumberjack");
-            assertRole(helper, builder, Profession.BUILDER, "builder after the cottage");
-            assertRole(helper, crafter, Profession.CRAFTER, "crafter");
-            for (var resident : residents) helper.assertTrue(!CitizenRoles.pinned(resident), "Automatic roles must not be pinned");
+            // Роли — только предсказанные, без закрепления; курьера нет (watchRole проверял каждый тик).
+            for (var role : roles) {
+                assertRole(helper, role.villager(), role.profession(), role.who());
+                helper.assertTrue(!CitizenRoles.pinned(role.villager()), role.who() + ": automatic role must not be pinned");
+            }
 
             // Ремесленник сделал всё, чего нет на складе, и палки для факелов.
             for (var item : HOUSE_CRAFTED) helper.assertTrue(journal.crafted.getOrDefault(item, 0L) >= placed.get(item),
                     "Crafter must make the cottage's " + item + ": " + journal.crafted);
             helper.assertTrue(journal.crafted.getOrDefault("minecraft:stick", 0L) > 0, "Torches need crafted sticks: " + journal.crafted);
-            // Последний план после дома: заказов изготовления и запросов к игроку нет.
+            // Последний план после дома: заказов изготовления и запросов к игроку нет. Свободная кровать есть, и план просит
+            // хлеб на пару ходячих жителей (A20); пшеницы нет, поэтому хлеб не заказан ремесленнику, а пшеница — у фермера.
             var last = progress.lastRequests.plan();
             helper.assertTrue(last.orders().stream().noneMatch(order -> order.profession() == Profession.CRAFTER) && last.player().isEmpty(),
                     "The plan after the cottage must be quiet: orders " + last.orders() + ", player " + last.player());
+            helper.assertTrue(breedingBread(last) == BREEDING_BREAD, "After the cottage a free bed asks bread for a pair: "
+                    + breedingBread(last) + ", orders " + last.orders());
 
             // Сверка: было + изготовлено − израсходовано на рецепты − поставлено в дом + булыжник из камня арены = осталось.
             helper.assertTrue(progress.stone > 0, "The cottage replaces the top stone layer of the arena");
@@ -344,17 +357,17 @@ public final class EconomyAcceptanceGameTest {
             progress.finished = true;
             var pauses = new ArrayList<String>();
             progress.pauses.forEach((kind, pause) -> pauses.add(kind + " ×" + pause[0] + " [" + pause[1] + ".." + pause[2] + "]"));
-            ModConstants.LOGGER.info("[AUL Colonies test] Wave 3 acceptance: farmer and lumberjack at tick {}, builder at {}, crafting orders at {} {},"
-                            + " crafter at {}; decisions {}; site {} at tick {} (origin {}, rotation {}, stone replaced {}), paused {} ticks {}"
-                            + " waiting for {}, mob_griefing off {} ticks; done at tick {}, ENOUGH_BEDS at tick {}", progress.assignedAt.get(Profession.FARMER),
-                    progress.assignedAt.get(Profession.BUILDER), progress.craftOrdersAt, describe(progress.firstCraftOrders),
-                    progress.assignedAt.get(Profession.CRAFTER), progress.decisions, finalSite.id(), progress.siteAt,
+            ModConstants.LOGGER.info("[AUL Colonies test] Wave 3 acceptance: roles at ticks {}, crafting orders at {} {}; decisions {};"
+                            + " site {} at tick {} (origin {}, rotation {}, stone replaced {}), paused {} ticks {} waiting for {},"
+                            + " mob_griefing off {} ticks; done at tick {}, ENOUGH_BEDS at tick {}", progress.assignedAt, progress.craftOrdersAt,
+                    describe(progress.firstCraftOrders), progress.decisions, finalSite.id(), progress.siteAt,
                     finalSite.origin().subtract(helper.absolutePos(BlockPos.ZERO)), finalSite.turns() * 90, progress.stone, progress.pausedTicks,
                     pauses, progress.waitedFor, progress.griefingOffTicks, progress.doneAt, progress.enoughAt);
             ModConstants.LOGGER.info("[AUL Colonies test] Wave 3 acceptance: stock {}; crafts {} (first {}, last at tick {}), crafted {}, consumed {};"
-                            + " plan passes {}, with player requests {} (first at tick {}) {}; chest after {}", STOCK, journal.crafts,
-                    journal.firstCraft, journal.lastCraft, journal.crafted, journal.consumed, progress.requestPasses, progress.playerPasses,
-                    progress.playerFirstAt, progress.playerItems, contents(chest));
+                            + " plan passes {}, none asks the player; crafter cargo in {} passes (wool in {}) {}; fifth bed at tick {},"
+                            + " bread for breeding from tick {} in {} passes; chest after {}", STOCK, journal.crafts, journal.firstCraft,
+                    journal.lastCraft, journal.crafted, journal.consumed, progress.requestPasses, progress.cargoPasses, progress.woolPasses,
+                    progress.cargoItems, progress.fifthBedAt, progress.breadFirstAt, progress.breadPasses, contents(chest));
             bootstrap.stop(server);
         }));
     }
@@ -368,12 +381,18 @@ public final class EconomyAcceptanceGameTest {
         VillageRequests.Snapshot lastRequests;
         int lastRequestsAt = -1;
         int requestPasses;
-        int playerPasses;
-        int playerFirstAt = -1;
-        final Set<String> playerItems = new TreeSet<>();
+        /** Пересчёты плана, пока ремесленник нёс груз (из них — с шерстью кроватей), и что он нёс. */
+        int cargoPasses;
+        int woolPasses;
+        final Set<String> cargoItems = new TreeSet<>();
+        int fifthBedAt = -1;
+        int breadFirstAt = -1;
+        int breadPasses;
         final Map<Profession, Integer> assignedAt = new EnumMap<>(Profession.class);
         int craftOrdersAt = -1;
         List<WorkOrder> firstCraftOrders = List.of();
+        /** Стройка поселения на текущем тике (до разбора нового плана развития). */
+        Optional<ConstructionSites.Status> status = Optional.empty();
         ConstructionSites.Status site;
         int siteAt = -1;
         int stone = -1;
@@ -450,16 +469,114 @@ public final class EconomyAcceptanceGameTest {
         }
     }
 
-    /** Роль жителя — только ожидаемая, без закрепления; первое назначение проверяется {@code assigned}. Роль не теряется. */
-    private static void watchRole(GameTestHelper helper, Progress progress, Villager villager, Profession expected, String who, Runnable assigned) {
+    // --- роли ---
+
+    /**
+     * Ожидаемая роль жителя: кто он в сообщениях и когда роль назначается впервые — словами ({@code when}) и проверкой
+     * ({@code onTime}) на тике первого назначения.
+     */
+    private record ExpectedRole(Villager villager, Profession profession, String who, String when, Predicate<Progress> onTime) {
+        /** Работа на этой арене есть только у строителя и ремесленника: деревьев и грядок нет. Остальные стоят без ИИ. */
+        boolean walks() { return profession == Profession.BUILDER || profession == Profession.CRAFTER; }
+    }
+
+    /**
+     * Предсказание ролей — единственное место теста, которое зависит от порядка спроса ролей ({@code CitizenController.demand}).
+     * Сейчас в {@code main} спрос идёт в порядке «строитель → лесоруб → фермер → ремесленник → курьер», лесоруб и фермер
+     * нужны по квотам конфигурации по умолчанию (по одному), строитель — при нехватке кроватей или открытой стройке,
+     * ремесленник — при заказах изготовления. Планировщик ({@code WorkforcePlanner}) отдаёт роли сначала по предпочтению,
+     * затем жителям без роли по возрастанию UUID. Поэтому:
+     * <ul>
+     *   <li>ванильный фермер — фермер, на первом обходе;</li>
+     *   <li>меньший UUID из троих без профессии — лесоруб, на первом обходе;</li>
+     *   <li>средний — строитель, на первом обходе после нехватки кроватей ({@code NO_BUILDER}), до открытия стройки;</li>
+     *   <li>больший — ремесленник, на первом обходе после первых заказов изготовления;</li>
+     *   <li>курьера нет: еды на складе нет, и правило кормления никого не кормит.</li>
+     * </ul>
+     * A23 (роли по объёму заказов) меняет порядок на «строитель → ремесленник → курьер → лесоруб → фермер», а спрос
+     * лесорубов и фермеров управляемого поселения считает по объёму их заказов. При слиянии A23 обновить только этот метод:
+     * кому какая роль и на каком обходе; кто ходит сам, следует из роли ({@link ExpectedRole#walks()}).
+     */
+    private static List<ExpectedRole> expectedRoles(Villager vanillaFarmer, List<Villager> plainByUuid) {
+        return List.of(
+                new ExpectedRole(vanillaFarmer, Profession.FARMER, "vanilla farmer", "on the first scan",
+                        progress -> progress.now == FIRST_SCAN),
+                new ExpectedRole(plainByUuid.get(0), Profession.LUMBERJACK, "lowest UUID", "on the first scan",
+                        progress -> progress.now == FIRST_SCAN),
+                new ExpectedRole(plainByUuid.get(1), Profession.BUILDER, "middle UUID", "on the bed shortage before the site",
+                        progress -> !progress.decisions.isEmpty() && progress.status.isEmpty()
+                                && progress.decisions.stream().allMatch(decision -> decision == HousingRule.Decision.NO_BUILDER)),
+                new ExpectedRole(plainByUuid.get(2), Profession.CRAFTER, "highest UUID", "on the first scan after crafting orders",
+                        progress -> progress.craftOrdersAt >= 0 && progress.now - progress.craftOrdersAt <= FIRST_SCAN));
+    }
+
+    private static Villager resident(List<ExpectedRole> roles, Profession profession) {
+        return roles.stream().filter(role -> role.profession() == profession).findFirst().orElseThrow().villager();
+    }
+
+    /** Роль жителя — только ожидаемая, без закрепления, и не теряется; первое назначение — в срок {@link ExpectedRole#onTime()}. */
+    private static void watchRole(GameTestHelper helper, Progress progress, ExpectedRole expected) {
+        var villager = expected.villager();
         var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
         if (role == Profession.UNASSIGNED) {
-            helper.assertTrue(!progress.assignedAt.containsKey(expected), who + " lost the role " + expected + " at tick " + progress.now);
+            helper.assertTrue(!progress.assignedAt.containsKey(expected.profession()),
+                    expected.who() + " lost the role " + expected.profession() + " at tick " + progress.now);
             return;
         }
-        helper.assertTrue(role == expected, who + ": expected " + expected + ", got " + role + " at tick " + progress.now);
-        helper.assertTrue(!CitizenRoles.pinned(villager), who + ": automatic role must not be pinned");
-        if (progress.assignedAt.putIfAbsent(expected, progress.now) == null) assigned.run();
+        helper.assertTrue(role == expected.profession(), expected.who() + ": expected " + expected.profession() + ", got " + role
+                + " at tick " + progress.now);
+        helper.assertTrue(!CitizenRoles.pinned(villager), expected.who() + ": automatic role must not be pinned");
+        if (progress.assignedAt.putIfAbsent(expected.profession(), progress.now) == null) {
+            helper.assertTrue(expected.onTime().test(progress), expected.who() + " must become " + expected.profession() + " "
+                    + expected.when() + ", got tick " + progress.now + ": decisions " + progress.decisions + ", site " + progress.status
+                    + ", crafting orders at " + progress.craftOrdersAt);
+        }
+    }
+
+    // --- план запросов ---
+
+    /**
+     * Проверки каждого пересчёта плана запросов. План считается в том же тике после работы жителей, поэтому {@code cargo} —
+     * ровно то, что ремесленник нёс, когда план считался.
+     * <ul>
+     *   <li>Груз ремесленника (A25): план считает запасом поселения ровно то, что ремесленник несёт.</li>
+     *   <li>Склада хватает на весь дом, поэтому к игроку план не обращается ни разу — в том числе пока шерсть для кроватей
+     *   в руках ремесленника (находка 1 первой версии теста: план просил нити и красную шерсть).</li>
+     *   <li>Хлеб для размножения (A20) — только при свободной кровати (пять кроватей на четырёх жителей) и ровно на пару
+     *   ходячих жителей. Пшеницы на складе нет: план заказывает её фермеру, а хлеб ремесленнику не заказывает.</li>
+     * </ul>
+     */
+    private static void checkRequests(GameTestHelper helper, Progress progress, VillageRequests.Snapshot snapshot, Map<String, Long> cargo,
+                                      long beds, ChestBlockEntity chest) {
+        int tick = progress.now;
+        var plan = snapshot.plan();
+        helper.assertTrue(snapshot.transit().equals(cargo), "The plan must count the crafter's cargo as stock at tick " + tick
+                + ": transit " + snapshot.transit() + ", crafter carrying " + cargo);
+        helper.assertTrue(plan.player().isEmpty(), "The stock covers the cottage, so the plan must not ask the player at tick " + tick
+                + ": " + plan.player() + ", crafter carrying " + cargo + ", chest " + contents(chest));
+        if (!cargo.isEmpty()) {
+            progress.cargoPasses++;
+            progress.cargoItems.addAll(cargo.keySet());
+            if (cargo.keySet().stream().anyMatch(WOOL::contains)) progress.woolPasses++;
+        }
+        long bread = breedingBread(plan);
+        long wheat = plan.orders().stream().filter(order -> order.item().key().equals(WHEAT)).mapToLong(WorkOrder::count).sum();
+        helper.assertTrue(plan.orders().stream().noneMatch(order -> order.item().key().equals(FeedingRule.BREAD))
+                        && plan.orders().stream().filter(order -> order.item().key().equals(WHEAT)).allMatch(order -> order.profession() == Profession.FARMER)
+                        && wheat == bread * WHEAT_PER_BREAD,
+                "Bread for breeding comes from the farmer's wheat, not from the crafter, at tick " + tick + ": bread " + bread + ", orders " + plan.orders());
+        if (bread == 0) return;
+        helper.assertTrue(beds == 5 && bread == BREEDING_BREAD, "Bread for breeding only for a free bed and a pair of walking residents"
+                + " at tick " + tick + ": bread " + bread + ", beds " + beds);
+        if (progress.breadFirstAt < 0) progress.breadFirstAt = tick;
+        progress.breadPasses++;
+    }
+
+    /** Хлеб для размножения в плане: запрос верхнего уровня владельца {@link NeedPolicy#BREEDING_OWNER}. */
+    private static long breedingBread(RequestPlanner.Plan plan) {
+        return plan.requests().stream().map(RequestPlanner.Resolution::request)
+                .filter(request -> request.requester().equals(NeedPolicy.BREEDING_OWNER) && request.item().key().equals(FeedingRule.BREAD))
+                .mapToLong(request -> request.count()).sum();
     }
 
     // --- окружение ---
