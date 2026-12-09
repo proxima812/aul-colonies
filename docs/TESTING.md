@@ -2,6 +2,8 @@
 
 ## Фактический статус
 
+2026-12-09, Windows. `build --warning-mode fail`: 370 unit-тестов, 0 сбоев. Серверные Game Tests механик игрока и работ (`PlayerMechanicsGameTest`, `WorkToolsGameTest`; [отчёт](VILLAGE_CORE_RUNTIME_REPORT.md#сценарии-игрока-и-работ-2026-12-09)): `All 129 required tests passed` (111 прежних и 18 новых). Сценарии нашли три дефекта, они исправлены. Известный нестабильный `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` один раз из трёх полных прогонов упал, повтор прошёл. Партию сценариев можно гонять отдельно: `JAVA_TOOL_OPTIONS=-Dfabric-api.gametest.filter=aul_colonies_test:player_mechanics_game_test*` перед `gradlew -PgameTests=true runGameTest` (фильтр — по идентификатору `aul_colonies_test:<класс_в_snake_case>_<метод>`).
+
 2026-12-09, Windows. Добавлены 103 unit-теста чистой логики (`Zone`, `VillageTier`, `Reputation`, `VillageNames`, `MarketPlan`, `GolemRule`, `MigrationRule`, `HousingRule` — нехватка и порядок чертежей, `PerfMetrics`, `ConstructionJournal`): `build` — 357 unit-тестов, 0 сбоев. Игровые проверки не запускались.
 
 2026-12-09, Windows. После волны 4 ([журнал](IMPLEMENTATION_LOG.md)): `build`, 248 unit-тестов и 111 обязательных серверных Game Tests (`All 111 required tests passed` на `main` после слияния A23 и A24). Новые сценарии волны: курьер и кормление (`CourierGameTest`), фермер по заказам (`FarmerOrdersGameTest`), старение и груз ремесленника (`RequestAgingGameTest`), совмещение ролей (`RoleSharingGameTest`), сквозная приёмка дома из изготовленных материалов (`EconomyAcceptanceGameTest`), страж изоляции (`GameTestIsolationGameTest`). Известны нестабильные `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` и `keepsPlayerLogHouseTouchingNaturalCrown` (повтор проходит). С 2026-12-09 код волны 5 проверяется сборкой и unit-тестами, игровые проверки отложены в [план проверок](TEST_PLAN.md).
@@ -77,6 +79,8 @@ Game Test запускается только явно, после разреш�
 - `GameTestIsolationGameTest` требует, чтобы у настоящей сессии было выключено автообнаружение, реестр был пуст, а сохранение и обход жителей работали.
 - Контрольный прогон без конфига (`-x copyGameTestConfig`, скопированный файл удалён): `1 required tests failed` — этот тест, с подсказкой про конфиг.
 - С изоляцией приманка за 2600 тиков осталась без ролей, а реестр настоящей сессии был пуст до остановки сервера.
+
+**Механики игрока и настоящий бутстрап.** Обработчики склада из именного сундука, прилавка, репутации, работы на стройке, дома и налога обращаются к настоящему `AulColoniesMod.bootstrap()`. Такие сценарии идут в среде Game Test `aul_colonies_test:real_session` (`@GameTest(environment = RealRealm.ENVIRONMENT)`) и берут подмену сессии у `RealRealm`: на время сценариев настоящему бутстрапу подставляются собственные сессия и экономика, потом возвращаются прежние. Среда — отдельный пакет Game Test, поэтому сценарии других сред настоящую сессию в это время не используют; изоляция выше этим не нарушается.
 
 **Правила для новых тестов.** Сценарий с поселением запускает собственный `ModBootstrap` или сессию и регистрирует поселение напрямую, как `HousingCycleGameTest`. Настоящую сессию используют только для команд и тегов и не добавляют поселений в её реестр. Запуск из IDE этих задач Gradle не выполняет: если конфига в каталоге прогона нет, `GameTestIsolationGameTest` упадёт с подсказкой.
 
