@@ -97,7 +97,8 @@ public final class VillageRequests {
             stale.put(village.id(), new Stale(server.overworld().getGameTime(), "измерение " + village.center().dimension() + " недоступно"));
             return Optional.empty();
         }
-        var priorities = session.priorities().table(village.id());
+        // Приоритеты поселения (переопределения игрока) с дневными поправками мэра (G1).
+        var priorities = economy.governance().apply(village.id(), session.priorities().table(village.id()));
         var report = economy.evaluate(level, village, session.warehouses(), priorities);
         if (!report.stockComplete()) {
             stale.put(village.id(), new Stale(level.getGameTime(), "склады загружены не полностью (выгружено " + report.stock().unloaded()

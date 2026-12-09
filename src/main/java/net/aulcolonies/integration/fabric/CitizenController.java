@@ -290,7 +290,7 @@ public final class CitizenController {
         }
         if (role.isEmpty()) return;
         var profession = role.get();
-        Component label = label(profession, villager.getCustomName());
+        Component label = label(profession, villager.getCustomName(), villager.getTags().contains(VillageGovernance.MAYOR_TAG));
         if (display == null) {
             if (!villager.getPassengers().isEmpty()) return;
             display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);
@@ -302,6 +302,15 @@ public final class CitizenController {
             if (!display.startRiding(villager, true, true)) { display.discard(); return; }
         }
         if (!label.equals(display.getText())) display.setText(label);
+    }
+
+    /** Текст тега с должностью: под ролью строка «[Мэр]» (G1), если житель — мэр поселения. */
+    public static Component label(Profession profession, Component customName, boolean mayor) {
+        var base = label(profession, customName);
+        if (!mayor) return base;
+        Component office = Component.literal("[").append(Component.translatableWithFallback("office.aul_colonies.mayor", "Mayor")).append("]")
+                .withStyle(style -> style.withColor(0xFFFF55));
+        return Component.empty().append(base).append("\n").append(office);
     }
 
     /** Текст тега: необязательная копия имени из бирки и цветная переводимая роль. */

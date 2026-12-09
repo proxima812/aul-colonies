@@ -91,7 +91,8 @@ public final class AulCommands {
                         .then(VillageStatsCommand.node(bootstrap))
                         .then(VillagePlotCommand.node(bootstrap))
                         .then(VillagePlanCommand.node(bootstrap))
-                        .then(VillageRequestsCommand.node(bootstrap)))
+                        .then(VillageRequestsCommand.node(bootstrap))
+                        .then(VillageMayorCommand.node(bootstrap)))
                 .then(BuildCommands.node(bootstrap))
                 .then(Commands.literal("citizen")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
@@ -131,7 +132,7 @@ public final class AulCommands {
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village requests [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto> — для операторов. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto> — для операторов. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 

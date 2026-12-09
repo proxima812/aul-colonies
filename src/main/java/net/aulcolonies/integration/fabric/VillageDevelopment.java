@@ -132,7 +132,7 @@ public final class VillageDevelopment {
     }
 
     /** Ванильные кровати (POI HOME на блоке кровати) внутри круга территории; вызывается только для загруженной территории. */
-    private static int beds(ServerLevel level, Village village) {
+    static int beds(ServerLevel level, Village village) {
         var center = village.center();
         int radius = village.radius();
         int count = 0;

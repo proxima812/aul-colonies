@@ -7,5 +7,6 @@
   "profession.aul_colonies.courier": "Курьер",
   "profession.aul_colonies.smelter": "Плавильщик",
   "profession.aul_colonies.quarryman": "Каменотёс",
-  "profession.aul_colonies.shepherd": "Пастух"
+  "profession.aul_colonies.shepherd": "Пастух",
+  "office.aul_colonies.mayor": "Мэр"
 }

@@ -84,6 +84,8 @@ public final class VillageEconomy {
     private final Map<VillageId, Integer> population = new HashMap<>();
     private final Map<VillageId, List<ReservationLedger.Trim>> loadTrims = new HashMap<>();
     private final VillageRequests requests = new VillageRequests();
+    /** Мэры поселений (G1): решения дня и поправки приоритетов; только память сессии. */
+    private final VillageGovernance governance = new VillageGovernance();
     private RecipeBook recipes = RecipeBook.EMPTY;
     private int ticks;
 
@@ -101,6 +103,8 @@ public final class VillageEconomy {
 
     /** План запросов поселений этой сессии (последние планы — только в памяти). */
     public VillageRequests requests() { return requests; }
+
+    public VillageGovernance governance() { return governance; }
 
     /** Книга рецептов плана запросов; пока адаптер рецептов игры не подключён — {@link RecipeBook#EMPTY}. */
     public RecipeBook recipes() { return recipes; }

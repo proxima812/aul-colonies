@@ -117,6 +117,8 @@ public final class ModBootstrap {
         if (session != null && economy != null) session.citizens().constructions().restore(server, session.villages(), economy);
         if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
         if (session != null && economy != null) economy.tick(server, session.villages(), session.warehouses());
+        // Мэр решает до пересчёта плана: его поправки приоритетов входят в этот же пересчёт.
+        if (session != null && economy != null) economy.governance().tick(server, session, economy);
         if (session != null && economy != null) economy.requests().tick(server, session, economy);
         var development = developments.get(server);
         if (session != null && economy != null && development != null) development.tick(server, session, economy);
