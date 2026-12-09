@@ -3,7 +3,7 @@
   "id": "aul_colonies",
   "version": "${version}",
   "name": "AUL Colonies",
-  "description": "Автономное развитие поселений Minecraft. Этап Foundation.",
+  "description": "Ванильные деревни оживают: жители сами добывают, крафтят и строят из настоящих ресурсов и объясняют свои решения.",
   "authors": ["proxima812", "const_proxima"],
   "license": "MIT",
   "environment": "*",
