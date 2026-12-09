@@ -131,7 +131,8 @@ public final class VillageRequests {
         // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
         var unavailable = session.citizens().orders().unavailable(village.id(), now);
         requests.addAll(tools(level, village, report, priorities, unavailable,
-                !economy.construction(village.id()).isEmpty() || !session.citizens().housed(village.id())));
+                !economy.construction(village.id()).isEmpty() || !session.citizens().housed(village.id()),
+                session.citizens().constructions().roads()));
         var aged = aging(village.id()).apply(requests, now);
         // Рецепты печи — только если на территории есть печь (A31); иначе плавка недоступна, и план её не заказывает.
         boolean furnace = SmelterWork.anyFurnace(level, village);
@@ -241,7 +242,7 @@ public final class VillageRequests {
      * булыжник, иначе деревянный; ножницы — из железа.
      */
     private static List<Request> tools(ServerLevel level, Village village, VillageEconomy.Report report, PriorityTable priorities,
-                                       SortedMap<String, String> unavailable, boolean building) {
+                                       SortedMap<String, String> unavailable, boolean building, VillageRoads roads) {
         var stock = VillageEconomy.stockById(report.stock());
         // Топор и мотыга необязательны: их делают только из излишка дерева (норма брёвен выполнена), когда нет стройки и план
         // развития уже решил, что кроватей хватает, —
@@ -256,6 +257,20 @@ public final class VillageRequests {
         }
         for (var kind : ToolSupply.Kind.values()) {
             if (unavailable.containsValue(kind.missing)) lacking.merge(kind, 1, Math::max);
+        }
+        // Лопата строителя (этап 7.2) нужна, пока у деревни есть дорога: по одной на строителя без лопаты, а если строителя
+        // на территории нет и с лопатой на дороге его недавно не видели — одна заранее. Без лопаты дорогу не проложить,
+        // поэтому излишек дерева не требуется.
+        if (roads.pending(village.id())) {
+            int builders = 0, without = 0;
+            for (var villager : CitizenController.residents(level, village)) {
+                if (CitizenRoles.get(villager).orElse(null) != Profession.BUILDER) continue;
+                builders++;
+                if (ToolSupply.held(villager, ToolSupply.Kind.SHOVEL).isEmpty()) without++;
+            }
+            boolean equipped = roads.equipped(village.id(), level.getGameTime());
+            int shovels = builders == 0 ? (equipped ? 0 : 1) : without;
+            if (shovels > 0) lacking.merge(ToolSupply.Kind.SHOVEL, shovels, Math::max);
         }
         var result = new ArrayList<Request>();
         lacking.forEach((kind, count) -> {

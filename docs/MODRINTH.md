@@ -14,6 +14,7 @@
 - **Real resources.** A chest renamed "Warehouse" on an anvil and placed in a village becomes its warehouse. Villagers take and store real items, use real tools (which wear out), and follow real crafting and smelting recipes.
 - **Roles by demand.** Builders, crafters, couriers, smelters, lumberjacks, farmers, quarrymen, shepherds, guards and merchants are assigned where the village needs them. Each role has a colour tag over the villager's head.
 - **Growth.** Houses are built from blueprints when beds run out, damaged houses are repaired, couriers feed villagers so the village grows, and homeless villagers move to places with free beds and food.
+- **Roads.** Once a village has enough beds, its builder lays a dirt path to a neighbouring village with a real shovel, going around water, cliffs and buildings. Progress is shown in the bell summary.
 - **Trade and work with the village.** Shift + right-click an empty hand on a warehouse chest to trade with the village for emeralds. Help build a site and get paid. Build reputation with each village separately.
 - **Homes for players.** Buy a house built by the mod with emeralds and keep it by paying the periodic tax.
 - **Zone banners.** Name a banner "No cutting" or "No building" to protect an area from lumberjacks, quarries and new buildings.
@@ -37,7 +38,7 @@ Server-side: players don't need to install anything. Install the mod on the serv
 
 ## Not in 1.0
 
-Roads and mayoral elections are not part of 1.0. Child villages are founded only across loaded terrain and have no bell.
+Mayoral elections are not part of 1.0. Child villages and roads are built only across loaded terrain; child villages have no bell. Roads are one-block dirt paths without bridges or paving.
 
 ## About
 

@@ -52,6 +52,8 @@ public final class VillageDevelopment {
     public Optional<Plan> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
 
     public void tick(MinecraftServer server, ServerSession session, VillageEconomy economy) {
+        // Поиск пути дороги идёт порциями каждый тик (этап 7.2); решения плана — раз в интервал.
+        session.citizens().constructions().roads().tick(server);
         if (++ticks % INTERVAL_TICKS != 0) return;
         if (!session.citizens().enabled() || !session.villages().writable() || !session.warehouses().writable()) return;
         for (var village : session.villages().villages()) {
@@ -83,8 +85,11 @@ public final class VillageDevelopment {
         boolean workshop = loaded && economy.requests().workshopNeeded(village.id());
         // Ремонт (2026-12-09): кроватей хватает и стройки нет — повреждённый дом с меткой чинится раньше мастерской.
         var repair = loaded && decision == HousingRule.Decision.ENOUGH_BEDS ? damaged(server, level, economy, village) : null;
+        // Дорога к соседней деревне (этап 7.2): кроватей хватает, ремонта, мастерской и стройки нет — строитель прокладывает её.
+        boolean road = loaded && session.citizens().housed(village.id()) && repair == null && !workshop && open.isEmpty()
+                && constructions.roads().update(level, session, village);
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
-                || (decision == HousingRule.Decision.ENOUGH_BEDS && (workshop || repair != null)));
+                || (decision == HousingRule.Decision.ENOUGH_BEDS && (workshop || repair != null || road)));
         String detail = switch (decision) {
             case BUILD -> {
                 // Жилые чертежи библиотеки (в том числе из датапаков) по нехватке кроватей с чередованием; первый, для
@@ -100,7 +105,7 @@ public final class VillageDevelopment {
             case ENOUGH_BEDS -> repair != null ? (builder ? "ремонт: " + session.citizens().constructions().repair(level, village,
                     repair.blueprint(), repair.building().origin(), repair.building().transform(), economy, session.warehouses()).message()
                     : "нужен ремонт дома: строителя назначит планировщик рабочей силы")
-                    : !workshop ? "" : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
+                    : !workshop ? (road ? "дорога " + constructions.roads().describe(village.id()) : "") : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
                     : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
                     ? "квота строителей citizens.buildersPerVillage = 0: дом не будет начат"

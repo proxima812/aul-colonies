@@ -20,6 +20,7 @@ The summary shows:
 - the village level and what is needed for the next one: hamlet → village (6 villagers and 1 mod house) → large village (12 villagers and 3 houses) → town (25 villagers and 6 houses). The level does not unlock anything yet;
 - yesterday's deliveries: the three largest deliveries to the warehouse;
 - the current construction with progress or the reason it is paused;
+- the road to a neighbouring village with its progress, and roads already finished;
 - the mayor and its main decision;
 - up to five items the village needs from you;
 - your reputation with this village.
@@ -115,7 +116,7 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 
 | Role | What it does | What it needs |
 | --- | --- | --- |
-| Builder | builds houses and the workshop from blueprints using warehouse materials; repairs damaged houses | — |
+| Builder | builds houses and the workshop from blueprints using warehouse materials; repairs damaged houses; lays roads to neighbouring villages | a shovel for roads |
 | Crafter | makes orders with the real crafting-table recipes | materials from the warehouse |
 | Courier | feeds villagers bread, carrots, potatoes and beetroot while a bed is free | food in the warehouse |
 | Smelter | smelts orders in an ordinary furnace in the territory (glass, charcoal and more) | a furnace in the territory |
@@ -129,7 +130,17 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 
 A homeless villager, or a surplus villager from an overcrowded village, moves on their own to a place with free beds and food.
 
-## 10. Commands
+## 10. Roads
+
+When a village has enough beds and nothing to build, its builder lays a road to the nearest neighbouring village within 208 blocks (for example a child village or the neighbour its merchant visits), if there is no road between them yet.
+
+- A road is a one-block-wide vanilla dirt path from the edge of the village territory to the edge of the neighbour's. The builder makes it with a real shovel from the warehouse: grass and dirt become path and the shovel wears out. Sand, gravel and stone are left as they are.
+- The route avoids water, drops higher than one block, buildings, farmland and player zone banners; holes are not filled and there are no bridges.
+- Without a shovel the road waits: the village orders one from its crafter or asks you for one through the warehouse market.
+- Roads are laid only through loaded terrain: stay between the villages for the road to grow.
+- Progress is shown in the bell summary: "Road to "Name" — 40%"; a finished road is shown as "done".
+
+## 11. Commands
 
 For players:
 - `/aul help` — command list;
@@ -141,7 +152,8 @@ The other `/aul` commands are for server administrators.
 ## Not in 1.0 yet
 
 - A bell in child villages: a large village founds a new one (a settler carries a warehouse chest), but there is no bell there, so no bell summary.
-- Roads and mayoral elections.
+- Mayoral elections.
+- Paved roads, bridges and repair of finished roads: a road is only a dirt path for now.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.
 - Barrels as warehouses.
