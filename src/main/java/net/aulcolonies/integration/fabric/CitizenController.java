@@ -45,6 +45,8 @@ public final class CitizenController {
     private static final int SCAN_INTERVAL_TICKS = 40;
     private static final int MAX_RESIDENTS = 256;
     private static final int LABEL_REFRESH_TICKS = 20;
+    /** Как часто ищутся работники деревни вне её территории без работы в учёте ({@link #adoptAway}). */
+    private static final int ADOPT_AWAY_TICKS = 400;
     private final AulConfig config;
     private final VillageManager villages;
     private final WarehouseJournal warehouses;
@@ -208,6 +210,13 @@ public final class CitizenController {
         tickWorkers(server);
         ++tick;
         if (tick % LABEL_REFRESH_TICKS == 0) refreshLabels(server);
+        if (tick % ADOPT_AWAY_TICKS == 0) {
+            for (var village : villages.villages()) {
+                if (village.state() != VillageState.ACTIVE) continue;
+                var level = level(server, village);
+                if (level != null && centerLoaded(level, village)) adoptAway(level, village);
+            }
+        }
         if (tick % SCAN_INTERVAL_TICKS != 0) return;
         for (var village : villages.villages()) {
             if (village.state() != VillageState.ACTIVE) continue;
@@ -315,6 +324,25 @@ public final class CitizenController {
         if (workers.containsKey(villager.getUUID())) return;
         var home = CitizenRoles.home(villager).flatMap(villages::find).filter(village -> village.state() == VillageState.ACTIVE);
         home.ifPresent(village -> start(level.dimension(), village.id(), villager));
+    }
+
+    /**
+     * Работники деревни вне её территории без работы в учёте — после рестарта или выгрузки (строитель на дороге к соседу,
+     * переселенец P11 в пути): обход территории их не видит, поэтому работа по роли начинается здесь. Берутся только
+     * жители с тегом этой деревни и ролью с работой (или с несданным грузом прежней роли) в пределах дальности дорог
+     * ({@link VillageRoads#REACH}) от края территории.
+     */
+    private void adoptAway(ServerLevel level, Village village) {
+        var center = village.center();
+        long reach = (long) village.radius() + VillageRoads.REACH;
+        var box = new AABB(center.x() - reach, center.y() - 64, center.z() - reach, center.x() + reach + 1, center.y() + 64, center.z() + reach + 1);
+        for (var villager : level.getEntitiesOfClass(Villager.class, box, villager -> villager.isAlive() && !villager.isBaby()
+                && !workers.containsKey(villager.getUUID()) && !inside(village, villager.getBlockX(), villager.getBlockZ())
+                && CitizenRoles.home(villager).filter(village.id()::equals).isPresent())) {
+            var role = CitizenRoles.get(villager).orElse(Profession.UNASSIGNED);
+            if (role == Profession.UNASSIGNED && RoleHandover.pending(villager).isEmpty()) continue;
+            start(level.dimension(), village.id(), villager);
+        }
     }
 
     /**
