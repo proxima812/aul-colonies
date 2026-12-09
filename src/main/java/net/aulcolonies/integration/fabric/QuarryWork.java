@@ -69,7 +69,9 @@ final class QuarryWork implements CitizenJob {
             "minecraft:cobblestone", Set.of(Blocks.STONE, Blocks.COBBLESTONE),
             "minecraft:sand", Set.of(Blocks.SAND),
             "minecraft:gravel", Set.of(Blocks.GRAVEL),
-            "minecraft:clay_ball", Set.of(Blocks.CLAY));
+            "minecraft:clay_ball", Set.of(Blocks.CLAY),
+            // Земля для засыпки ям дороги: блок земли и то, что даёт землю (трава, подзол, мицелий); каменистая земля — свой предмет.
+            "minecraft:dirt", Set.of(Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.PODZOL, Blocks.MYCELIUM));
 
     /** Карьеры поселений: место выбирается один раз за сессию. */
     private static final Map<VillageId, QuarryPit> SITES = new HashMap<>();

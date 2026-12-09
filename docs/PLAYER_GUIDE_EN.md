@@ -20,7 +20,7 @@ The summary shows:
 - the village level and what is needed for the next one: hamlet → village (6 villagers and 1 mod house) → large village (12 villagers and 3 houses) → town (25 villagers and 6 houses). The level does not unlock anything yet;
 - yesterday's deliveries: the three largest deliveries to the warehouse;
 - the current construction with progress or the reason it is paused;
-- the road to a neighbouring village with its progress, and roads already finished;
+- the road to a neighbouring village with its progress (or "repair" while a finished road is re-checked), and roads already finished;
 - the mayor and its main decision;
 - up to five items the village needs from you;
 - your reputation with this village.
@@ -122,7 +122,7 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Smelter | smelts orders in an ordinary furnace in the territory (glass, charcoal and more) | a furnace in the territory |
 | Lumberjack | cuts trees for log orders and delivers them to the warehouse | an axe; without one it cuts at half speed |
 | Farmer | harvests crops, plants seeds, tills new plots by water | a hoe; without one it harvests and replants existing plots but does not till new ones |
-| Quarryman | digs the quarry: stone, sand, gravel, clay | a pickaxe; without one it does not dig |
+| Quarryman | digs the quarry: stone, sand, gravel, clay, dirt (for road holes) | a pickaxe; without one it does not dig |
 | Shepherd | shears sheep for wool orders | shears; without them it does not shear |
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
@@ -145,8 +145,10 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 When a village has enough beds and nothing to build, its builder lays a road to the nearest neighbouring village within 208 blocks (for example a child village or the neighbour its merchant visits), if there is no road between them yet.
 
 - A road is a one-block-wide vanilla dirt path from the edge of the village territory to the edge of the neighbour's. The builder makes it with a real shovel from the warehouse: grass and dirt become path and the shovel wears out. Sand, gravel and stone are left as they are.
-- The route avoids water, drops higher than one block, buildings, farmland and player zone banners; holes are not filled and there are no bridges.
-- Without a shovel the road waits: the village orders one from its crafter or asks you for one through the warehouse market.
+- The route avoids water, drops higher than one block, buildings, farmland and player zone banners; there are no bridges over water.
+- A hole one block deep can be crossed when going around is longer: the builder fills it with a real block of dirt from the warehouse and turns it into path at once. Holes deeper than one block are avoided.
+- Without a shovel the road waits: the village orders one from its crafter or asks you for one through the warehouse market. The road also waits at a hole when the warehouse has no dirt: the village asks its quarryman (from the quarry) or you (through the warehouse market) for dirt.
+- The village re-checks a finished road every three game days (72,000 ticks; never more often than once per 24,000 ticks per road): if a tile turned back into grass or dirt, or you broke it, the builder makes it a path again. Tiles with your building, protected blocks or inside zone banners are skipped and the route is not changed; only loaded tiles are checked.
 - Roads are laid only through loaded terrain: stay between the villages for the road to grow.
 - Progress is shown in the bell summary: "Road to "Name" — 40%"; a finished road is shown as "done".
 
@@ -164,7 +166,7 @@ The other `/aul` commands are for server administrators.
 
 - A bell in child villages: a large village founds a new one (a settler carries a warehouse chest), but there is no bell there, so no bell summary.
 - Powers of a player mayor: for now an NPC deputy decides for them.
-- Paved roads, bridges and repair of finished roads: a road is only a dirt path for now.
+- Paved roads and bridges over water: a road is only a dirt path for now.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.
 - Barrels as warehouses.

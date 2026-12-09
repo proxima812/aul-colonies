@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -40,9 +41,16 @@ import java.util.UUID;
  * {@link #NODES_PER_TICK} узлов за тик и читает только загруженные колонны. Прокладывает дорогу строитель деревни
  * ({@link RoadWork}): верхний блок природной земли становится ванильной тропой, остальное остаётся как есть.
  *
+ * <p>Яма глубиной в блок на пути ({@link RoadPlanner.Search#pits}) засыпается настоящей землёй со склада
+ * ({@link #DIRT}, {@link RoadWork}): блок земли ставится и сразу становится тропой. Готовая дорога (метка {@code .done})
+ * раз в {@link #REPAIR_TICKS} тиков проверяется заново: клетка, которая перестала быть тропой (выросла трава, игрок сломал),
+ * делается снова; клетки с постройкой игрока, защищённым блоком или в зоне знамени пропускаются, путь не перестраивается.
+ *
  * <p>Состояние только в памяти сессии: путь после рестарта ищется заново, готовые клетки — тропа в мире, а пара деревень
  * отмечена невидимой меткой {@code minecraft:marker} у начала дороги с тегами деревни, соседа и готовности (как метки
- * построек {@link BuildingMarkers}); схема сохранений мода не меняется.
+ * построек {@link BuildingMarkers}); схема сохранений мода не меняется. Срок следующей проверки готовой дороги тоже в
+ * памяти: после рестарта отсчёт идёт с первой встречи метки, а путь для ремонта ищется заново (дешёвая готовая тропа
+ * ведёт его по прежней дороге).
  */
 public final class VillageRoads {
     /** Соседняя деревня — центр не дальше этого числа блоков (дальняя точка основания P11). */
@@ -50,6 +58,12 @@ public final class VillageRoads {
     static final int NODES_PER_TICK = 2000;
     /** Путь не найден: та же пара пробуется снова не раньше чем через столько тиков. */
     static final long RETRY_TICKS = 6000;
+    /** Готовая дорога проверяется раз в три игровых дня (72 000 тиков) — заведомо не чаще раза в 24 000 тиков на дорогу. */
+    static final long REPAIR_TICKS = 72000;
+    /** Земля для засыпки ям: настоящий предмет со склада. */
+    static final String DIRT = "minecraft:dirt";
+    /** Сколько земли строитель берёт со склада за раз и сколько план запросов держит в запасе под ямы. */
+    static final int DIRT_BATCH = 16;
     static final String TAG = "aul_colonies.road";
     private static final String VILLAGE = TAG + ".village.";
     private static final String TARGET = TAG + ".to.";
@@ -64,8 +78,11 @@ public final class VillageRoads {
 
     public enum State { SEARCHING, BUILDING, NO_PATH }
 
-    /** Снимок для сводки у колокола и плана развития. */
-    public record Status(VillageId target, State state, int percent, String reason) {}
+    /** Что делать с клеткой пути: ничего, превратить верхний блок в тропу или сначала засыпать яму землёй. */
+    enum Work { NONE, PATH, FILL }
+
+    /** Снимок для сводки у колокола и плана развития; {@code repair} — проверка готовой дороги, а не новая. */
+    public record Status(VillageId target, State state, int percent, String reason, boolean repair) {}
 
     /** Дорога одной деревни к соседней; только память сессии. */
     static final class Road {
@@ -74,6 +91,10 @@ public final class VillageRoads {
         final ResourceKey<Level> dimension;
         RoadPlanner.Search search;
         List<Cell> path = List.of();
+        /** Клетки пути, которые яма глубиной в блок: их Y — дно, тропа ложится на засыпанный блок над ним. */
+        BitSet pits = new BitSet();
+        /** Проверка готовой дороги: незагруженные клетки пропускаются, метка не создаётся и не меняется. */
+        boolean repair;
         /** Клетки до этой уже готовы (тропа или проходимый блок). */
         int cursor;
         String reason = "";
@@ -118,6 +139,10 @@ public final class VillageRoads {
     private final Map<VillageId, Road> roads = new LinkedHashMap<>();
     /** Пары «деревня → сосед», путь для которых не найден, до тика повтора. */
     private final Map<String, Long> failed = new HashMap<>();
+    /** Достроенные в этой сессии дороги с путём: ремонт идёт по нему, а не по новому поиску. */
+    private final Map<String, Road> finished = new HashMap<>();
+    /** Пара «деревня → сосед» готовой дороги → тик, раньше которого её не проверяют. */
+    private final Map<String, Long> repairDue = new HashMap<>();
 
     /**
      * План развития (раз в 1200 тиков): деревне хватает кроватей и стройки нет. Выбирает соседа и начинает поиск пути;
@@ -135,13 +160,54 @@ public final class VillageRoads {
         // Сброшенный путь ищется заново сразу; неудачный — не раньше срока повтора, а пока можно взяться за другого соседа.
         if (road == null || now < road.retryAt) {
             var next = choose(level, session, village, now);
-            if (next == null) return false;
+            // Новых соседей без дороги нет: самое время проверить готовые дороги.
+            if (next == null) return road == null && repair(level, session, village, now);
             road = new Road(village.id(), next.id(), level.dimension());
             roads.put(village.id(), road);
             target = Optional.of(next);
         }
         plan(level, session, village, target.orElseThrow(), road);
         return true;
+    }
+
+    /**
+     * Проверка готовой дороги деревни (метка {@code .done}): не чаще раза в {@link #REPAIR_TICKS} тиков на дорогу. Первая
+     * встреча метки в сессии только заводит срок. Путь берётся из памяти (дорога достроена в этой сессии) или ищется заново;
+     * если чинить нечего, дорога сразу уходит на следующий срок. {@code true} — ремонт начат (нужен строитель).
+     */
+    private boolean repair(ServerLevel level, ServerSession session, Village village, long now) {
+        for (var targetId : done(level, village)) {
+            var target = session.villages().find(targetId).filter(other -> neighbour(village, other)).orElse(null);
+            if (target == null) continue;
+            String pair = pair(village.id(), targetId);
+            var due = repairDue.get(pair);
+            if (due == null || due - now > REPAIR_TICKS) {
+                repairDue.put(pair, now + REPAIR_TICKS);
+                continue;
+            }
+            if (now < due) continue;
+            var kept = finished.remove(pair);
+            var road = kept != null ? kept : new Road(village.id(), targetId, level.dimension());
+            road.repair = true;
+            road.cursor = 0;
+            road.retryAt = 0;
+            road.reason = "";
+            if (kept != null && !kept.path.isEmpty()) {
+                if (next(level, road) < 0) {
+                    road.repair = false;
+                    finished.put(pair, road);
+                    repairDue.put(pair, now + REPAIR_TICKS);
+                    continue;
+                }
+                roads.put(village.id(), road);
+            } else {
+                roads.put(village.id(), road);
+                plan(level, session, village, target, road);
+            }
+            ModConstants.LOGGER.info("[AUL Colonies] Village {}: checking the road to {}", village.id().value(), targetId.value());
+            return true;
+        }
+        return false;
     }
 
     /** Ближайшая соседняя деревня без дороги: сначала начатая этой деревней (метка без готовности), затем любая. */
@@ -223,6 +289,14 @@ public final class VillageRoads {
                 case FOUND -> found(level, road);
                 case NO_PATH, EXHAUSTED -> {
                     long now = level.getGameTime();
+                    if (road.repair) {
+                        // Путь для проверки готовой дороги не найден: она не ломается, срок сдвигается.
+                        roads.remove(road.village, road);
+                        repairDue.put(pair(road.village, road.target), now + REPAIR_TICKS);
+                        ModConstants.LOGGER.info("[AUL Colonies] Village {}: no path to check the road to {} ({}, explored {})",
+                                road.village.value(), road.target.value(), road.search.status(), road.search.explored());
+                        return;
+                    }
                     road.reason = road.search.unloaded() > 0 ? "местность между деревнями загружена не полностью" : "обход воды, обрывов и построек не найден";
                     ModConstants.LOGGER.info("[AUL Colonies] Village {}: no road to {} ({}, explored {}, unloaded columns {})",
                             road.village.value(), road.target.value(), road.search.status(), road.search.explored(), road.search.unloaded());
@@ -238,6 +312,7 @@ public final class VillageRoads {
 
     private void found(ServerLevel level, Road road) {
         road.path = road.search.path();
+        road.pits = road.search.pits();
         road.search = null;
         road.replanning = false;
         road.cursor = 0;
@@ -250,7 +325,8 @@ public final class VillageRoads {
             road.minZ = Math.min(road.minZ, cell.z());
             road.maxZ = Math.max(road.maxZ, cell.z());
         }
-        if (marker(level, road).isEmpty()) {
+        // Проверка готовой дороги метку не трогает: у неё уже есть метка с тегом готовности.
+        if (!road.repair && marker(level, road).isEmpty()) {
             var marker = EntityType.MARKER.create(level, EntitySpawnReason.TRIGGERED);
             if (marker != null) {
                 var start = road.pos(0);
@@ -261,9 +337,13 @@ public final class VillageRoads {
                 level.addFreshEntity(marker);
             }
         }
-        next(level, road);
-        ModConstants.LOGGER.info("[AUL Colonies] Village {}: road to {} planned, {} cells, {}% done", road.village.value(),
-                road.target.value(), road.path.size(), road.percent());
+        int index = next(level, road);
+        if (road.repair && index < 0) {
+            finish(level, road);
+            return;
+        }
+        ModConstants.LOGGER.info("[AUL Colonies] Village {}: road to {} planned{}, {} cells ({} pits), {}% done", road.village.value(),
+                road.target.value(), road.repair ? " for repair" : "", road.path.size(), road.pits.cardinality(), road.percent());
     }
 
     /** Дорога деревни с найденным путём; {@code null} — прокладывать нечего. */
@@ -285,9 +365,9 @@ public final class VillageRoads {
     }
 
     /**
-     * Первая клетка, которую ещё нужно сделать тропой, начиная с курсора; клетки, которые делать не нужно или нельзя
-     * (не природная земля, защищённый блок, зона знамени игрока, над клеткой твёрдый блок или жидкость), пропускаются.
-     * Незагруженная клетка возвращается как есть — работа ставит паузу. {@code -1} — дорога готова.
+     * Первая клетка, которую ещё нужно сделать (тропа или засыпка ямы), начиная с курсора; клетки, которые делать не нужно или
+     * нельзя ({@link #work}), пропускаются. Незагруженная клетка возвращается как есть — работа ставит паузу; при проверке
+     * готовой дороги незагруженные клетки пропускаются (проверяются только загруженные). {@code -1} — дорога готова.
      */
     int next(ServerLevel level, Road road) {
         long now = level.getGameTime();
@@ -297,35 +377,100 @@ public final class VillageRoads {
         }
         while (road.cursor < road.path.size()) {
             var pos = road.pos(road.cursor);
-            if (!level.isLoaded(pos) || !level.isLoaded(pos.above())) return road.cursor;
-            if (todo(level, road, pos)) return road.cursor;
+            if (!level.isLoaded(pos) || !level.isLoaded(pos.above())) {
+                if (!road.repair) return road.cursor;
+            } else if (work(level, road, road.cursor) != Work.NONE) {
+                return road.cursor;
+            }
             road.cursor++;
         }
         return -1;
     }
 
-    private static boolean todo(ServerLevel level, Road road, BlockPos pos) {
-        if (!FLATTENABLE.contains(level.getBlockState(pos).getBlock())) return false;
-        if (ProtectedBlocks.isProtected(level, pos) || Zone.blocksWork(road.zones, pos.getX(), pos.getZ(), pos.getX(), pos.getZ())) return false;
-        var above = level.getBlockState(pos.above());
-        return above.isAir() || (above.canBeReplaced() && above.getFluidState().isEmpty() && !above.hasBlockEntity());
+    /**
+     * Что нужно сделать с клеткой пути. Яма ({@link Road#pits}): ещё не засыпана — {@link Work#FILL}, если дно твёрдое, оба
+     * соседа по пути на месте, а над ямой чисто; засыпанная — блок земли над дном снова становится тропой. Клетка вне ямы —
+     * {@link Work#PATH}, если её верх — природная земля, которую превращает лопата. Защищённые блоки, зона знамени игрока,
+     * постройка игрока (твёрдый блок вместо земли или над клеткой) и жидкость — {@link Work#NONE}: клетка пропускается.
+     */
+    Work work(ServerLevel level, Road road, int index) {
+        var pos = road.pos(index);
+        boolean pit = road.pits.get(index);
+        var surface = pit ? pos.above() : pos;
+        if (ProtectedBlocks.isProtected(level, surface) || (pit && ProtectedBlocks.isProtected(level, pos))
+                || Zone.blocksWork(road.zones, surface.getX(), surface.getZ(), surface.getX(), surface.getZ())) return Work.NONE;
+        var state = level.getBlockState(surface);
+        if (FLATTENABLE.contains(state.getBlock())) return replaceable(level.getBlockState(surface.above())) ? Work.PATH : Work.NONE;
+        if (!pit || !replaceable(state) || !replaceable(level.getBlockState(surface.above()))) return Work.NONE;
+        var bottom = level.getBlockState(pos);
+        if (bottom.isAir() || !bottom.getFluidState().isEmpty()) return Work.NONE;
+        // Засыпать можно только яму: оба соседа по пути стоят на месте (иначе в земле получился бы столб).
+        for (int near : new int[] {index - 1, index + 1}) {
+            if (near < 0 || near >= road.path.size()) return Work.NONE;
+            var neighbour = level.getBlockState(road.pos(near));
+            if (neighbour.isAir() || !neighbour.getFluidState().isEmpty()) return Work.NONE;
+        }
+        return Work.FILL;
+    }
+
+    /** Воздух или заменяемый блок без жидкости и данных (трава, цветы, снег): лопата срубает его, как игрок. */
+    private static boolean replaceable(net.minecraft.world.level.block.state.BlockState state) {
+        return state.isAir() || (state.canBeReplaced() && state.getFluidState().isEmpty() && !state.hasBlockEntity());
+    }
+
+    /** Блок, который меняет работа: верх клетки или, у ямы, блок над дном (сюда ложится земля и тропа). */
+    BlockPos surface(Road road, int index) {
+        var pos = road.pos(index);
+        return road.pits.get(index) ? pos.above() : pos;
+    }
+
+    /**
+     * Где стоит строитель: у ямы — на предыдущей клетке пути (в самой яме он оказался бы внутри засыпаемого блока), иначе
+     * на самой клетке. {@code -1} невозможен: яма всегда имеет предыдущую клетку.
+     */
+    int standIndex(Road road, int index) {
+        return road.pits.get(index) ? index - 1 : index;
+    }
+
+    /** Сколько ям пути ещё надо засыпать (загруженных, от курсора): столько земли просит план запросов. */
+    int fillsLeft(ServerLevel level, VillageId village) {
+        var road = roads.get(village);
+        if (road == null || !road.ready()) return 0;
+        int count = 0;
+        for (int index = road.pits.nextSetBit(road.cursor); index >= 0; index = road.pits.nextSetBit(index + 1)) {
+            var pos = road.pos(index);
+            if (level.isLoaded(pos) && work(level, road, index) == Work.FILL) count++;
+        }
+        return count;
     }
 
     /** Путь перестал подходить (клетка недостижима): он будет найден заново на следующей проверке плана развития. */
     void replan(Road road, String reason) {
         road.path = List.of();
+        road.pits = new BitSet();
         road.cursor = 0;
         road.reason = reason;
         road.replanning = true;
     }
 
-    /** Все клетки готовы: метка получает тег готовности, деревня возьмётся за следующего соседа. */
+    /**
+     * Все клетки готовы. Новая дорога: метка получает тег готовности, деревня возьмётся за следующего соседа. Проверка готовой
+     * дороги: метка уже готова, срок следующей проверки сдвигается на {@link #REPAIR_TICKS}.
+     */
     void finish(ServerLevel level, Road road) {
         roads.remove(road.village, road);
-        var marker = marker(level, road);
-        marker.ifPresent(found -> found.addTag(DONE));
-        ModConstants.LOGGER.info("[AUL Colonies] Village {}: road to {} finished ({} cells)", road.village.value(), road.target.value(),
-                road.path.size());
+        String pair = pair(road.village, road.target);
+        if (road.repair) {
+            ModConstants.LOGGER.info("[AUL Colonies] Village {}: road to {} checked and repaired", road.village.value(), road.target.value());
+        } else {
+            marker(level, road).ifPresent(found -> found.addTag(DONE));
+            ModConstants.LOGGER.info("[AUL Colonies] Village {}: road to {} finished ({} cells, {} pits)", road.village.value(),
+                    road.target.value(), road.path.size(), road.pits.cardinality());
+        }
+        road.repair = false;
+        road.reason = "";
+        finished.put(pair, road);
+        repairDue.put(pair, level.getGameTime() + REPAIR_TICKS);
     }
 
     private Optional<Marker> marker(ServerLevel level, Road road) {
@@ -358,7 +503,7 @@ public final class VillageRoads {
         var road = roads.get(village);
         if (road == null) return Optional.empty();
         var state = road.ready() ? State.BUILDING : road.search != null || road.replanning ? State.SEARCHING : State.NO_PATH;
-        return Optional.of(new Status(road.target, state, road.percent(), road.reason));
+        return Optional.of(new Status(road.target, state, road.percent(), road.reason, road.repair));
     }
 
     /** Соседи, дороги к которым эта деревня достроила (по загруженным меткам). */
@@ -384,8 +529,9 @@ public final class VillageRoads {
         var status = status(village).orElse(null);
         if (status == null) return "соседей без дороги нет";
         return "к " + net.aulcolonies.village.VillageNames.village(status.target()) + switch (status.state()) {
-            case SEARCHING -> " — ищется путь";
-            case BUILDING -> " — " + status.percent() + "%" + (status.reason().isEmpty() ? "" : ", пауза: " + status.reason());
+            case SEARCHING -> status.repair() ? " — ищется путь для проверки готовой дороги" : " — ищется путь";
+            case BUILDING -> " — " + (status.repair() ? "ремонт " : "") + status.percent() + "%"
+                    + (status.reason().isEmpty() ? "" : ", пауза: " + status.reason());
             case NO_PATH -> " — путь не найден: " + status.reason();
         };
     }
