@@ -95,6 +95,8 @@ public final class AulCommands {
                         .then(VillageMayorCommand.node(bootstrap)))
                 .then(BuildCommands.node(bootstrap))
                 .then(BlueprintCommands.node())
+                .then(Commands.literal("debug").requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                        .then(Commands.literal("perf").executes(context -> perf(context.getSource(), bootstrap))))
                 .then(Commands.literal("citizen")
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("role").then(Commands.argument("targets", EntityArgument.entities())
@@ -185,6 +187,23 @@ public final class AulCommands {
         source.sendSuccess(() -> village.map(AulCommands::describeVillage)
                 .orElseGet(() -> Component.literal("AUL Colonies: в этой точке нет зарегистрированного поселения; "
                         + "обнаружение=" + (session.orElseThrow().discovery().enabled() ? "enabled" : "disabled"))), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /** {@code /aul debug perf}: время подсистем мода в тике за последнее окно и текущее. */
+    private static int perf(CommandSourceStack source, ModBootstrap bootstrap) {
+        var metrics = bootstrap.metrics(source.getServer());
+        if (metrics.isEmpty()) {
+            source.sendFailure(Component.literal("AUL Colonies: серверная сессия ещё не запущена."));
+            return 0;
+        }
+        var last = metrics.get().last();
+        var stats = last.isEmpty() ? metrics.get().current() : last;
+        double total = stats.values().stream().mapToDouble(net.aulcolonies.core.PerfMetrics.Stat::averageMillis).sum();
+        source.sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT, "AUL Colonies: %s окно (%d тиков), в среднем %.3f мс/тик",
+                last.isEmpty() ? "текущее" : "последнее", net.aulcolonies.core.PerfMetrics.WINDOW, total)), false);
+        stats.forEach((name, stat) -> source.sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT,
+                "  %s: %.3f мс/тик, максимум %.3f мс", name, stat.averageMillis(), stat.maxMillis())), false));
         return Command.SINGLE_SUCCESS;
     }
 

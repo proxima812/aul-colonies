@@ -30,6 +30,8 @@ public final class ModBootstrap {
     private final Map<MinecraftServer, VillageEconomy> economies = new IdentityHashMap<>();
     /** План развития сессии: последние решения в памяти, стройки — в журнале строек. */
     private final Map<MinecraftServer, VillageDevelopment> developments = new IdentityHashMap<>();
+    /** Время подсистем по тикам для {@code /aul debug perf}. */
+    private final Map<MinecraftServer, PerfMetrics> metrics = new IdentityHashMap<>();
 
     public ModBootstrap(AulConfig config, String version, String minecraftVersion) {
         this(config, version, minecraftVersion, server -> {
@@ -62,6 +64,7 @@ public final class ModBootstrap {
                 new net.aulcolonies.integration.fabric.SmeltingRecipeBook(server)));
         economies.put(server, economy);
         developments.put(server, new VillageDevelopment());
+        metrics.put(server, new PerfMetrics());
         var pending = pendingChunks.remove(server);
         if (pending != null) pending.snapshot().forEach(ref -> {
             session.discovery().loaded(ref); session.warehouseMonitor().loaded(ref);
@@ -78,6 +81,7 @@ public final class ModBootstrap {
         pendingChunks.remove(server);
         economies.remove(server);
         developments.remove(server);
+        metrics.remove(server);
         if (sessions.remove(server) != null) {
             ModConstants.LOGGER.info("[AUL Colonies] Server session released");
         }
@@ -113,15 +117,25 @@ public final class ModBootstrap {
     public void tick(MinecraftServer server) {
         var session = sessions.get(server);
         var economy = economies.get(server);
+        var perf = metrics.computeIfAbsent(server, ignored -> new PerfMetrics());
         // Сохранённые стройки восстанавливаются до первого тика жителей: строитель сразу находит свою стройку.
         if (session != null && economy != null) session.citizens().constructions().restore(server, session.villages(), economy);
-        if (session != null) { session.discovery().tick(server); session.warehouseMonitor().tick(server); session.citizens().tick(server); }
-        if (session != null && economy != null) economy.tick(server, session.villages(), session.warehouses());
+        if (session != null) {
+            perf.measure("discovery", () -> session.discovery().tick(server));
+            perf.measure("warehouses", () -> session.warehouseMonitor().tick(server));
+            perf.measure("citizens", () -> session.citizens().tick(server));
+        }
+        if (session != null && economy != null) perf.measure("economy", () -> economy.tick(server, session.villages(), session.warehouses()));
         // Мэр решает до пересчёта плана: его поправки приоритетов входят в этот же пересчёт.
-        if (session != null && economy != null) economy.governance().tick(server, session, economy);
-        if (session != null && economy != null) economy.requests().tick(server, session, economy);
+        if (session != null && economy != null) perf.measure("governance", () -> economy.governance().tick(server, session, economy));
+        if (session != null && economy != null) perf.measure("requests", () -> economy.requests().tick(server, session, economy));
         var development = developments.get(server);
-        if (session != null && economy != null && development != null) development.tick(server, session, economy);
+        if (session != null && economy != null && development != null) perf.measure("development", () -> development.tick(server, session, economy));
+        perf.endTick();
+    }
+
+    public Optional<PerfMetrics> metrics(MinecraftServer server) {
+        return Optional.ofNullable(metrics.get(server));
     }
 
     public Optional<VillageDevelopment> development(MinecraftServer server) {

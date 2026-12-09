@@ -45,7 +45,7 @@ Windows PowerShell: `.\gradlew.bat clean build`.
 
 ## Команды и настройки
 
-Корневая команда — `/aul`: `help`, `version`, `status`, `villages [страница]`, `villages here`, `warehouses [страница]`, `warehouses detail <UUID>`, `warehouses stock <поселение>`, `warehouses containers add|remove|list`, `citizen role`, `build start|auto|status|cancel`, `blueprint list|import` и группа `village`: `needs`, `requests`, `priority [reset]`, `plan`, `plot`, `stats`, `mayor`. Административные команды требуют прав модератора (уровень 1+); подробности — в `/aul help` и [документации](docs/DEVELOPMENT.md).
+Корневая команда — `/aul`: `help`, `version`, `status`, `villages [страница]`, `villages here`, `warehouses [страница]`, `warehouses detail <UUID>`, `warehouses stock <поселение>`, `warehouses containers add|remove|list`, `citizen role`, `build start|auto|status|cancel`, `blueprint list|import`, `debug perf` (время подсистем в тике) и группа `village`: `needs`, `requests`, `priority [reset]`, `plan`, `plot`, `stats`, `mayor`. Административные команды требуют прав модератора (уровень 1+); подробности — в `/aul help` и [документации](docs/DEVELOPMENT.md).
 
 Конфигурация: `config/aul_colonies.json` — обнаружение деревень, квоты профессий `citizens.*PerVillage` (верх; действующую квоту ограничивает население), генерация складов, удержание симуляции ([описание полей](docs/DEVELOPMENT.md)).
 
