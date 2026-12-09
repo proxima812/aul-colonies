@@ -1,0 +1,148 @@
+# Player Guide
+
+Version 1.0. The mod runs on the server: no client mod is needed, connect with a vanilla client. Messages are shown in your client's language (Russian or English); item names are translated by the client itself.
+
+This guide describes only what works in version 1.0. What is not done yet is listed in the [section at the end](#not-in-10-yet).
+
+## 1. Finding a village
+
+- The mod finds villages automatically from the bell, villagers and beds. By default a village needs at least two beds.
+- A village territory is a circle around it (by default a 64-block radius from the centre).
+- When you enter the territory, a line appears above the hotbar with the village name, its villager count and its main need, plus the hint "Sneak + right-click the bell — summary".
+- Villagers work while the territory is loaded, that is, while you are nearby. Keeping a village loaded without players is a server setting and is off by default.
+
+## 2. Bell summary
+
+Sneak + right-click a bell inside a village territory to see its summary. Any player can do this. A plain click rings the bell, as in vanilla.
+
+The summary shows:
+- the village name, its villagers and beds;
+- the village level and what is needed for the next one: hamlet → village (6 villagers and 1 mod house) → large village (12 villagers and 3 houses) → town (25 villagers and 6 houses). The level does not unlock anything yet;
+- yesterday's deliveries: the three largest deliveries to the warehouse;
+- the current construction with progress or the reason it is paused;
+- the mayor and its main decision;
+- up to five items the village needs from you;
+- your reputation with this village.
+
+## 3. Warehouse
+
+A warehouse is an ordinary chest.
+
+1. Rename the chest on an anvil to "Warehouse" or "Village storage". Case does not matter. The Russian names "Склад" and "Склад деревни" also work.
+2. Place the chest inside the village territory.
+
+The chest is registered as a village warehouse and you get a message with the village name. If it is not registered, the message says why: the chest belongs to someone else, it is inside a glass warehouse, the village already has the maximum number of warehouse chests, or the chest is at the edge of the territory. Barrels do not become warehouses.
+
+An ordinary chest placed next to a single warehouse chest is registered as a pair.
+
+Villagers take materials from the warehouse and put harvested goods back into it. Taking items out without permission is theft (see [reputation](#5-reputation)).
+
+## 4. Warehouse market — trading with the village
+
+Sneak + right-click an empty hand on a warehouse chest to open the ordinary vanilla trade window "Склад". It works without a client mod.
+
+- **The village buys** what it needs: a quarter stack for 1 emerald (for example 16 glass, 4 pearls or 1 tool). The emeralds come from this same chest, and the items you hand over go into it.
+- **The village sells surplus**: an eighth of a stack for 1 emerald. Only what lies in this chest and is not needed by the village itself is offered.
+- The market handles ordinary items only: named, enchanted and damaged stacks are not traded. Up to 12 offers at a time.
+- After every trade the offers are recalculated from the chest contents. If the chest is full, the item drops at the market.
+- The village pays only with free emeralds: it does not spend emeralds held in player accounts or in reserves.
+
+The bell summary shows where to sell what the village needs.
+
+## 5. Reputation
+
+Each village has its own reputation with you, from −100 to 100.
+
+**Levels:**
+- **outcast** — −50 or lower. The market will not sell to you, but it still buys from you;
+- **village friend** — 20 or higher: for an emerald the village sells 1.5 times as many items;
+- **honoured guest** — 50 or higher: twice as many items per emerald;
+- in between are "suspicious" and "neutral".
+
+**How it grows:**
+- selling the village what it needs: +2 per trade;
+- killing a hostile mob in the territory: +1;
+- gifting the warehouse — items put into the chest beyond what you took: +1 per emerald of value at market prices.
+
+**How it drops:**
+- hitting a villager or an iron golem in the territory: −10. The first hit per in-game day is forgiven with a warning;
+- killing a villager: −50; killing a golem: −30;
+- theft from a warehouse: −2 per emerald of value.
+
+**Theft.** When you close a warehouse chest, the game compares what disappeared from the chest and what appeared in your inventory. You get a warning and 30 seconds to return what you took, or an item of equal value. If you do not, it counts as theft. Village workers and other players who changed the same chest at the same time are not counted.
+
+**Effects.** Villagers gossip: their vanilla trade prices change. At a strong negative, iron golems may attack you.
+
+The line above the hotbar appears on every change; the current total is shown in the bell summary.
+
+There is no entry ban (expulsion) in 1.0.
+
+## 6. Construction work and pay
+
+When a village has an open construction site (it is shown in the summary), you can help: place a block exactly as the blueprint shows in a site cell.
+
+- The block is credited to you. Each cell is paid once per site.
+- Your earnings accumulate with you. Pay them out at the market: sneak + right-click an empty hand on a warehouse chest. 16 blocks = 1 emerald, taken from that chest. If the chest has no emeralds, the debt remains.
+- Every 16 blocks give +1 reputation.
+
+## 7. Account, house and tax
+
+**Account.** Emeralds you put into a warehouse chest are credited to your account in that village when the chest is closed. When you take emeralds out, your account is charged first; anything beyond the account counts as theft.
+
+**Buying a house.** Stand inside a house built by the mod (such houses are marked when built) and type `/aul house buy`.
+- The price is 8 emeralds per bed, charged from your account. You are recorded as the owner.
+- The village does not sell a house to an outcast.
+- `/aul house info` shows your accounts and houses.
+
+**Tax.** Every 7 in-game days, your house is charged: number of beds × (1 + the village's level number). It is taken from your account when you are online and the house is loaded.
+- If there is not enough money, you get a warning.
+- If the tax is still unpaid one in-game day after the warning, the house returns to the village. After a long absence of the owner, one day remains.
+
+Beds in a bought house do not count as village beds: the village does not build new houses based on them and does not repair your house. Villagers may take a bed in a bought house.
+
+## 8. Zone banners
+
+A banner renamed on an anvil and placed in the world inside a village territory defines a zone: a 17×17 square around the banner, the full height of the world.
+
+- **"Не рубить"** (Russian for "Do not cut"), "Заповедник", "No cutting" or "Reserve": lumberjacks do not cut trees whose base is inside the zone. Quarries and buildings do not affect it. Farmers do not till fields there.
+- **"Не строить"** (Russian for "Do not build"), "Поле", "No building" or "Field": choosing plots for buildings and the quarry avoid the zone. Repairs of houses inside a banner zone are not done.
+
+The zone is not stored by the mod separately: it exists while the banner stands. A quarry already in progress continues even if a banner is placed next to it later.
+
+## 9. Villagers and roles
+
+The village assigns roles according to its needs; a player cannot pick a role. The role tag is shown above the villager.
+
+| Role | What it does | What it needs |
+| --- | --- | --- |
+| Builder | builds houses and the workshop from blueprints using warehouse materials; repairs damaged houses | — |
+| Crafter | makes orders with the real crafting-table recipes | materials from the warehouse |
+| Courier | feeds villagers bread, carrots, potatoes and beetroot while a bed is free | food in the warehouse |
+| Smelter | smelts orders in an ordinary furnace in the territory (glass, charcoal and more) | a furnace in the territory |
+| Lumberjack | cuts trees for log orders and delivers them to the warehouse | an axe; without one it cuts at half speed |
+| Farmer | harvests crops, plants seeds, tills new plots by water | a hoe; without one it harvests and replants existing plots but does not till new ones |
+| Quarryman | digs the quarry: stone, sand, gravel, clay | a pickaxe; without one it does not dig |
+| Shepherd | shears sheep for wool orders | shears; without them it does not shear |
+| Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
+| Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
+| Unassigned | a villager with no work yet | — |
+
+A homeless villager, or a surplus villager from an overcrowded village, moves on their own to a place with free beds and food.
+
+## 10. Commands
+
+For players:
+- `/aul help` — command list;
+- `/aul version` — mod version;
+- `/aul house buy` and `/aul house info` — house and account (see [section 7](#7-account-house-and-tax)).
+
+The other `/aul` commands are for server administrators.
+
+## Not in 1.0 yet
+
+- Founding child villages: a large village does not yet send settlers to found a new one.
+- Roads and mayoral elections.
+- Expelling a player from a village (entry ban).
+- Trading with a player through merchant caravans.
+- Barrels as warehouses.
+- New features unlocked by village level: the level is only displayed for now.

@@ -1,0 +1,44 @@
+# Описание страницы на Modrinth (черновик)
+
+Черновик текста для страницы мода, на английском. Не опубликован: публикация — отдельное решение. Источник фактов — [руководство игрока](PLAYER_GUIDE_EN.md) и [журнал 1.0](../CHANGELOG.md).
+
+---
+
+## AUL Colonies
+
+**Vanilla villages come alive.** Villagers chop trees, farm, mine stone, shear sheep, craft with real recipes and build houses from materials in their village warehouse — and you can trade with them, earn your place in the village and buy a home of your own.
+
+## Key features
+
+- **Villages that run themselves.** Villages are found automatically by their bells, villagers and beds. Each village gets a name and a summary: population, needs, construction and level.
+- **Real resources.** A chest renamed "Warehouse" on an anvil and placed in a village becomes its warehouse. Villagers take and store real items, use real tools (which wear out), and follow real crafting and smelting recipes.
+- **Roles by demand.** Builders, crafters, couriers, smelters, lumberjacks, farmers, quarrymen, shepherds, guards and merchants are assigned where the village needs them. Each role has a colour tag over the villager's head.
+- **Growth.** Houses are built from blueprints when beds run out, damaged houses are repaired, couriers feed villagers so the village grows, and homeless villagers move to places with free beds and food.
+- **Trade and work with the village.** Shift + right-click an empty hand on a warehouse chest to trade with the village for emeralds. Help build a site and get paid. Build reputation with each village separately.
+- **Homes for players.** Buy a house built by the mod with emeralds and keep it by paying the periodic tax.
+- **Zone banners.** Name a banner "No cutting" or "No building" to protect an area from lumberjacks, quarries and new buildings.
+- **Your language.** Messages are shown in the player's client language (Russian or English).
+
+## Server-side
+
+Server-side: players don't need to install anything. Install the mod on the server only; players connect with a vanilla client. Everything is shown with vanilla interfaces: the bell summary, the trade window, chat messages and the line above the hotbar.
+
+## Requirements
+
+- Minecraft 1.21.11
+- Fabric Loader 0.20.1 or newer
+- Fabric API 0.141.6+1.21.11 or newer
+- Java 21 or newer
+
+## Commands
+
+- Players: `/aul house buy`, `/aul house info`, `/aul help`, `/aul version`.
+- Server administrators: `/aul` (village, warehouse, blueprint and build management; see the [documentation](../README.md)).
+
+## Not in 1.0
+
+Founding new villages from a large one, roads and mayoral elections are not part of 1.0.
+
+## About
+
+AUL Colonies is an unofficial mod, not affiliated with Mojang or Microsoft. Authors: proxima812 and const_proxima. License: MIT.
