@@ -146,7 +146,11 @@ final class BuilderWork implements CitizenJob {
         if (!inReach(villager, pos)) { approach(level, villager, now, pos); return; }
         if (!level.isUnobstructed(expected, pos, CollisionContext.empty())) {
             // Клетку занимает существо (часто сам строитель): отходим на внешнюю сторону площадки и ждём.
-            if (++obstructed > OBSTRUCTED_LIMIT) site.pause("клетка " + format(pos) + " занята существом");
+            if (++obstructed > OBSTRUCTED_LIMIT) {
+                // Строитель, оказавшийся на крыше или внутри стен, сам не выйдет: ставим его на кольцо.
+                if (!leaveSite(level, villager, pos)) site.pause("клетка " + format(pos) + " занята существом");
+                else obstructed = 0;
+            }
             walkTo(villager, stand(level, pos));
             return;
         }
@@ -307,11 +311,30 @@ final class BuilderWork implements CitizenJob {
         }
         if (walk.failed(level, villager, stand)) {
             walkingTo = null;
+            if (leaveSite(level, villager, pos)) return;
             wait(villager, now, "недостижима клетка " + format(pos));
             retryAt = now + UNREACHABLE_RETRY;
             return;
         }
         CitizenJob.walk(villager, stand, 0);
+    }
+
+    /**
+     * Строитель внутри габаритов стройки выше фундамента не может дойти до кольца: фундамент проходим, и житель, зашедший по
+     * нему к дальней стороне, остаётся запертым растущими стенами, а затем «столбом» из прыжков и своих же блоков поднимается
+     * на крышу (R4: двое строителей расходятся по сторонам дома). Такого строителя ставим на точку стояния возле цели.
+     * @return {@code true}, если строитель был внутри и перенесён
+     */
+    private boolean leaveSite(ServerLevel level, Villager villager, BlockPos target) {
+        var bounds = site.bounds();
+        var at = villager.blockPosition();
+        if (at.getX() < bounds.min().getX() || at.getX() > bounds.max().getX() || at.getZ() < bounds.min().getZ()
+                || at.getZ() > bounds.max().getZ() || at.getY() <= bounds.min().getY()) return false;
+        var stand = stand(level, target);
+        if (stand.equals(target)) return false;
+        stopWalking(villager);
+        villager.teleportTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5);
+        return true;
     }
 
     private void walkTo(Villager villager, BlockPos stand) {

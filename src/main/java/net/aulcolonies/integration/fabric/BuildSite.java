@@ -160,7 +160,9 @@ final class BuildSite implements WarehouseWithdrawal.Task {
     /**
      * Шаг для строителя {@code villager} (R4): первый незавершённый шаг этапа первого незавершённого шага, который не делает
      * другой строитель. Этапы не перескакиваются (опоры раньше навесных блоков); если все шаги этапа заняты, строитель
-     * помогает с первым. {@code -1} — стройка готова.
+     * помогает с первым. Пока на стройке больше одного строителя, шаг, на который хватает уже несомого материала, берётся
+     * раньше первого свободного: иначе два строителя, забравшие со склада разные предметы, выбирают шаги под предметы друг
+     * друга и стройка встаёт (склад пуст, материалы у них в руках). {@code -1} — стройка готова.
      */
     int next(ServerLevel level, Villager villager) {
         int first = next(level);
@@ -168,14 +170,28 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         var stage = steps.get(first).stage();
         var others = new java.util.HashSet<Integer>();
         held.forEach((id, index) -> { if (!id.equals(villager.getUUID()) && builders.containsKey(id)) others.add(index); });
+        var carried = others.isEmpty() ? null : BuilderWork.carried(villager);
         int chosen = first;
+        int free = -1;
         for (int index = first; index < steps.size() && steps.get(index).stage() == stage; index++) {
-            if (others.contains(index) || done(level, steps.get(index))) continue;
-            chosen = index;
-            break;
+            var step = steps.get(index);
+            if (others.contains(index) || done(level, step)) continue;
+            if (free < 0) free = index;
+            if (carried == null || affordable(step, carried)) {
+                chosen = index;
+                free = -1;
+                break;
+            }
         }
+        if (free >= 0) chosen = free;
         held.put(villager.getUUID(), chosen);
         return chosen;
+    }
+
+    /** Шаг не требует предмета или нужное количество уже в руках у строителя. */
+    private boolean affordable(BuildOrder.Step step, Map<String, Integer> carried) {
+        var traits = traits(step);
+        return traits.count() == 0 || carried.getOrDefault(traits.item(), 0) >= traits.count();
     }
 
     /** Первый незавершённый шаг; сначала от последней позиции, затем полный проход — блок могли сломать позади. */
