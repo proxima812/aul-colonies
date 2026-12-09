@@ -39,6 +39,60 @@
 
 Неточность в наших документах исправлена: рост населения MineColonies раньше приписывался `CitizenManager` ([PROFESSIONS_PLAN.md](PROFESSIONS_PLAN.md#изученные-решения-minecolonies)).
 
+## Старение запросов — 2026-12-09
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`:
+
+- [AbstractDeliverymanRequestable.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/requestsystem/requestable/deliveryman/AbstractDeliverymanRequestable.java): константы `MAX_BUILDING_PRIORITY = 10`, `DEFAULT_DELIVERY_PRIORITY = 13`, `MAX_AGING_PRIORITY = 14`, `PLAYER_ACTION_PRIORITY = 15`; метод `incrementPriorityDueToAging` (~стр. 96) — `priority + 1`, не выше `MAX_AGING_PRIORITY`; `scaledPriority` (~37) — задел под нелинейную шкалу, сейчас тождество.
+- [JobDeliveryman.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/jobs/JobDeliveryman.java) (~стр. 225–300): курьер берёт из очереди склада заявку с наибольшим приоритетом; каждая заявка, стоявшая в очереди раньше выбранной (то есть пропущенная), получает +1. Попутные заявки к той же цели добавляются в маршрут.
+
+Как это устроено: старение привязано не ко времени, а к событию «заявку обошли». Предел 14 выше любого приоритета, который игрок задаёт зданию (10), и выше доставок ремесленникам (13), но ниже действия игрока (15). В комментарии авторы признают: очень старые заявки превращают очередь в FIFO, и новым заявкам высшего приоритета приходится ждать.
+
+Что взяли: надбавку за ожидание с пределом, чтобы низкоприоритетный запрос не ждал вечно, и предел, оставляющий решения игрока сильнее старения.
+
+Что сделали иначе и почему:
+
+- **Время, а не пропуски.** Наш план пересчитывается целиком раз в 100 тиков, и «пропуск» в нём не событие: заявки не стоят в очереди к одному исполнителю. Надбавка — +25 за каждый полный игровой день, пока склад не закрывает запрос полностью (`RequestAging`); время — `gameTime`, поэтому сон и `/time set` его не меняют.
+- **Предел +100** — один шаг между категориями по умолчанию: старый запрос догоняет следующую категорию, но не перепрыгивает через две. Итог не выше 1000.
+- **Возраст не сохраняется.** Запросы у нас производные: после рестарта возраст считается заново, закрытый или исчезнувший запрос забывается. В MineColonies приоритет — поле долгоживущего объекта заявки.
+- **ID заказа без приоритета.** У MineColonies заявка — объект с токеном, и приоритет меняется внутри него. У нас заказы пересчитываются, поэтому ID должен не зависеть от приоритета, иначе каждое старение отрывало бы резерв начатого изготовления от его заказа (A22).
+
+Код MineColonies (GPL-3.0) не копировался.
+
+## Фермер: выбор культуры — 2026-12-08
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`, только `src/main/java`:
+
+- [EntityAIWorkFarmer.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/agriculture/EntityAIWorkFarmer.java): `prepareForFarming` (~стр. 209), `canGoPlanting` (~337), `workAtField` (~517), `plantCrop` (~747), `findHarvestableSurface` (~782), константа `MAX_BLOCKS_MINED`;
+- [FarmField.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildingextensions/FarmField.java): поле `seed`, `getSeed`/`setSeed`, стадии `EMPTY → HOED → PLANTED`;
+- [FarmFieldUpdateSeedMessage.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/network/messages/server/colony/building/fields/FarmFieldUpdateSeedMessage.java) и окно поля [WindowField.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/client/gui/containers/WindowField.java) (`setSeed`, ~210);
+- [BuildingFarmer.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingFarmer.java): `getRequiredItemsAndAmount` (~127), `canEat` (~144), `FarmerFieldsModule.canAssignExtensionOverride` (~299), `CraftingModule.getAdditionalRecipesForDisplayPurposesOnly` (~379);
+- выбор поля — [BuildingExtensionsModule.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/BuildingExtensionsModule.java) (`getExtensionToWorkOn`, ~136).
+
+Как это устроено в MineColonies:
+
+- **Культуру задаёт игрок.** У каждого поля (пугала) одно семя `FarmField.seed`. Меняет его только окно поля: `WindowField.setSeed` отправляет `FarmFieldUpdateSeedMessage`. Поле без семени нельзя назначить фермеру (`canAssignExtensionOverride`).
+- **Запросы колонии на выбор не влияют.** Других вызовов `setSeed`, кроме окна и чтения NBT, в коде нет. В `core/colony/requestsystem` нет ни упоминаний полей и фермера, ни резолвера «вырастить культуру».
+- **Поле обрабатывается целиком, по стадиям:** вспахать (`FARMER_HOE`) → посадить семя поля (`FARMER_PLANT`) → собрать созревшее (`FARMER_HARVEST`). Клетки обходятся кольцами от пугала (`nextValidCell`). Поля фермера перебираются по очереди: сначала непроверенные, затем давно проверенные (`getExtensionToWorkOn`).
+- **Семена.** Если семени поля нет в инвентаре, фермер идёт в хижину и создаёт запрос на стопку семян: `checkIfRequestForItemExistOrCreateAsync(seeds, 64, 1)`. Закрывает его склад, курьер или игрок. Хижина держит по стопке семени каждого поля (`getRequiredItemsAndAmount`). Семена полей и пшеницу фермер не ест (`canEat`).
+- **Сдача и удобрения.** Урожай сдаётся после 64 действий (`MAX_BLOCKS_MINED`) или в конце прохода поля. Компост и костная мука доращивают незрелые культуры (`findHarvestableSurface`).
+- «Рецепты» фермера из таблиц добычи культур (`getAdditionalRecipesForDisplayPurposesOnly`) нужны только для показа в JEI.
+
+Что взяли:
+
+- Сажается определённая культура, а не первое семя из инвентаря. У нас это культура заказа, а без него — та же культура, что собрана на этой грядке.
+- Фермер держит запас семян (у нас прежние 16 каждого вида).
+
+Что сделали иначе и почему:
+
+- **Культуру выбирает план поселения** через заказы `FARMER`, а не игрок. Цель волны 4 — сажать то, что нужно поселению. Полей с пугалом и интерфейса у нас нет.
+- **Решение принимается на каждой освободившейся грядке.** Поле перестраивается под спрос постепенно, созревшее не срезается раньше времени.
+- **Поле не переключается целиком.** Растущие культуры и груз в руках засчитываются заказу. Новых грядок под культуру сажается не больше, чем не хватает до количества заказа. Без заказов на месте собранного сажается та же культура — как у поля с постоянным семенем.
+- **За семенами фермер не ходит и запросов на них не создаёт.** Наши запросы пересчитываются из остатков, а семена — продукция самого фермера (`ProducerCatalog`), поэтому план не просит их у игрока. Нехватка семян видна в этапе работы: «нет семян для заказа …». Забор семян со склада — предложение на будущее ([ограничения A21](VILLAGE_CORE_RUNTIME_REPORT.md#фермер-по-заказам-работ-a21)).
+- **Удобрений нет:** костной муки поселение пока не добывает.
+
+Код MineColonies (GPL-3.0) не копировался.
+
 ## Лесоруб: выбор породы — 2026-12-08
 
 Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`: [EntityAIWorkLumberjack.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIWorkLumberjack.java) (`decide`, `findTrees`, `findTree`, `setNewTree`, `plantSapling`, `isCorrectSapling`, константы `SEARCH_RANGE`, `MAX_BLOCKS_MINED`, `WAIT_BEFORE_SEARCH`), [BuildingLumberjack.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingLumberjack.java) (настройки `REPLANT`, `RESTRICT`, `DEFOLIATE`, `getRequiredItemsAndAmount`), модуль `ITEMLIST_SAPLING` в [BuildingModules.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/BuildingModules.java), [PathJobFindTree.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/pathfinding/pathjobs/PathJobFindTree.java) и [Tree.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/util/Tree.java) (`checkTree`, `supposedToCut`, `calcSapling`, `getSaplingsForLeaf`).

@@ -32,6 +32,7 @@
       "net.aulcolonies.VillagePlotGameTest",
       "net.aulcolonies.VillageDevelopmentGameTest",
       "net.aulcolonies.RequestPlanGameTest",
+      "net.aulcolonies.RequestAgingGameTest",
       "net.aulcolonies.HousingCycleGameTest",
       "net.aulcolonies.RecipeBookGameTest",
       "net.aulcolonies.CraftingGameTest",

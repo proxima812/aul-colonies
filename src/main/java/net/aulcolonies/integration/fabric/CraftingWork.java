@@ -23,6 +23,7 @@ import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.level.block.Block;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -52,15 +53,22 @@ final class CraftingWork implements CitizenJob {
     private static final int UNREACHABLE_RETRY = 400;
     /** Захват заказа, который ремесленник не подтверждал столько тиков (выгружен, умер, сервер перезапущен), ничей. */
     static final int CLAIM_TIMEOUT = 200;
+    /**
+     * Резерв {@code task:craft:<id>}, заказа которого нет на доске столько тиков (два интервала пересчёта плана), сиротский:
+     * его снимает держатель захвата, если у него нет входов этой партии в руках, или план, если живого захвата нет.
+     */
+    static final int ORPHAN_TICKS = 2 * VillageRequests.INTERVAL_TICKS;
     static final String OWNER_PREFIX = "task:craft:";
     /** У заказа изготовления нет резерва-заглушки потребности: владельца с пустым именем в журнале не бывает. */
     private static final String NO_PLACEHOLDER = "";
+    private static final long NOT_MISSING = Long.MIN_VALUE;
 
     private enum Stage { IDLE, FETCH, CRAFT, DEPOSIT, WAIT }
 
     /**
      * Заказ в памяти сессии: сколько по этому заявлению уже изготовлено (всеми ремесленниками поселения) и кто его сейчас
-     * выполняет (захват). Тот же ID с другими полями — новое заявление поселения, счёт начинается заново.
+     * выполняет (захват). Тот же ID с другими полями — новое заявление поселения, счёт начинается заново; другой
+     * приоритет (команда, старение) заявления не меняет ({@link #sameDeclaration}).
      */
     private static final class OrderState {
         WorkOrder order;
@@ -77,17 +85,26 @@ final class CraftingWork implements CitizenJob {
     /**
      * Заказы по журналам резервов поселений: владелец резерва {@code task:craft:<id>} → счёт изготовленного и захват.
      * Только память: журнал принадлежит сессии сервера, ключ слабый, и состояние уходит вместе с сессией. Резерв
-     * {@code task:craft:*} без живого захвата (после рестарта или выгрузки ремесленника) снимает ремесленник поселения.
+     * {@code task:craft:*} без живого захвата (после рестарта или выгрузки ремесленника) снимает ремесленник поселения при
+     * выборе заказа, а если заказа нет на доске дольше {@link #ORPHAN_TICKS} — и план запросов ({@link #releaseOrphans}).
      * Серверный поток.
      */
     private static final Map<ReservationLedger, Map<String, OrderState>> STATES = new WeakHashMap<>();
+    /**
+     * Проверка плана ({@link #releaseOrphans}): владелец резерва {@code task:craft:*} → тик, с которого план не видит его
+     * заказа на доске. Только память, ключ слабый, как у {@link #STATES}.
+     */
+    private static final Map<ReservationLedger, Map<String, Long>> MISSING = new WeakHashMap<>();
 
     /** Резервы одного заказа в журнале поселения. */
     private record OrderTask(ReservationLedger ledger, String owner) implements WarehouseWithdrawal.Task {
         @Override public String placeholder(String itemId) { return NO_PLACEHOLDER; }
     }
 
-    /** Партия одного заказа: сколько изготовлений, какие предметы взять со склада и сколько уже сделано. */
+    /**
+     * Партия одного заказа: сколько изготовлений, какие предметы взять со склада и сколько уже сделано. {@code order} —
+     * заявление, под которое собрана партия; {@code priority} — текущий приоритет заказа на доске (резерв входов).
+     */
     private static final class Batch {
         final WorkOrder order;
         final VanillaRecipeBook.Entry entry;
@@ -95,6 +112,7 @@ final class CraftingWork implements CitizenJob {
         final SortedMap<String, Long> inputs;
         long crafts;
         long crafted;
+        int priority;
 
         Batch(WorkOrder order, VanillaRecipeBook.Entry entry, OrderTask task, long crafts, SortedMap<String, Long> inputs) {
             this.order = order;
@@ -102,6 +120,7 @@ final class CraftingWork implements CitizenJob {
             this.task = task;
             this.crafts = crafts;
             this.inputs = inputs;
+            this.priority = order.priority();
         }
     }
 
@@ -119,6 +138,8 @@ final class CraftingWork implements CitizenJob {
     private UUID me;
     private String claimed;
     private ReservationLedger claimLedger;
+    /** С какого тика заказа текущей партии нет на доске, пока входов в руках нет; {@link #NOT_MISSING} — заказ на месте. */
+    private long missingSince = NOT_MISSING;
     /** Предметы заказов этого ремесленника: уходят на склад, даже если ванильный житель считает их своей едой. */
     private final Set<Item> handled = new HashSet<>();
     /** Сколько каких предметов оставить себе при доставке посреди партии (входы); пусто — отдать всё. */
@@ -145,6 +166,8 @@ final class CraftingWork implements CitizenJob {
         var ledger = economy.ledger(village.id());
         // Захват подтверждается и ночью: ремесленник жив и загружен, просто не работает.
         if (claimed != null && !renew(ledger, now)) lose(villager);
+        // Резерв входов есть только во время забора; ночью ремесленник стоит, но сиротский резерв всё равно снимается.
+        if (batch != null && stage == Stage.FETCH) watchOrder(villager, village, now);
         if (CitizenJob.offDuty(level, villager)) return;
         blacklist.values().removeIf(until -> until < now);
         if (book == null) book = new VanillaRecipeBook(level.getServer());
@@ -335,20 +358,100 @@ final class CraftingWork implements CitizenJob {
         return STATES.computeIfAbsent(ledger, ignored -> new HashMap<>());
     }
 
-    /** Состояние заказа на доске; другое заявление с тем же ID начинает счёт изготовленного заново. */
+    /**
+     * Состояние заказа на доске; другое заявление с тем же ID начинает счёт изготовленного заново. Новый приоритет того
+     * же заявления (команда, старение) счёт и захват не сбрасывает: иначе после смены приоритета ремесленник повторил бы
+     * уже изготовленное, пока план ещё не видит результат на складе.
+     */
     private static OrderState state(ReservationLedger ledger, WorkOrder order) {
         var state = states(ledger).computeIfAbsent(OWNER_PREFIX + order.id(), ignored -> new OrderState());
-        if (!order.equals(state.order)) {
-            state.order = order;
-            state.produced = 0;
-        }
+        if (!sameDeclaration(order, state.order)) state.produced = 0;
+        state.order = order;
         return state;
     }
 
     /** Сколько по этому заявлению изготовлено всеми ремесленниками; 0, если на доске уже другое заявление с тем же ID. */
     private static long produced(ReservationLedger ledger, WorkOrder order) {
         var state = states(ledger).get(OWNER_PREFIX + order.id());
-        return state != null && order.equals(state.order) ? state.produced : 0;
+        return state != null && sameDeclaration(order, state.order) ? state.produced : 0;
+    }
+
+    /** Одно заявление поселения: все поля заказа, кроме приоритета — его меняют команда и старение запросов. */
+    static boolean sameDeclaration(WorkOrder a, WorkOrder b) {
+        return a != null && b != null && a.id().equals(b.id()) && a.profession() == b.profession() && a.item().equals(b.item())
+                && a.count() == b.count() && a.recipe().equals(b.recipe()) && a.reason().equals(b.reason());
+    }
+
+    // --- сиротские резервы ---
+
+    /**
+     * Заказ текущей партии на доске, пока ремесленник забирает входы (только тогда у партии есть резерв). Тот же заказ с
+     * новым приоритетом — та же работа: резерв входов получает новый приоритет. Заказа нет на доске
+     * {@link #ORPHAN_TICKS} тиков подряд, а входов партии в руках нет — резерв сиротский: партия прекращается, резерв
+     * снимается. Если входы уже в руках, партия доводится до конца: план не видит предметов в руках, и заказ на это время
+     * часто пропадает с доски; изготовленное и остатки уходят на склад.
+     */
+    private void watchOrder(Villager villager, Village village, long now) {
+        WorkOrder current = null;
+        for (var order : orders.orders(village.id(), Profession.CRAFTER)) {
+            if (order.id().equals(batch.order.id())) {
+                current = order;
+                break;
+            }
+        }
+        if (current != null) {
+            missingSince = NOT_MISSING;
+            if (current.priority() != batch.priority) {
+                batch.priority = current.priority();
+                batch.task.ledger().reprioritize(batch.task.owner(), current.priority());
+            }
+            return;
+        }
+        if (!carriedInputs(villager.getInventory()).isEmpty()) {
+            missingSince = NOT_MISSING;
+            return;
+        }
+        if (missingSince == NOT_MISSING) missingSince = now;
+        if (now - missingSince < ORPHAN_TICKS) return;
+        var gone = batch.order.id();
+        CitizenJob.super.release(villager);
+        endBatch(false);
+        waitFor(now, "заказ " + gone + " снят с доски, входы не взяты: резерв снят", Stage.IDLE);
+    }
+
+    /**
+     * Проверка плана запросов после публикации заказов: резерв {@code task:craft:<id>}, заказа которого нет на доске
+     * {@code board} не меньше {@link #ORPHAN_TICKS} тиков и который не держит живой ремесленник, снимается. Так резерв не
+     * переживает свой заказ и в поселении без ремесленника: после рестарта (захваты живут только в памяти), смерти или
+     * выгрузки ремесленника, а также резерв старого формата ID с приоритетом из сохранения. Живой захват решает сам
+     * ремесленник ({@link #watchOrder}). Возвращает снятых владельцев по алфавиту. Серверный поток.
+     */
+    static List<String> releaseOrphans(ReservationLedger ledger, Collection<WorkOrder> board, long now) {
+        var onBoard = new HashSet<String>();
+        for (var order : board) onBoard.add(OWNER_PREFIX + order.id());
+        var owners = new TreeSet<String>();
+        for (var entry : ledger.reservations()) if (entry.owner().startsWith(OWNER_PREFIX)) owners.add(entry.owner());
+        var missing = MISSING.computeIfAbsent(ledger, ignored -> new HashMap<>());
+        missing.keySet().retainAll(owners);
+        var released = new ArrayList<String>();
+        for (var owner : owners) {
+            if (onBoard.contains(owner)) {
+                missing.remove(owner);
+                continue;
+            }
+            long since = missing.computeIfAbsent(owner, ignored -> now);
+            if (now - since < ORPHAN_TICKS || held(ledger, owner, now)) continue;
+            ledger.releaseOwner(owner);
+            missing.remove(owner);
+            released.add(owner);
+        }
+        return released;
+    }
+
+    /** Заказ выполняет живой ремесленник: захват подтверждался не дольше {@link #CLAIM_TIMEOUT} тиков назад. */
+    private static boolean held(ReservationLedger ledger, String owner, long now) {
+        var state = states(ledger).get(owner);
+        return state != null && state.crafter != null && now - state.seen <= CLAIM_TIMEOUT;
     }
 
     // --- партия ---
@@ -362,6 +465,7 @@ final class CraftingWork implements CitizenJob {
         claimed = next.task.owner();
         claimLedger = next.task.ledger();
         batch = next;
+        missingSince = NOT_MISSING;
         handled.add(item(next.entry.recipe().output()));
         next.inputs.keySet().forEach(id -> handled.add(item(id)));
         next.entry.remainders().forEach(stack -> handled.add(stack.getItem()));
@@ -377,19 +481,19 @@ final class CraftingWork implements CitizenJob {
             if (missing > 0) wants.put(item, missing);
         });
         if (wants.isEmpty()) {
-            TaskReservations.sync(batch.task.ledger(), batch.task.owner(), batch.order.priority(), Map.of(), Map.of(), item -> NO_PLACEHOLDER);
+            TaskReservations.sync(batch.task.ledger(), batch.task.owner(), batch.priority, Map.of(), Map.of(), item -> NO_PLACEHOLDER);
             beginCrafting();
             return;
         }
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
-        TaskReservations.sync(batch.task.ledger(), batch.task.owner(), batch.order.priority(), wants, stock, item -> NO_PLACEHOLDER);
+        TaskReservations.sync(batch.task.ledger(), batch.task.owner(), batch.priority, wants, stock, item -> NO_PLACEHOLDER);
         if (withdrawal.start(level, villager, village, warehouses, batch.task, wants, blacklist.keySet())) {
             stage = Stage.FETCH;
             return;
         }
         // Склад больше ничего не отдаёт: делаем столько, на сколько хватает взятого.
         long possible = CraftingInputs.maxCrafts(batch.entry.recipe().inputs(), batch.crafts - batch.crafted, carried);
-        TaskReservations.sync(batch.task.ledger(), batch.task.owner(), batch.order.priority(), Map.of(), Map.of(), item -> NO_PLACEHOLDER);
+        TaskReservations.sync(batch.task.ledger(), batch.task.owner(), batch.priority, Map.of(), Map.of(), item -> NO_PLACEHOLDER);
         if (possible > 0) {
             batch.crafts = batch.crafted + possible;
             beginCrafting();
@@ -511,7 +615,7 @@ final class CraftingWork implements CitizenJob {
         batch.crafted++;
         var state = states(batch.task.ledger()).get(batch.task.owner());
         // Счёт ведётся только по тому заявлению, для которого делается партия: изменившийся заказ считается заново.
-        if (state != null && batch.order.equals(state.order) && VanillaRecipeBook.itemId(result.getItem()).equals(batch.order.item().id())) {
+        if (state != null && sameDeclaration(batch.order, state.order) && VanillaRecipeBook.itemId(result.getItem()).equals(batch.order.item().id())) {
             state.produced += result.getCount();
         }
         villager.swing(InteractionHand.MAIN_HAND);
@@ -526,6 +630,7 @@ final class CraftingWork implements CitizenJob {
         boolean done = produced(batch.task.ledger(), batch.order) >= batch.order.count();
         if (done || !keepClaim) releaseClaim(true);
         batch = null;
+        missingSince = NOT_MISSING;
         wants = new TreeMap<>();
         withdrawal.clear();
         timer = 0;

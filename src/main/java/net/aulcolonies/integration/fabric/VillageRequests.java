@@ -8,6 +8,7 @@ import net.aulcolonies.economy.NeedPolicy;
 import net.aulcolonies.economy.PriorityTable;
 import net.aulcolonies.economy.ProducerCatalog;
 import net.aulcolonies.economy.Request;
+import net.aulcolonies.economy.RequestAging;
 import net.aulcolonies.economy.RequestPlanner;
 import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.village.Village;
@@ -17,18 +18,24 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 /**
  * План запросов поселений в мире. Раз в {@link #INTERVAL_TICKS} тиков для каждого активного поселения: остатки, сверка
  * резервов задач и потребности ({@link VillageEconomy#evaluate}), запросы — нехватка открытой стройки и нормы запаса с
- * приоритетами поселения, план {@link RequestPlanner} и публикация заказов на доску сессии под источником {@link #SOURCE}.
+ * приоритетами поселения и надбавкой за ожидание ({@link RequestAging}), план {@link RequestPlanner} и публикация заказов
+ * на доску сессии под источником {@link #SOURCE}. После публикации снимаются сиротские резервы ремесленников
+ * ({@code CraftingWork.releaseOrphans}).
  * Пока склады загружены не полностью, план не публикуется: прежние заказы остаются, а план помечается устаревшим.
- * Последний план хранится только в памяти (для {@code /aul village requests}); после рестарта он вычисляется заново.
+ * Последний план и возраст запросов хранятся только в памяти (для {@code /aul village requests}); после рестарта они
+ * вычисляются заново.
  */
 public final class VillageRequests {
     public static final int INTERVAL_TICKS = 100;
@@ -37,14 +44,24 @@ public final class VillageRequests {
     /** Профессия заказов изготовления: их выполняет ремесленник ({@code CraftingWork}) по рецептам {@code VanillaRecipeBook}. */
     public static final Profession CRAFTING = Profession.CRAFTER;
 
-    /** Опубликованный план: игровой тик расчёта, число жителей для норм, разбивка и заказы. */
-    public record Snapshot(long tick, int population, RequestPlanner.Plan plan) {}
+    /**
+     * Опубликованный план: игровой тик расчёта, число жителей для норм, разбивка и заказы, надбавки за ожидание по ID
+     * запросов верхнего уровня (только ненулевые; приоритет запроса в плане уже включает надбавку).
+     */
+    public record Snapshot(long tick, int population, RequestPlanner.Plan plan, SortedMap<String, Integer> aging) {
+        public Snapshot {
+            aging = Collections.unmodifiableSortedMap(new TreeMap<>(aging));
+        }
+    }
 
     /** Последняя неудачная попытка пересчёта: тик и причина. Прежний план (если был) при этом не менялся. */
     public record Stale(long tick, String reason) {}
 
     private final Map<VillageId, Snapshot> plans = new LinkedHashMap<>();
     private final Map<VillageId, Stale> stale = new LinkedHashMap<>();
+    /** Возраст запросов по поселениям; только память сессии. */
+    private final Map<VillageId, RequestAging> aging = new HashMap<>();
+    private long agingPeriod = RequestAging.PERIOD_TICKS;
     private long ticks;
 
     public Optional<Snapshot> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
@@ -87,10 +104,13 @@ public final class VillageRequests {
         var requests = new ArrayList<Request>(NeedPolicy.norms(report.population(), priorities));
         requests.addAll(construction(session, economy, village, priorities));
         requests.addAll(breeding(session, level, village, report, priorities));
+        long now = level.getGameTime();
+        var aged = aging(village.id()).apply(requests, now);
         var settings = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING);
-        var plan = RequestPlanner.plan(requests, VillageEconomy.stockById(report.stock()), report.ledger(), settings);
+        var plan = RequestPlanner.plan(aged.requests(), VillageEconomy.stockById(report.stock()), report.ledger(), settings);
         session.citizens().orders().publish(village.id(), SOURCE, plan.orders());
-        var snapshot = new Snapshot(level.getGameTime(), report.population(), plan);
+        afterPublish(session, village, report.ledger(), plan, now);
+        var snapshot = new Snapshot(now, report.population(), plan, aged.bonuses());
         plans.put(village.id(), snapshot);
         stale.remove(village.id());
         return Optional.of(snapshot);
@@ -130,6 +150,41 @@ public final class VillageRequests {
             if (entry.owner().startsWith(CourierWork.OWNER_PREFIX) && entry.itemId().equals(item)) total += entry.count();
         }
         return total;
+    }
+
+    /**
+     * Только для тестов: длина периода старения в тиках вместо игрового дня {@link RequestAging#PERIOD_TICKS}. Учёт
+     * возраста начинается заново; игра этот метод не вызывает.
+     */
+    public void setAgingPeriod(long ticks) {
+        if (ticks <= 0) throw new IllegalArgumentException("Aging period must be positive");
+        agingPeriod = ticks;
+        aging.clear();
+    }
+
+    /** Период старения в тиках: игровой день, в тестах может быть короче ({@link #setAgingPeriod}). */
+    public long agingPeriod() { return agingPeriod; }
+
+    /** Ждущие запросы поселения: ID → тик, с которого запрос не закрыт полностью (только память сессии). */
+    public SortedMap<String, Long> waiting(VillageId village) {
+        var own = aging.get(village);
+        return own == null ? Collections.emptySortedMap() : own.waiting();
+    }
+
+    private RequestAging aging(VillageId village) {
+        return aging.computeIfAbsent(village, ignored -> new RequestAging(agingPeriod));
+    }
+
+    /**
+     * После публикации: возраст запросов по итогу плана (закрытые складом забываются) и сиротские резервы
+     * ремесленников — резерв {@code task:craft:<id>}, заказа которого нет на доске дольше двух интервалов пересчёта и
+     * который не держит живой ремесленник, снимается.
+     */
+    private void afterPublish(ServerSession session, Village village, ReservationLedger ledger, RequestPlanner.Plan plan, long now) {
+        aging(village.id()).update(plan, now);
+        for (var owner : CraftingWork.releaseOrphans(ledger, session.citizens().orders().orders(village.id(), CRAFTING), now)) {
+            ModConstants.LOGGER.info("[AUL Colonies] Village {}: released orphaned crafting reservation {}", village.id().value(), owner);
+        }
     }
 
     /** Нехватка открытой стройки как запросы расхода; владелец — задача стройки {@code task:build:<id>}. */
