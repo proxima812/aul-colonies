@@ -30,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
@@ -87,6 +88,52 @@ public final class WorkToolsGameTest {
             }
             ModConstants.LOGGER.info("[AUL Colonies test] Guard lighting: {} dark spots at the start, {} torches placed from 16 on the warehouse, {} returned to the chest, all lit at tick {}",
                     darkAtStart, torches.size(), count(chest, Items.TORCH), helper.getTick());
+            world.finish();
+        });
+    }
+
+    /**
+     * {@code mob_griefing=false} (только на время тика сессии): стражник не ставит ни одного факела и не забирает их со склада;
+     * после возврата правила — освещает территорию как обычно.
+     */
+    @GameTest(structure = ARENA, maxTicks = 2400, skyAccess = true)
+    public void guardPlacesNoTorchesWithoutMobGriefingAndLightsAfterwards(GameTestHelper helper) {
+        var world = World.create(helper, new BlockPos(17, 1, 17), 9, 2400);
+        world.pen(4, 30);
+        var chest = world.chest(new BlockPos(12, 1, 12));
+        chest.setItem(0, new ItemStack(Items.TORCH, 16));
+        var guard = world.worker(Profession.GUARD, new BlockPos(17, 1, 19));
+        helper.assertTrue(!LightingSurvey.darkSpots(world.level, world.village, 64).isEmpty(), "The village starts dark");
+        var server = world.level.getServer();
+        var rules = world.level.getGameRules();
+        int pause = 600;
+        for (int tick = 1; tick <= 2300; tick++) {
+            int now = tick;
+            helper.runAtTickTime(tick, () -> {
+                if (now > pause) {
+                    world.session.citizens().tick(server);
+                    return;
+                }
+                var previous = rules.get(GameRules.MOB_GRIEFING);
+                rules.set(GameRules.MOB_GRIEFING, false, server);
+                try {
+                    world.session.citizens().tick(server);
+                } finally {
+                    rules.set(GameRules.MOB_GRIEFING, previous, server);
+                }
+                if (now == pause) {
+                    helper.assertTrue(world.blocks(Blocks.TORCH, 0, 34).isEmpty() && count(chest, Items.TORCH) == 16 && count(guard.getInventory(), Items.TORCH) == 0,
+                            "No torch moves while mobs may not grief: placed " + world.blocks(Blocks.TORCH, 0, 34).size() + ", chest " + count(chest, Items.TORCH)
+                                    + ", stage " + world.stage(guard));
+                }
+            });
+        }
+        helper.succeedWhen(() -> {
+            var spots = LightingSurvey.darkSpots(world.level, world.village, 64);
+            var torches = world.blocks(Blocks.TORCH, 0, 34);
+            helper.assertTrue(helper.getTick() > pause && !torches.isEmpty() && spots.isEmpty(), "Lit after the rule is back: dark " + spots + ", torches " + torches);
+            helper.assertTrue(count(chest, Items.TORCH) + torches.size() + count(guard.getInventory(), Items.TORCH) + world.dropped(Items.TORCH) == 16, "Torches balance");
+            ModConstants.LOGGER.info("[AUL Colonies test] Guard without mob griefing: no torch for {} ticks, then {} torches, all lit at tick {}", pause, torches.size(), helper.getTick());
             world.finish();
         });
     }
