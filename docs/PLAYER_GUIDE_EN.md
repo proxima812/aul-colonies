@@ -137,7 +137,8 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 - **The election** is held at dawn on the first day of a new term. Every adult villager votes; the choice is deterministic, not random, and is the same after a restart.
 - **Candidates:** the current mayor, up to three adult villagers with the best rating, and players who declared themselves with `/aul candidate`. You can declare at any time during the term if your reputation with the village is 20 or higher ("friend of the village", [section 5](#5-reputation)).
 - **Player voting** is open for one game day — the last day of the term, until dawn. Any player on the village territory can vote: `/aul vote` without a name lists the candidates, `/aul vote <name>` casts a vote; voting again changes your vote. One vote per player, worth one villager's vote.
-- **If a player wins**, they become the village mayor: the bell summary and `/aul village mayor` show their name. A player mayor has no powers yet — an NPC deputy, the villager who came second in the vote, adjusts the priorities for them.
+- **If a player wins**, they become the village mayor: the bell summary and `/aul village mayor` show their name. They set the village priorities themselves (see below), and the daily adjustments on top are still made by an NPC deputy, the villager who came second in the vote.
+- **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision. Electing a new mayor takes the powers away at once.
 - Players on the village territory get the election result in chat; the bell summary shows when the election is and whether voting is open.
 
 ## 11. Roads
@@ -156,14 +157,14 @@ For players:
 - `/aul help` — command list;
 - `/aul version` — mod version;
 - `/aul house buy` and `/aul house info` — house and account (see [section 7](#7-account-house-and-tax));
-- `/aul vote [name]` and `/aul candidate` — mayor elections (see [section 10](#10-mayor-elections)).
+- `/aul vote [name]` and `/aul candidate` — mayor elections (see [section 10](#10-mayor-elections));
+- `/aul mayor [priority|plan]` — the powers of an elected player mayor on their own village's territory.
 
 The other `/aul` commands are for server administrators.
 
 ## Not in 1.0 yet
 
 - A bell in child villages: a large village founds a new one (a settler carries a warehouse chest), but there is no bell there, so no bell summary.
-- Powers of a player mayor: for now an NPC deputy decides for them.
 - Paved roads, bridges and repair of finished roads: a road is only a dirt path for now.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.

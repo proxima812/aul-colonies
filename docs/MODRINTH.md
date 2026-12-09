@@ -16,7 +16,7 @@
 - **Growth.** Houses are built from blueprints when beds run out, damaged houses are repaired, couriers feed villagers so the village grows, and homeless villagers move to places with free beds and food.
 - **Roads.** Once a village has enough beds, its builder lays a dirt path to a neighbouring village with a real shovel, going around water, cliffs and buildings. Progress is shown in the bell summary.
 - **Trade and work with the village.** Shift + right-click an empty hand on a warehouse chest to trade with the village for emeralds. Help build a site and get paid. Build reputation with each village separately.
-- **Mayor elections.** Every 7 game days villagers and players elect the village mayor. Stand with `/aul candidate` (reputation 20+), vote with `/aul vote <name>` on the last day of the term. A player who wins is the mayor; an NPC deputy decides for them for now.
+- **Mayor elections.** Every 7 game days villagers and players elect the village mayor. Stand with `/aul candidate` (reputation 20+), vote with `/aul vote <name>` on the last day of the term. A player who wins is the mayor and, without operator rights, sets the priorities of their own village with `/aul mayor priority` and reads its development plan with `/aul mayor plan`; an NPC deputy's daily adjustments are added on top.
 - **Homes for players.** Buy a house built by the mod with emeralds and keep it by paying the periodic tax.
 - **Zone banners.** Name a banner "No cutting" or "No building" to protect an area from lumberjacks, quarries and new buildings.
 - **Your language.** Messages are shown in the player's client language (Russian or English).
@@ -34,12 +34,12 @@ Server-side: players don't need to install anything. Install the mod on the serv
 
 ## Commands
 
-- Players: `/aul house buy`, `/aul house info`, `/aul vote [name]`, `/aul candidate`, `/aul help`, `/aul version`.
+- Players: `/aul house buy`, `/aul house info`, `/aul vote [name]`, `/aul candidate`, `/aul mayor [priority|plan]`, `/aul help`, `/aul version`.
 - Server administrators: `/aul` (village, warehouse, blueprint and build management; see the [documentation](../README.md)).
 
 ## Not in 1.0
 
-A player mayor has no powers yet (an NPC deputy decides for them). Child villages and roads are built only across loaded terrain; child villages have no bell. Roads are one-block dirt paths without bridges or paving.
+A player mayor's powers are limited to priorities and the plan. Child villages and roads are built only across loaded terrain; child villages have no bell. Roads are one-block dirt paths without bridges or paving.
 
 ## About
 

@@ -42,7 +42,8 @@ import java.util.stream.Stream;
  * тег {@link VillageGovernance#MAYOR_TAG} на самом жителе.
  *
  * <p>Победил игрок: его UUID и имя в {@link Data#mayor()}, а тег должности получает NPC-заместитель — второй по голосам
- * житель; он принимает решения {@link net.aulcolonies.governance.MayorPolicy} за игрока (полномочия игрока — G4).
+ * житель; он принимает решения {@link net.aulcolonies.governance.MayorPolicy} за игрока; сам мэр-игрок управляет приоритетами
+ * и смотрит план через {@code /aul mayor} ({@link net.aulcolonies.governance.OfficePowers}, {@link #playerMayor}).
  * Серверный поток.
  */
 public final class VillageElections {
@@ -154,6 +155,11 @@ public final class VillageElections {
     static Optional<Data> read(ServerLevel level, Village village) {
         var chunk = chunk(level, village);
         return chunk == null ? Optional.empty() : Optional.ofNullable(chunk.getAttached(TYPE));
+    }
+
+    /** UUID мэра-игрока деревни (G4); пусто, если мэр — житель, выборов ещё не было или чанк центра не загружен. */
+    public static Optional<UUID> playerMayor(ServerLevel level, Village village) {
+        return read(level, village).flatMap(Data::mayor).map(Election.Player::id);
     }
 
     private static LevelChunk chunk(ServerLevel level, Village village) {
