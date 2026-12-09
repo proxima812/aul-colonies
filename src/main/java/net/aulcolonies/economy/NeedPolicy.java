@@ -48,6 +48,14 @@ public final class NeedPolicy {
                 priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /** Норма материалов голема: {@code need:golem/<предмет>}, приоритет категории стройки. */
+    public static Request golem(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Golem norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "golem/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма запаса факелов для освещения: {@code count} штук, приоритет категории стройки. */
     public static Request lighting(long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");

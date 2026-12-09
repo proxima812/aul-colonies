@@ -164,17 +164,28 @@ public final class VillageRequests {
      */
     private static List<Request> lighting(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
                                           PriorityTable priorities) {
+        var stock = VillageEconomy.stockById(report.stock());
+        var result = new ArrayList<Request>();
+        // Голем (стражник): пока големов меньше нужного, норма четырёх железных блоков и тыквы; стражник нужен, когда они есть.
+        boolean golem = false;
+        if (session.config().citizens().guardsPerVillage() > 0 && GuardWork.golems(level, village) > 0) {
+            result.add(NeedPolicy.golem(GuardWork.IRON_BLOCK, net.aulcolonies.citizen.GolemRule.IRON_BLOCKS, priorities));
+            result.add(NeedPolicy.golem(GuardWork.PUMPKIN, 1, priorities));
+            golem = stock.getOrDefault(GuardWork.IRON_BLOCK, 0L) >= net.aulcolonies.citizen.GolemRule.IRON_BLOCKS
+                    && stock.getOrDefault(GuardWork.PUMPKIN, 0L) >= 1;
+        }
         var spots = LightingSurvey.darkSpots(level, village, GuardWork.SEARCH_LIMIT);
         if (spots.isEmpty()) {
-            session.citizens().lightingNeeded(village.id(), false);
-            return List.of();
+            session.citizens().lightingNeeded(village.id(), golem);
+            return result;
         }
-        long stocked = VillageEconomy.stockById(report.stock()).getOrDefault(NeedPolicy.LIGHT_ITEM, 0L);
+        long stocked = stock.getOrDefault(NeedPolicy.LIGHT_ITEM, 0L);
         boolean carried = CitizenController.residents(level, village).stream()
                 .filter(villager -> CitizenRoles.get(villager).orElse(null) == Profession.GUARD)
                 .anyMatch(villager -> villager.getInventory().hasAnyOf(java.util.Set.of(net.minecraft.world.item.Items.TORCH)));
-        session.citizens().lightingNeeded(village.id(), stocked > 0 || carried);
-        return List.of(NeedPolicy.lighting(Math.min(GuardWork.BATCH, spots.size()), priorities));
+        session.citizens().lightingNeeded(village.id(), stocked > 0 || carried || golem);
+        result.add(NeedPolicy.lighting(Math.min(GuardWork.BATCH, spots.size()), priorities));
+        return result;
     }
 
     /** Кому какой инструмент нужен: каменотёсу — кирка, пастуху — ножницы, лесорубу — топор. */
