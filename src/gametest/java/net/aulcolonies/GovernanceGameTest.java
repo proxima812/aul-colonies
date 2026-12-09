@@ -102,6 +102,42 @@ public final class GovernanceGameTest {
         });
     }
 
+    // --- язык ответов команд ---
+
+    /**
+     * Ответы команд выборов, мэра и дома на языке клиента: игроку {@code en_us} — без кириллицы, игроку {@code ru_ru} — по-русски.
+     * Вывод команды перехватывается подменой источника ({@code CommandSourceStack.withSource}); сущность-игрок та же, поэтому
+     * язык берётся из его настроек клиента, как в игре.
+     */
+    @GameTest(structure = ARENA, environment = REALM, maxTicks = 100)
+    public void commandRepliesFollowTheClientLanguage(GameTestHelper helper) {
+        var scene = new Scene(helper, 100);
+        scene.village(24, 24, 16);
+        scene.adults(4);
+        var english = new CapturingPlayer(helper.getLevel(), "Ann", "en_us");
+        scene.stand(english, 22, 22);
+        var russian = new CapturingPlayer(helper.getLevel(), "Boris", "ru_ru");
+        scene.stand(russian, 22, 22);
+        scene.at(5, () -> {
+            scene.evaluate();
+            var commands = List.of("aul vote", "aul vote Alpha", "aul candidate", "aul mayor", "aul house info");
+            var replies = new ArrayList<String>();
+            for (var command : commands) {
+                var en = scene.replies(english, command);
+                var ru = scene.replies(russian, command);
+                helper.assertTrue(!en.isEmpty() && en.stream().noneMatch(GovernanceGameTest::cyrillic), "English reply to /" + command + ": " + en);
+                helper.assertTrue(!ru.isEmpty() && ru.stream().anyMatch(GovernanceGameTest::cyrillic), "Russian reply to /" + command + ": " + ru);
+                replies.add(command + " → " + en.getFirst());
+            }
+            ModConstants.LOGGER.info("[AUL Colonies test] English command replies: {}", replies);
+            scene.pass();
+        });
+    }
+
+    private static boolean cyrillic(String text) {
+        return text.chars().anyMatch(c -> Character.UnicodeBlock.of(c) == Character.UnicodeBlock.CYRILLIC);
+    }
+
     // --- G3: победа жителя ---
 
     /**
@@ -404,6 +440,21 @@ public final class GovernanceGameTest {
         }
 
         int command(ServerPlayer player, String command) { return run(player.createCommandSourceStack(), command); }
+
+        /** Текст, который команда отправила игроку (ответ команды и прямые сообщения), без отправки в сеть. */
+        List<String> replies(CapturingPlayer player, String command) {
+            player.take();
+            var lines = new ArrayList<String>();
+            var capture = new net.minecraft.commands.CommandSource() {
+                @Override public void sendSystemMessage(net.minecraft.network.chat.Component message) { lines.add(message.getString()); }
+                @Override public boolean acceptsSuccess() { return true; }
+                @Override public boolean acceptsFailure() { return true; }
+                @Override public boolean shouldInformAdmins() { return false; }
+            };
+            run(player.createCommandSourceStack().withSource(capture), command);
+            lines.addAll(player.take());
+            return lines;
+        }
 
         int run(CommandSourceStack source, String command) {
             try {
