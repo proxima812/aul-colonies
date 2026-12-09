@@ -38,7 +38,9 @@
       "net.aulcolonies.RecipeBookGameTest",
       "net.aulcolonies.CraftingGameTest",
       "net.aulcolonies.CourierGameTest",
-      "net.aulcolonies.EconomyAcceptanceGameTest"
+      "net.aulcolonies.EconomyAcceptanceGameTest",
+      "net.aulcolonies.PlayerMechanicsGameTest",
+      "net.aulcolonies.WorkToolsGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
