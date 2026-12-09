@@ -47,6 +47,7 @@ public final class ConstructionSites {
     /** Дороги к соседним деревням (этап 7.2): задание строителя без стройки; только память сессии. */
     private final VillageRoads roads = new VillageRoads();
     private VillageEconomy restoredEconomy;
+    private VillageManager restoredVillages;
     private boolean restored;
 
     public VillageRoads roads() { return roads; }
@@ -59,6 +60,12 @@ public final class ConstructionSites {
      * привязки не было. Через неё ремесленник резервирует входы заказов ({@link CraftingWork}).
      */
     VillageEconomy economy() { return restoredEconomy; }
+
+    /**
+     * Реестр поселений своей сессии, привязанный тем же {@link #restore}; {@code null}, пока привязки не было. Через него
+     * переселенец P11 находит новое поселение ({@link SettlerWork}).
+     */
+    VillageManager villages() { return restoredVillages; }
 
     /** Стройки только в памяти (изолированные тесты). */
     public ConstructionSites() { this(new ConstructionJournal()); }
@@ -73,6 +80,7 @@ public final class ConstructionSites {
         if (restored) return;
         restored = true;
         restoredEconomy = economy;
+        restoredVillages = villages;
         var pending = journal.saved();
         if (pending.isEmpty()) return;
         var library = BlueprintLibrary.load(server.getResourceManager());
