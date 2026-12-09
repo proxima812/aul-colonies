@@ -45,7 +45,8 @@
       "net.aulcolonies.GlassWarehouseClientGameTest",
       "net.aulcolonies.RoleTagClientGameTest",
       "net.aulcolonies.VillagePlotClientGameTest",
-      "net.aulcolonies.WarehouseTerrainClientGameTest"
+      "net.aulcolonies.WarehouseTerrainClientGameTest",
+      "net.aulcolonies.VillageTimelapseClientGameTest"
     ]
   },
   "depends": {

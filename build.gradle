@@ -77,6 +77,16 @@ def copyGameTestConfig = tasks.register('copyGameTestConfig', Copy) {
 }
 tasks.matching { it.name == 'runGameTest' }.configureEach { dependsOn deleteGameTestWorld, copyGameTestConfig }
 
+// Таймлапс деревни в клиентском прогоне (VillageTimelapseClientGameTest); только явный opt-in -Ptimelapse=true.
+if (providers.gradleProperty('timelapse').map { it.toBoolean() }.getOrElse(false)) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+        jvmArgs '-Daul.timelapse=run'
+        ['timelapseTicks', 'timelapseEvery', 'timelapseSeed'].each { name ->
+            if (providers.gradleProperty(name).isPresent()) jvmArgs "-Daul.${name}=${providers.gradleProperty(name).get()}"
+        }
+    }
+}
+
 // Отдельные процессы сервера для проверки сохранения между запусками; только явный opt-in.
 def persistenceProbePhase = providers.gradleProperty('persistenceProbe')
 if (persistenceProbePhase.isPresent()) {
