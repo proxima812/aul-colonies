@@ -19,6 +19,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.ChunkPos;
 
 import java.util.LinkedHashMap;
@@ -64,7 +67,9 @@ public final class VillageDevelopment {
         boolean loaded = level != null && territoryLoaded(level, village);
         var residents = level == null ? java.util.List.<net.minecraft.world.entity.npc.villager.Villager>of() : CitizenController.residents(level, village);
         boolean builder = residents.stream().anyMatch(villager -> CitizenRoles.get(villager).orElse(null) == Profession.BUILDER);
-        var input = new HousingRule.Input(siteOpen, builder, loaded, residents.size(), loaded ? beds(level, village) : 0);
+        // Кровать занимает и ребёнок: ванильное размножение сразу отдаёт ему свободную кровать.
+        int occupants = level == null ? 0 : occupants(level, village);
+        var input = new HousingRule.Input(siteOpen, builder, loaded, occupants, loaded ? beds(level, village) : 0);
         var decision = HousingRule.decide(input);
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input));
@@ -82,8 +87,11 @@ public final class VillageDevelopment {
 
     private static String build(MinecraftServer server, ServerLevel level, ServerSession session, VillageEconomy economy, Village village) {
         var library = BlueprintLibrary.load(server.getResourceManager());
-        var blueprint = library.blueprints().get(BLUEPRINT);
-        if (blueprint == null) return "чертёж " + BLUEPRINT + " недоступен";
+        var base = library.blueprints().get(BLUEPRINT);
+        if (base == null) return "чертёж " + BLUEPRINT + " недоступен";
+        // Порода дерева — по запасам и деревьям поселения: в равнинной деревне без ели пол и плиты станут дубовыми.
+        var wood = WoodChoice.choose(level, village, session.warehouses(), base);
+        var blueprint = wood.blueprint();
         var center = village.center();
         var survey = VillagePlots.survey(level, center.x(), center.z(), village.radius(), session.warehouses())
                 .with(session.citizens().constructions().openAreas(center.dimension()));
@@ -95,7 +103,7 @@ public final class VillageDevelopment {
         var started = session.citizens().constructions().start(level, village, blueprint, new BlockPos(plot.x(), plot.y(), plot.z()),
                 plot.transform(), economy, session.warehouses());
         String where = "участок " + plot.x() + " " + plot.y() + " " + plot.z() + ", поворот " + plot.transform().turns() * 90
-                + (plot.transform().mirror() ? " с отражением" : "");
+                + (plot.transform().mirror() ? " с отражением" : "") + (wood.mapping().isEmpty() ? "" : ", порода: " + wood.describe());
         if (started.started()) {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} started housing: {}; {}", village.id().value(), where, started.message());
         }
@@ -112,6 +120,15 @@ public final class VillageDevelopment {
             }
         }
         return true;
+    }
+
+    /** Живые жители на территории вместе с детьми: каждый из них занимает кровать. */
+    private static int occupants(ServerLevel level, Village village) {
+        var center = village.center();
+        int radius = village.radius();
+        return level.getEntities(EntityTypeTest.forClass(Villager.class),
+                new AABB(center.x() - radius, center.y() - 24, center.z() - radius, center.x() + radius + 1, center.y() + 24, center.z() + radius + 1),
+                villager -> villager.isAlive() && CitizenController.inside(village, villager.getBlockX(), villager.getBlockZ())).size();
     }
 
     /** Ванильные кровати (POI HOME на блоке кровати) внутри круга территории; вызывается только для загруженной территории. */

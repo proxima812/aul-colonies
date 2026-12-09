@@ -57,7 +57,9 @@ public final class ModBootstrap {
         sessions.put(server, session);
         var economy = new VillageEconomy(session.reservations());
         // План запросов изготавливает по настоящим рецептам верстака сервера; индекс строится при первом обращении.
-        economy.setRecipes(new net.aulcolonies.integration.fabric.VanillaRecipeBook(server));
+        // Печь (A27): рецепты плавки сервера партиями с топливом, заказы по ним получает плавильщик.
+        economy.setRecipes(net.aulcolonies.economy.RecipeBook.union(new net.aulcolonies.integration.fabric.VanillaRecipeBook(server),
+                new net.aulcolonies.integration.fabric.SmeltingRecipeBook(server)));
         economies.put(server, economy);
         developments.put(server, new VillageDevelopment());
         var pending = pendingChunks.remove(server);

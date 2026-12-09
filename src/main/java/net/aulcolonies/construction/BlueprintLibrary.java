@@ -21,6 +21,28 @@ public final class BlueprintLibrary {
             blueprints = Collections.unmodifiableMap(new LinkedHashMap<>(blueprints));
             errors = Collections.unmodifiableMap(new LinkedHashMap<>(errors));
         }
+
+        /**
+         * Чертёж по ID, в том числе вариант с подстановкой пород ({@link WoodSpecies#variant}): вариант собирается из
+         * исходного чертежа заново, поэтому стройка варианта переживает рестарт. {@code null}, если чертежа нет.
+         */
+        public ResolvedBlueprint find(String id) {
+            var direct = blueprints.get(id);
+            if (direct != null) return direct;
+            var variant = WoodSpecies.variant(id).orElse(null);
+            var base = variant == null ? null : blueprints.get(variant.base());
+            if (base == null) return null;
+            try {
+                return BlueprintLibrary.variant(base, variant.mapping());
+            } catch (BlueprintFormatException exception) {
+                return null;
+            }
+        }
+    }
+
+    /** Вариант чертежа с подстановкой пород из → в; без подстановки — сам чертёж. */
+    public static ResolvedBlueprint variant(ResolvedBlueprint base, Map<String, String> mapping) {
+        return mapping.isEmpty() ? base : BlueprintResolver.resolve(WoodSpecies.substitute(base.blueprint(), mapping));
     }
 
     public static LoadResult load(ResourceManager resources) {

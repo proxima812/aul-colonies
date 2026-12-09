@@ -114,13 +114,13 @@ public final class CitizenController {
     }
 
     /**
-     * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → курьер → лесоруб → фермер (обоснование —
-     * docs/PROFESSIONS.md, «Назначение ролей по спросу»). Строитель нужен, когда у поселения открыта стройка или план
-     * развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске. Курьер — когда есть кого
-     * и чем кормить ({@link #feedingNeeded}). В управляемом поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed})
-     * лесорубы и фермеры — по объёму заказов своей профессии: без заказов спроса нет, и работник становится резервом для
-     * других профессий. В неуправляемом поселении лесорубы и фермеры, как раньше, равны квотам. Одна строка — одна
-     * профессия; верх каждой — квота конфигурации.
+     * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → курьер → плавильщик → лесоруб → фермер
+     * (обоснование — docs/PROFESSIONS.md, «Назначение ролей по спросу»). Строитель нужен, когда у поселения открыта стройка
+     * или план развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске. Курьер — когда есть
+     * кого и чем кормить ({@link #feedingNeeded}). Плавильщик (A27) — когда на доске есть заказы печи поселения. В управляемом
+     * поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed}) лесорубы и фермеры — по объёму заказов своей
+     * профессии: без заказов спроса нет, и работник становится резервом для других профессий. В неуправляемом поселении
+     * лесорубы и фермеры, как раньше, равны квотам. Одна строка — одна профессия; верх каждой — квота конфигурации.
      */
     List<WorkforcePlanner.Demand> demand(VillageId village) {
         var quotas = config.citizens();
@@ -130,6 +130,8 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
                         quotas.craftersPerVillage()),
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, quotas.couriersPerVillage()),
+                new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,
+                        quotas.smeltersPerVillage()),
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK)
                         : quotas.lumberjacksPerVillage(), quotas.lumberjacksPerVillage()),
                 new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER)

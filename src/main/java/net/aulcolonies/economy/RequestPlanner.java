@@ -56,15 +56,33 @@ public final class RequestPlanner {
     public static final String ORDER_PREFIX = "plan/";
     /** Владелец резерва входов заказа изготовления: {@code task:craft:<ID заказа>}. */
     public static final String CRAFT_OWNER_PREFIX = "task:craft:";
+    /** Владелец резерва входов заказа печи (A27): {@code task:smelt:<ID заказа>}. */
+    public static final String SMELT_OWNER_PREFIX = "task:smelt:";
 
-    /** Неизменное окружение плана; {@code crafter} — профессия заказов изготовления. */
-    public record Settings(RecipeBook recipes, ProducerCatalog producers, ItemCatalog catalog, Profession crafter) {
+    /**
+     * Неизменное окружение плана; {@code crafter} — профессия заказов изготовления на верстаке, {@code smelter} — заказов
+     * печи ({@link Recipe.Station}).
+     */
+    public record Settings(RecipeBook recipes, ProducerCatalog producers, ItemCatalog catalog, Profession crafter, Profession smelter) {
+        public Settings(RecipeBook recipes, ProducerCatalog producers, ItemCatalog catalog, Profession crafter) {
+            this(recipes, producers, catalog, crafter, Profession.SMELTER);
+        }
+
         public Settings {
             Objects.requireNonNull(recipes, "recipes");
             Objects.requireNonNull(producers, "producers");
             Objects.requireNonNull(catalog, "catalog");
             Objects.requireNonNull(crafter, "crafter");
+            Objects.requireNonNull(smelter, "smelter");
         }
+
+        /** Профессия заказов рецепта по его станку. */
+        public Profession worker(Recipe recipe) { return recipe.station() == Recipe.Station.SMELTING ? smelter : crafter; }
+    }
+
+    /** Владелец резерва входов заказа рецепта: {@code task:craft:<ID>} или {@code task:smelt:<ID>} по станку. */
+    public static String owner(Recipe recipe) {
+        return (recipe.station() == Recipe.Station.SMELTING ? SMELT_OWNER_PREFIX : CRAFT_OWNER_PREFIX) + craftOrderId(recipe.id());
     }
 
     /** Изготовление: рецепт, число изготовлений, сколько из них можно начать сейчас и разбивка входов. */
@@ -149,7 +167,7 @@ public final class RequestPlanner {
             });
             items = List.copyOf(new TreeSet<>(free.keySet()));
             for (var reservation : ledger.reservations()) {
-                if (!reservation.owner().startsWith(CRAFT_OWNER_PREFIX)) continue;
+                if (!reservation.owner().startsWith(CRAFT_OWNER_PREFIX) && !reservation.owner().startsWith(SMELT_OWNER_PREFIX)) continue;
                 long onStock = Math.min(reservation.count(), Math.max(0, stock.getOrDefault(reservation.itemId(), 0L)));
                 if (onStock > 0) pools.computeIfAbsent(reservation.owner(), ignored -> new HashMap<>())
                         .merge(reservation.itemId(), onStock, Long::sum);
@@ -196,7 +214,7 @@ public final class RequestPlanner {
         private Craft craft(Request request, Recipe recipe, long rest, int depth, Set<String> chain) {
             long crafts = crafts(rest, recipe);
             var orderId = craftOrderId(recipe.id());
-            var pool = CRAFT_OWNER_PREFIX + orderId;
+            var pool = owner(recipe);
             var below = new HashSet<>(chain);
             below.add(recipe.output());
             var inputs = new ArrayList<Resolution>();
@@ -208,7 +226,7 @@ public final class RequestPlanner {
                 ready = Math.min(ready, input.fromStock() / ingredient.count());
             }
             if (ready > 0) {
-                draft(orderId, settings.crafter(), ItemSpec.item(recipe.output()), recipe.id())
+                draft(orderId, settings.worker(recipe), ItemSpec.item(recipe.output()), recipe.id())
                         .add(ready * recipe.outputCount(), request.requester(), request.priority());
             }
             return new Craft(recipe, crafts, ready, inputs);
@@ -244,7 +262,7 @@ public final class RequestPlanner {
         /** Входы на {@code rest} предметов целиком есть в свободном остатке (с резервом начатого заказа). */
         private boolean covered(Recipe recipe, long rest) {
             long crafts = crafts(rest, recipe);
-            var pool = CRAFT_OWNER_PREFIX + craftOrderId(recipe.id());
+            var pool = owner(recipe);
             var used = new HashMap<String, Long>();
             for (var ingredient : recipe.inputs()) {
                 long need = Math.multiplyExact(crafts, (long) ingredient.count());

@@ -16,7 +16,6 @@ import net.aulcolonies.economy.Reservation;
 import net.aulcolonies.economy.TaskReservations;
 import net.aulcolonies.economy.WorkOrder;
 import net.aulcolonies.integration.fabric.SettlementContainers;
-import net.aulcolonies.integration.fabric.VanillaRecipeBook;
 import net.aulcolonies.integration.fabric.VillageRequests;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
@@ -118,7 +117,9 @@ public final class RequestPlanGameTest {
 
             // Сессия мода изготавливает по настоящим рецептам сервера: книга подключается при запуске сессии.
             var vanilla = economy.recipes();
-            helper.assertTrue(vanilla instanceof VanillaRecipeBook, "ModBootstrap must plug the server recipes: " + vanilla);
+            helper.assertTrue(!vanilla.producing("minecraft:oak_planks").isEmpty() && vanilla.producing("minecraft:glass").stream()
+                    .anyMatch(recipe -> recipe.station() == Recipe.Station.SMELTING),
+                    "ModBootstrap must plug the server workbench and furnace recipes: " + vanilla);
 
             // Пустая книга рецептов: доски — игроку; свободно 30 − 16 = 14 брёвен, норма 16 → лесорубу 2.
             economy.setRecipes(RecipeBook.EMPTY);
