@@ -40,6 +40,8 @@ import java.util.TreeMap;
 public final class VillageDevelopment {
     public static final int INTERVAL_TICKS = 1200;
     public static final String BLUEPRINT = "aul_colonies:small_cottage";
+    /** Большой дом на четыре кровати (R6) — при нехватке от двух кроватей. */
+    public static final String FAMILY_HOUSE = "aul_colonies:family_house";
     /** Мастерская с печами (A31): строится, когда печи нет, а плану нужна плавка. */
     public static final String WORKSHOP = "aul_colonies:small_workshop";
 
@@ -78,7 +80,13 @@ public final class VillageDevelopment {
         boolean workshop = loaded && economy.requests().workshopNeeded(village.id());
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input) || (workshop && decision == HousingRule.Decision.ENOUGH_BEDS));
         String detail = switch (decision) {
-            case BUILD -> build(server, level, session, economy, village, BLUEPRINT);
+            case BUILD -> {
+                // R6: при нехватке от двух кроватей — большой дом; не нашлось участка — малый.
+                if (!HousingRule.familyHouse(input)) yield build(server, level, session, economy, village, BLUEPRINT);
+                var family = build(server, level, session, economy, village, FAMILY_HOUSE);
+                yield siteOpen(level, session, village) ? family
+                        : "большой дом: " + family + "; малый дом: " + build(server, level, session, economy, village, BLUEPRINT);
+            }
             case ENOUGH_BEDS -> !workshop ? "" : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
                     : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
@@ -115,6 +123,11 @@ public final class VillageDevelopment {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} started housing: {}; {}", village.id().value(), where, started.message());
         }
         return where + ": " + started.message();
+    }
+
+    private static boolean siteOpen(ServerLevel level, ServerSession session, Village village) {
+        return session.citizens().constructions().status(level, village.id()).filter(status ->
+                status.state() == ConstructionSites.State.ACTIVE || status.state() == ConstructionSites.State.PAUSED).isPresent();
     }
 
     /** Все чанки квадрата территории загружены — иначе кровати посчитать нельзя. */

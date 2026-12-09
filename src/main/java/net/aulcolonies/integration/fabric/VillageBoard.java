@@ -131,6 +131,7 @@ public final class VillageBoard {
         if (variant >= 0) path = path.substring(0, variant);
         return switch (path) {
             case "small_cottage" -> "дом";
+            case "family_house" -> "большой дом";
             case "small_workshop" -> "мастерская";
             default -> path;
         };

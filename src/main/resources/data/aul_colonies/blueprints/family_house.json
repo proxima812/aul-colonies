@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: family house for four citizens, 9x6x9, door in the south wall",
+  "size": { "x": 9, "y": 6, "z": 9 },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "C": "minecraft:cobblestone",
+    "F": "minecraft:spruce_planks",
+    "P": "minecraft:oak_planks",
+    "S": "minecraft:spruce_slab[type=bottom]",
+    "T": "minecraft:crafting_table",
+    "-": "minecraft:glass_pane[east=true,west=true]",
+    "|": "minecraft:glass_pane[north=true,south=true]",
+    "D": "minecraft:oak_door[facing=north,half=lower,hinge=left]",
+    "d": "minecraft:oak_door[facing=north,half=upper,hinge=left]",
+    "B": "minecraft:white_bed[facing=north,part=head]",
+    "b": "minecraft:white_bed[facing=north,part=foot]",
+    "N": "minecraft:wall_torch[facing=south]",
+    "E": "minecraft:wall_torch[facing=east]",
+    "W": "minecraft:wall_torch[facing=west]"
+  },
+  "layers": [
+    [
+      "LCCCCCCCL",
+      "CFFFFFFFC",
+      "CFFFFFFFC",
+      "CFFFFFFFC",
+      "CFFFFFFFC",
+      "CFFFFFFFC",
+      "CFFFFFFFC",
+      "CFFFFFFFC",
+      "LCCCCCCCL"
+    ],
+    [
+      "LPPPPPPPL",
+      "PB.B.B.BP",
+      "Pb.b.b.bP",
+      "P.......P",
+      "P.......P",
+      "P.......P",
+      "PT......P",
+      "P.......P",
+      "LPPPDPPPL"
+    ],
+    [
+      "LP-PPP-PL",
+      "P...N...P",
+      "P.......P",
+      "P.......P",
+      "|.......|",
+      "P.......P",
+      "PE.....WP",
+      "P.......P",
+      "L-PPdPP-L"
+    ],
+    [
+      "LPPPPPPPL",
+      "P.......P",
+      "P.......P",
+      "P.......P",
+      "P.......P",
+      "P.......P",
+      "P.......P",
+      "P.......P",
+      "LPPPPPPPL"
+    ],
+    [
+      "FFFFFFFFF",
+      "FFFFFFFFF",
+      "FFFFFFFFF",
+      "FFFFFFFFF",
+      "FFFFFFFFF",
+      "FFFFFFFFF",
+      "FFFFFFFFF",
+      "FFFFFFFFF",
+      "FFFFFFFFF"
+    ],
+    [
+      ".........",
+      ".SSSSSSS.",
+      ".SSSSSSS.",
+      ".SSSSSSS.",
+      ".SSSSSSS.",
+      ".SSSSSSS.",
+      ".SSSSSSS.",
+      ".SSSSSSS.",
+      "........."
+    ]
+  ]
+}

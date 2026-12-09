@@ -54,6 +54,21 @@ public final class HousingRule {
         return Math.max(SPARE_BEDS, Math.ceilDiv(residents, RESIDENTS_PER_SPARE_BED));
     }
 
+    /** Кроватей в большом доме (R6) — его стоит строить, когда нехватка не меньше этого числа. */
+    public static final int FAMILY_HOUSE_BEDS = 4;
+    /** Нехватка кроватей, с которой выгоднее большой дом, чем малый на две кровати. */
+    public static final int FAMILY_HOUSE_SHORTAGE = 2;
+
+    /** Чего не хватает до запаса: {@code spareBeds − freeBeds}, не меньше нуля. */
+    public static int shortage(Input input) {
+        return Math.max(0, input.spareBeds() - input.freeBeds());
+    }
+
+    /** Большой дом (R6), если не хватает хотя бы {@link #FAMILY_HOUSE_SHORTAGE} кроватей; иначе малый. */
+    public static boolean familyHouse(Input input) {
+        return shortage(input) >= FAMILY_HOUSE_SHORTAGE;
+    }
+
     /**
      * Нужно ли поселению жильё: территория загружена и свободных кроватей меньше запаса. Строитель и открытая стройка
      * не учитываются — это спрос, а не решение начать стройку.
