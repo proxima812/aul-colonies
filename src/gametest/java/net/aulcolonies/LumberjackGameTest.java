@@ -76,7 +76,8 @@ public final class LumberjackGameTest {
     }
 
     private static void buildTestWall(GameTestHelper helper, int x, int z) {
-        for (int y = 0; y <= 2; y++) helper.setBlock(arenaPos(x, y, z), Blocks.STONE);
+        // Стена на блок выше прыжка с крышки сундука (1,875 + прыжок ≈ 3,1): иначе житель уходил из загона (нестабильный тест).
+        for (int y = 0; y <= 3; y++) helper.setBlock(arenaPos(x, y, z), Blocks.STONE);
     }
 
     @GameTest(structure = ARENA, maxTicks = 650)
