@@ -108,6 +108,17 @@ public final class CitizenController {
         else housingNeeded.remove(village);
     }
 
+    /** Поселения, где план развития последним решением признал кроватей достаточно (ENOUGH_BEDS). */
+    private final Set<VillageId> housed = new HashSet<>();
+
+    public void housed(VillageId village, boolean value) {
+        if (value) housed.add(village);
+        else housed.remove(village);
+    }
+
+    /** Кроватей хватает по последнему решению плана развития; до первого решения — {@code false}. */
+    public boolean housed(VillageId village) { return housed.contains(village); }
+
     /**
      * План запросов сообщает, есть ли работа курьеру: правило кормления видит, кого кормить, и еда для этого есть в
      * свободном остатке склада. Это спрос на курьера до следующего пересчёта.

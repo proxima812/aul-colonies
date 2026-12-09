@@ -100,11 +100,15 @@ public final class VillageDevelopmentGameTest {
             var status = session.citizens().constructions().status(level, village.id()).orElseThrow();
             helper.assertTrue(status.state() == ConstructionSites.State.ACTIVE && status.blueprint().equals(VillageDevelopment.BLUEPRINT),
                     "Housing site must be open: " + status);
+            // R5: один дом даст 2 кровати при нехватке 3 — план развития пытается начать вторую стройку; при двух открытых ждёт.
             var again = development.evaluate(server, session, economy, village);
-            helper.assertTrue(again.decision() == HousingRule.Decision.SITE_OPEN, "Open site waits: " + again);
+            helper.assertTrue(again.decision() == HousingRule.Decision.BUILD, "Second site under R5: " + again);
+            var third = development.evaluate(server, session, economy, village);
+            boolean twoSites = session.citizens().constructions().statuses(level, village.id()).size() == 2;
+            helper.assertTrue(third.decision() == HousingRule.Decision.SITE_OPEN || !twoSites, "Two open sites wait: " + third);
             output.messages.clear();
-            helper.assertTrue(execute(dispatcher, "aul village plan", console) == 1 && output.messages.getLast().contains("ждать: стройка уже идёт")
-                    && output.messages.getLast().contains("жителей 2, кроватей 0"), "Plan command: " + output.messages);
+            helper.assertTrue(execute(dispatcher, "aul village plan", console) == 1 && output.messages.getLast().contains("жителей 2, кроватей 0"),
+                    "Plan command: " + output.messages);
             helper.assertTrue(session.citizens().constructions().cancel(village.id()).isPresent(), "Cancel the started site");
             // Три кровати на 2 жителя: свободная кровать есть, дом не нужен.
             for (int x : List.of(12, 14, 20)) {

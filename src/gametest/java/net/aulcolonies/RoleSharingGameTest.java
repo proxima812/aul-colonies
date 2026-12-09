@@ -549,8 +549,8 @@ public final class RoleSharingGameTest {
     }
 
     /**
-     * Неуправляемое поселение (план ни разу не публиковался): спрос лесорубов и фермеров — квоты конфигурации, как раньше
-     * (здесь 2 и 1), ремесленник и строитель без спроса не назначаются. После первой публикации без заказов поселение
+     * Неуправляемое поселение (план ни разу не публиковался): спрос лесорубов и фермеров — квоты конфигурации (здесь 2 и 1),
+     * ограниченные населением (R2: при 4 взрослых — один лесоруб), ремесленник и строитель без спроса не назначаются. После первой публикации без заказов поселение
      * управляемое: имеющиеся работники остаются резервом, жителю без роли работы не находится.
      */
     @GameTest(structure = ARENA, maxTicks = 300)
@@ -581,8 +581,9 @@ public final class RoleSharingGameTest {
                     roles.merge(role, 1, Integer::sum);
                     byCitizen.put(resident.getUUID(), role);
                 }
-                helper.assertTrue(roles.equals(Map.of(Profession.LUMBERJACK, 2, Profession.FARMER, 1, Profession.UNASSIGNED, 1)),
-                        "Quotas 2 lumberjacks + 1 farmer at tick " + current + ": " + roles);
+                // R2: квота конфигурации — только верх; при 4 взрослых действует один лесоруб (один на 4 взрослых).
+                helper.assertTrue(roles.equals(Map.of(Profession.LUMBERJACK, 1, Profession.FARMER, 1, Profession.UNASSIGNED, 2)),
+                        "Quotas 1 lumberjack (R2: 4 adults) + 1 farmer at tick " + current + ": " + roles);
                 if (assigned.get() == null) assigned.set(byCitizen);
                 helper.assertTrue(assigned.get().equals(byCitizen), "Nobody switches at tick " + current + ": " + byCitizen);
                 scans.incrementAndGet();

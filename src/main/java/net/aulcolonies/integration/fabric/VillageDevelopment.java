@@ -77,6 +77,7 @@ public final class VillageDevelopment {
         boolean siteOpen = !open.isEmpty() && (open.size() >= ConstructionSites.MAX_SITES_PER_VILLAGE || pendingBeds(server, open) >= shortage);
         var input = new HousingRule.Input(siteOpen, builder, loaded, occupants, beds);
         var decision = HousingRule.decide(input);
+        session.citizens().housed(village.id(), decision == HousingRule.Decision.ENOUGH_BEDS);
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         // Мастерская (A31): печи нет, а плану понадобилась бы плавка; строится, когда кроватей хватает.
         boolean workshop = loaded && economy.requests().workshopNeeded(village.id());

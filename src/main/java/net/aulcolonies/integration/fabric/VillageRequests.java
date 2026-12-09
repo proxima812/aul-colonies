@@ -127,7 +127,8 @@ public final class VillageRequests {
         long now = level.getGameTime();
         // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
         var unavailable = session.citizens().orders().unavailable(village.id(), now);
-        requests.addAll(tools(level, village, report, priorities, unavailable));
+        requests.addAll(tools(level, village, report, priorities, unavailable,
+                !economy.construction(village.id()).isEmpty() || !session.citizens().housed(village.id())));
         var aged = aging(village.id()).apply(requests, now);
         // Рецепты печи — только если на территории есть печь (A31); иначе плавка недоступна, и план её не заказывает.
         boolean furnace = SmelterWork.anyFurnace(level, village);
@@ -236,8 +237,14 @@ public final class VillageRequests {
      * булыжник, иначе деревянный; ножницы — из железа.
      */
     private static List<Request> tools(ServerLevel level, Village village, VillageEconomy.Report report, PriorityTable priorities,
-                                       SortedMap<String, String> unavailable) {
+                                       SortedMap<String, String> unavailable, boolean building) {
         var stock = VillageEconomy.stockById(report.stock());
+        // Топор и мотыга необязательны: их делают только из излишка дерева (норма брёвен выполнена), когда нет стройки и план
+        // развития уже решил, что кроватей хватает, —
+        // иначе они отнимали бы у дома доски и руки ремесленника.
+        long logs = stock.entrySet().stream().filter(entry -> NeedPolicy.WOOD_ITEMS.matches(entry.getKey(), VillageEconomy.CATALOG))
+                .mapToLong(Map.Entry::getValue).sum();
+        boolean spare = !building && logs >= NeedPolicy.WOOD_BASE + NeedPolicy.WOOD_PER_CITIZEN * report.population();
         var lacking = new java.util.EnumMap<ToolSupply.Kind, Integer>(ToolSupply.Kind.class);
         for (var villager : CitizenController.residents(level, village)) {
             var kind = CitizenRoles.get(villager).map(TOOLS::get).orElse(null);
@@ -248,6 +255,7 @@ public final class VillageRequests {
         }
         var result = new ArrayList<Request>();
         lacking.forEach((kind, count) -> {
+            if ((kind == ToolSupply.Kind.AXE || kind == ToolSupply.Kind.HOE) && !spare) return;
             long stocked = stock.entrySet().stream().filter(entry -> kind.matches(entry.getKey())).mapToLong(Map.Entry::getValue).sum();
             long missing = count - stocked;
             if (missing > 0) result.add(NeedPolicy.tool(kind.name().toLowerCase(java.util.Locale.ROOT), kind.order(stock), missing, priorities));
