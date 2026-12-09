@@ -78,7 +78,10 @@ public final class VillageDevelopment {
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         // Мастерская (A31): печи нет, а плану понадобилась бы плавка; строится, когда кроватей хватает.
         boolean workshop = loaded && economy.requests().workshopNeeded(village.id());
-        session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input) || (workshop && decision == HousingRule.Decision.ENOUGH_BEDS));
+        // Ремонт (2026-12-09): кроватей хватает и стройки нет — повреждённый дом с меткой чинится раньше мастерской.
+        var repair = loaded && decision == HousingRule.Decision.ENOUGH_BEDS ? damaged(server, level, economy, village) : null;
+        session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
+                || (decision == HousingRule.Decision.ENOUGH_BEDS && (workshop || repair != null)));
         String detail = switch (decision) {
             case BUILD -> {
                 // R6: при нехватке от двух кроватей — большой дом; не нашлось участка — малый.
@@ -87,7 +90,10 @@ public final class VillageDevelopment {
                 yield siteOpen(level, session, village) ? family
                         : "большой дом: " + family + "; малый дом: " + build(server, level, session, economy, village, BLUEPRINT);
             }
-            case ENOUGH_BEDS -> !workshop ? "" : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
+            case ENOUGH_BEDS -> repair != null ? (builder ? "ремонт: " + session.citizens().constructions().repair(level, village,
+                    repair.blueprint(), repair.building().origin(), repair.building().transform(), economy, session.warehouses()).message()
+                    : "нужен ремонт дома: строителя назначит планировщик рабочей силы")
+                    : !workshop ? "" : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
                     : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
                     ? "квота строителей citizens.buildersPerVillage = 0: дом не будет начат"
@@ -128,6 +134,35 @@ public final class VillageDevelopment {
     private static boolean siteOpen(ServerLevel level, ServerSession session, Village village) {
         return session.citizens().constructions().status(level, village.id()).filter(status ->
                 status.state() == ConstructionSites.State.ACTIVE || status.state() == ConstructionSites.State.PAUSED).isPresent();
+    }
+
+    private record Damaged(BuildingMarkers.Building building, net.aulcolonies.construction.ResolvedBlueprint blueprint, int missing) {}
+
+    /**
+     * Первый повреждённый дом поселения по меткам построек: не хватает хотя бы одного блока. Дом, от которого осталось меньше
+     * половины, считается снесённым: метка снимается, новое жильё выберет правило жилья. Дом в зоне знамени игрока (P4) не
+     * чинится — так игрок оставляет свои переделки.
+     */
+    private static Damaged damaged(MinecraftServer server, ServerLevel level, VillageEconomy economy, Village village) {
+        var buildings = BuildingMarkers.of(level, village);
+        if (buildings.isEmpty()) return null;
+        var library = BlueprintLibrary.load(server.getResourceManager());
+        var zones = ZoneBanners.of(level, village);
+        for (var building : buildings) {
+            var blueprint = library.find(building.blueprint());
+            if (blueprint == null) continue;
+            var origin = building.origin();
+            var size = net.aulcolonies.construction.SiteCheck.bounds(blueprint.blueprint(), building.transform()).max();
+            if (net.aulcolonies.village.Zone.blocksWork(zones, origin.getX(), origin.getZ(), origin.getX() + size.x(), origin.getZ() + size.z())) continue;
+            int missing = ConstructionSites.damage(level, economy, village.id(), blueprint, origin, building.transform());
+            if (missing == 0) continue;
+            if (missing * 2 > blueprint.materials().total()) {
+                building.marker().discard();
+                continue;
+            }
+            return new Damaged(building, blueprint, missing);
+        }
+        return null;
     }
 
     /** Все чанки квадрата территории загружены — иначе кровати посчитать нельзя. */

@@ -73,7 +73,9 @@ public final class ConstructionSites {
             var villageId = new VillageId(saved.village());
             if (sites.containsKey(villageId)) continue;
             var village = villages.find(villageId);
-            var blueprint = library.find(saved.blueprint());
+            boolean repair = saved.blueprint().startsWith(BuildSite.REPAIR_PREFIX);
+            var blueprintId = repair ? saved.blueprint().substring(BuildSite.REPAIR_PREFIX.length()) : saved.blueprint();
+            var blueprint = library.find(blueprintId);
             String problem = village.isEmpty() ? "поселение не найдено"
                     : blueprint == null ? "чертёж " + saved.blueprint() + (library.errors().containsKey(saved.blueprint())
                     ? " отклонён: " + library.errors().get(saved.blueprint()) : " не найден")
@@ -84,7 +86,7 @@ public final class ConstructionSites {
                 continue;
             }
             sites.put(villageId, new BuildSite(villageId, saved.dimension(), blueprint, new BlockPos(saved.x(), saved.y(), saved.z()),
-                    saved.transform(), economy));
+                    saved.transform(), economy, repair));
             count++;
         }
         ModConstants.LOGGER.info("[AUL Colonies] Constructions restored: {}, not restored: {}", count, unresolved.size());
@@ -92,7 +94,8 @@ public final class ConstructionSites {
 
     private static ConstructionJournal.Saved saved(BuildSite site) {
         var origin = site.origin();
-        return new ConstructionJournal.Saved(site.village().value(), site.dimension(), site.blueprint().id(), origin.getX(), origin.getY(),
+        return new ConstructionJournal.Saved(site.village().value(), site.dimension(),
+                (site.repair() ? BuildSite.REPAIR_PREFIX : "") + site.blueprint().id(), origin.getX(), origin.getY(),
                 origin.getZ(), site.transform().turns(), site.transform().mirror());
     }
 
@@ -199,10 +202,39 @@ public final class ConstructionSites {
         return Optional.of(site.id());
     }
 
-    /** Все клетки как в чертеже: стройка закрывается и убирается из сохранений. */
-    void finish(BuildSite site) {
+    /** Все клетки как в чертеже: стройка закрывается и убирается из сохранений; новый дом получает метку постройки. */
+    void finish(ServerLevel level, BuildSite site) {
         site.close(BuildSite.State.DONE);
         if (sites.get(site.village()) == site) journal.remove(site.village().value());
+        if (!site.repair()) BuildingMarkers.mark(level, site.village(), site.blueprint().id(), site.origin(), site.transform());
+    }
+
+    /**
+     * Ремонт построенного дома по его метке: та же точка и преобразование, ставятся только недостающие блоки. Площадка не
+     * проверяется — дом уже стоит; занятость поселения другой стройкой проверяется как у обычной.
+     */
+    public Start repair(ServerLevel level, Village village, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
+                        VillageEconomy economy, WarehouseJournal journal) {
+        if (!journal.writable()) return new Start(false, "журнал складов в защитном режиме");
+        var existing = sites.get(village.id());
+        if (existing != null && existing.open()) return new Start(false, "у поселения уже есть стройка " + existing.id());
+        if (unresolved.containsKey(village.id())) return new Start(false, "у поселения есть невосстановленная стройка");
+        var site = new BuildSite(village.id(), level.dimension().identifier().toString(), blueprint, origin, transform, economy, true);
+        if (!site.loaded(level)) return new Start(false, "дом не загружен");
+        sites.put(village.id(), site);
+        this.journal.put(saved(site));
+        site.sync(level, village, journal, Map.of());
+        return new Start(true, "ремонт " + site.id() + " начат: " + blueprint.id() + (site.missing().isEmpty() ? "" : ", не хватает " + site.missing()));
+    }
+
+    /** Сколько блоков ремонт дома поставил бы сейчас (0 — дом цел); дом должен быть загружен. */
+    static int damage(ServerLevel level, VillageEconomy economy, VillageId village, ResolvedBlueprint blueprint, BlockPos origin,
+                      BlueprintTransform transform) {
+        var probe = new BuildSite(village, level.dimension().identifier().toString(), blueprint, origin, transform, economy, true);
+        if (!probe.loaded(level)) return 0;
+        int missing = 0;
+        for (var count : probe.remaining(level).values()) missing += count;
+        return missing;
     }
 
     /** Объёмы открытых строек измерения — запреты выбора участка, чтобы новый участок не лёг на начатую стройку. */

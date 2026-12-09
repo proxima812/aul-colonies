@@ -50,6 +50,11 @@ final class BuildSite implements WarehouseWithdrawal.Task {
     private final BlueprintTransform transform;
     private final List<BuildOrder.Step> steps;
     private final VillageEconomy economy;
+    /**
+     * Ремонт построенного дома: ставятся только блоки, которых нет (на их месте воздух или заменяемое), воздух чертежа не
+     * расчищается, а чужой блок на месте стены остаётся — изменения игрока ремонт не трогает.
+     */
+    private final boolean repair;
     private State state = State.ACTIVE;
     private String reason = "";
     private int cursor;
@@ -59,7 +64,13 @@ final class BuildSite implements WarehouseWithdrawal.Task {
 
     BuildSite(VillageId village, String dimension, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
               VillageEconomy economy) {
-        this.id = id(village, blueprint.id(), origin, transform);
+        this(village, dimension, blueprint, origin, transform, economy, false);
+    }
+
+    BuildSite(VillageId village, String dimension, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
+              VillageEconomy economy, boolean repair) {
+        this.repair = repair;
+        this.id = id(village, (repair ? REPAIR_PREFIX : "") + blueprint.id(), origin, transform);
         this.village = village;
         this.dimension = dimension;
         this.blueprint = blueprint;
@@ -76,7 +87,11 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
+    /** Приставка ID чертежа в журнале строек для ремонта: формат журнала (схема 5) не меняется. */
+    static final String REPAIR_PREFIX = "repair|";
+
     String id() { return id; }
+    boolean repair() { return repair; }
     VillageId village() { return village; }
     String dimension() { return dimension; }
     ResolvedBlueprint blueprint() { return blueprint; }
@@ -106,6 +121,7 @@ final class BuildSite implements WarehouseWithdrawal.Task {
     boolean done(ServerLevel level, BuildOrder.Step step) {
         var current = level.getBlockState(pos(step));
         var expected = target(step);
+        if (repair && (expected.isAir() || !(current.isAir() || current.canBeReplaced()))) return true;
         if (expected.isAir()) return current.isAir() || (!current.getFluidState().isEmpty() && current.canBeReplaced());
         return matches(current, expected);
     }
