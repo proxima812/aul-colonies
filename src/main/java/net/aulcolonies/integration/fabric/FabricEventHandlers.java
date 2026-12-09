@@ -38,6 +38,8 @@ public final class FabricEventHandlers {
         ZoneBanners.register();
         // Прилавок склада: Shift+ПКМ пустой рукой по сундуку склада — ванильное окно торговли (P5).
         VillageMarket.register(bootstrap);
+        // Репутация игрока у каждой деревни (P6).
+        VillageReputation.register(bootstrap);
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.

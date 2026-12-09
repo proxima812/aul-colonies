@@ -51,6 +51,8 @@ public final class VillageMarket implements Merchant {
     private final Map<MerchantOffer, MarketPlan.Offer> plan = new IdentityHashMap<>();
     private MerchantOffers offers = new MerchantOffers();
     private Player trader;
+    /** Скидка репутации (P6): друзьям деревня продаёт больше за тот же изумруд. */
+    private double sellMultiplier = 1.0;
 
     private VillageMarket(ServerLevel level, ModBootstrap bootstrap, Village village, WarehouseContainers.Pair pair, BlockPos clicked) {
         this.level = level;
@@ -69,27 +71,43 @@ public final class VillageMarket implements Merchant {
             if (!bootstrap.config().general().enabled()) return InteractionResult.PASS;
             var pos = hit.getBlockPos();
             if (!level.getBlockState(pos).is(Blocks.CHEST)) return InteractionResult.PASS;
-            var session = bootstrap.session(level.getServer());
-            if (session.isEmpty() || !session.get().warehouses().writable()) return InteractionResult.PASS;
-            for (var village : session.get().villages().villages()) {
-                if (!village.center().dimension().equals(level.dimension().identifier().toString())) continue;
-                var storage = WarehouseContainers.forVillage(village, session.get().warehouses());
-                for (var pair : storage.pairs()) {
-                    if (!pair.left().equals(pos) && !pair.right().equals(pos)) continue;
-                    var market = new VillageMarket(level, bootstrap, village, pair, pos);
-                    market.refresh();
-                    if (market.offers.isEmpty()) {
-                        viewer.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id())
-                                + "»: сейчас деревне нечего купить или продать у этого сундука."));
-                        return InteractionResult.SUCCESS;
-                    }
-                    market.setTradingPlayer(viewer);
-                    market.openTradingScreen(viewer, Component.literal("Склад «" + VillageNames.village(village.id()) + "»"), 1);
-                    return InteractionResult.SUCCESS;
-                }
+            var found = pairAt(bootstrap, level, pos);
+            if (found.isEmpty()) return InteractionResult.PASS;
+            var village = found.get().village();
+            int score = VillageReputation.get(viewer, village.id());
+            if (!net.aulcolonies.village.Reputation.trades(score)) {
+                viewer.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id()) + "»: деревня не торгует с изгоями."));
+                return InteractionResult.SUCCESS;
             }
-            return InteractionResult.PASS;
+            var market = new VillageMarket(level, bootstrap, village, found.get().pair(), pos);
+            market.sellMultiplier = net.aulcolonies.village.Reputation.sellMultiplier(score);
+            market.refresh();
+            if (market.offers.isEmpty()) {
+                viewer.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id())
+                        + "»: сейчас деревне нечего купить или продать у этого сундука."));
+                return InteractionResult.SUCCESS;
+            }
+            market.setTradingPlayer(viewer);
+            market.openTradingScreen(viewer, Component.literal("Склад «" + VillageNames.village(village.id()) + "»"), 1);
+            return InteractionResult.SUCCESS;
         });
+    }
+
+    /** Сундук склада поселения в точке: чей он и какая пара. */
+    record Found(Village village, WarehouseContainers storage, WarehouseContainers.Pair pair) {}
+
+    static java.util.Optional<Found> pairAt(ModBootstrap bootstrap, ServerLevel level, BlockPos pos) {
+        var session = bootstrap.session(level.getServer());
+        if (session.isEmpty() || !session.get().warehouses().writable() || !bootstrap.config().general().enabled()) return java.util.Optional.empty();
+        var dimension = level.dimension().identifier().toString();
+        for (var village : session.get().villages().villages()) {
+            if (!village.center().dimension().equals(dimension)) continue;
+            var storage = WarehouseContainers.forVillage(village, session.get().warehouses());
+            for (var pair : storage.pairs()) {
+                if (pair.left().equals(pos) || pair.right().equals(pos)) return java.util.Optional.of(new Found(village, storage, pair));
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     private Container container() {
@@ -123,7 +141,7 @@ public final class VillageMarket implements Merchant {
                 if (free > 0) surplus.put(item, free);
             });
         }
-        for (var offer : MarketPlan.plan(wanted, surplus, chest, room, VillageMarket::maxStack)) {
+        for (var offer : MarketPlan.plan(wanted, surplus, chest, room, VillageMarket::maxStack, sellMultiplier)) {
             var item = item(offer.item());
             if (item == null) continue;
             var emerald = offer.emeralds();
@@ -156,6 +174,9 @@ public final class VillageMarket implements Merchant {
             put(container, offer.getCostA().copy());
         }
         offer.increaseUses();
+        if (deal.villageBuys() && trader instanceof ServerPlayer player) {
+            VillageReputation.add(player, level, village, net.aulcolonies.village.Reputation.HELP_TRADE, "помощь деревне");
+        }
         level.playSound(null, clicked, SoundEvents.VILLAGER_YES, net.minecraft.sounds.SoundSource.BLOCKS, 0.6f, 1.0f);
         // Предложения — по фактическому сундуку после сделки; окно получает новые числа.
         refresh();

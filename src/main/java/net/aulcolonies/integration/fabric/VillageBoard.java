@@ -53,6 +53,8 @@ public final class VillageBoard {
             var village = session.get().villages().findContaining(point);
             if (village.isEmpty()) return InteractionResult.PASS;
             for (var line : lines(level, bootstrap, session.get(), village.get())) viewer.sendSystemMessage(line);
+            viewer.sendSystemMessage(Component.literal("Ваша репутация: " + VillageReputation.describe(viewer, village.get().id()))
+                    .withStyle(ChatFormatting.AQUA));
             return InteractionResult.SUCCESS;
         });
     }

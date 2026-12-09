@@ -45,6 +45,12 @@ public final class MarketPlan {
      */
     public static List<Offer> plan(Map<String, Long> wanted, Map<String, Long> surplus, Map<String, Long> chest,
                                    Map<String, Long> room, ToIntFunction<String> maxStack) {
+        return plan(wanted, surplus, chest, room, maxStack, 1.0);
+    }
+
+    /** {@code sellMultiplier} — скидка репутации: партия продажи за изумруд умножается (не меньше 1, не больше стопки). */
+    public static List<Offer> plan(Map<String, Long> wanted, Map<String, Long> surplus, Map<String, Long> chest,
+                                   Map<String, Long> room, ToIntFunction<String> maxStack, double sellMultiplier) {
         var offers = new ArrayList<Offer>();
         long emeralds = chest.getOrDefault(EMERALD, 0L);
         var buys = wanted.entrySet().stream().filter(entry -> exact(entry.getKey()) && entry.getValue() > 0 && !entry.getKey().equals(EMERALD))
@@ -59,7 +65,8 @@ public final class MarketPlan {
         var sells = surplus.entrySet().stream().filter(entry -> exact(entry.getKey()) && !entry.getKey().equals(EMERALD))
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).toList();
         for (var entry : sells) {
-            int batch = sellBatch(maxStack.applyAsInt(entry.getKey()));
+            int stack = maxStack.applyAsInt(entry.getKey());
+            int batch = (int) Math.min(stack, Math.max(1, Math.floor(sellBatch(stack) * sellMultiplier)));
             long available = Math.min(entry.getValue(), chest.getOrDefault(entry.getKey(), 0L));
             long uses = Math.min(available / batch, emeraldRoom);
             if (uses > 0) offers.add(new Offer(false, entry.getKey(), batch, 1, (int) Math.min(uses, 64)));
