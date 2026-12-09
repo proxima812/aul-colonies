@@ -3,12 +3,15 @@ package net.aulcolonies;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.VillageBoard;
+import net.aulcolonies.integration.fabric.VillageElections;
 import net.aulcolonies.integration.fabric.VillageGreeting;
 import net.aulcolonies.integration.fabric.VillageReputation;
 import net.aulcolonies.village.Reputation;
 import net.aulcolonies.village.VillageNames;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ClientInformation;
@@ -16,7 +19,10 @@ import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.ChatVisiblity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 
 import java.util.List;
 
@@ -79,6 +85,62 @@ public final class PlayerLanguageGameTest {
 
             ModConstants.LOGGER.info("[AUL Colonies test] Player language: en summary {}, en entry line '{}', reputation '{}'", en, greetingEn,
                     VillageReputation.describe(russian, village.id()));
+            bootstrap.stop(server);
+            ColonyArena.release(helper);
+            helper.succeed();
+        }));
+    }
+
+    /**
+     * Заполненная сводка: три жителя (один назван игроком), одна кровать, склад с хлебом; план запросов и решение мэра
+     * посчитаны напрямую. Английская сводка — жители и кровати, уровень, мэр, выборы, нужды деревни — без единого
+     * кириллического символа; русская содержит те же строки по-русски.
+     */
+    @GameTest(structure = ColonyArena.COLONY, maxTicks = 200, skyAccess = true)
+    public void filledSummaryIsFullyEnglishForAnEnglishClient(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        ColonyArena.floor(helper, 32, 32, Blocks.GRASS_BLOCK);
+        ColonyArena.daylight(helper, 200);
+        var config = ColonyArena.noQuotas();
+        var bootstrap = new ModBootstrap(config, "1.0", "1.21.11", ignored -> new ServerSession(config));
+        bootstrap.start(server);
+        var session = bootstrap.session(server).orElseThrow();
+        var village = ColonyArena.village(helper, 16, 16, 12);
+        session.villages().register(village);
+        var chunk = level.getChunkSource().getChunkNow(village.center().x() >> 4, village.center().z() >> 4);
+        helper.assertTrue(chunk != null, "The centre chunk must be loaded");
+        chunk.removeAttached(VillageElections.TYPE);
+        var chestPos = new BlockPos(20, ColonyArena.GROUND, 18);
+        helper.setBlock(chestPos, Blocks.CHEST);
+        helper.assertTrue(SettlementContainers.register(level, village, session.warehouses(), helper.absolutePos(chestPos)).outcome().success(),
+                "Chest must be registered");
+        ((ChestBlockEntity) level.getBlockEntity(helper.absolutePos(chestPos))).setItem(0, new ItemStack(Items.BREAD, 2));
+        ColonyArena.bed(helper, 12, 12);
+        var named = ColonyArena.villager(helper, 14, 16, false);
+        named.setCustomName(Component.literal("Пётр"));
+        ColonyArena.villager(helper, 16, 14, false);
+        ColonyArena.villager(helper, 18, 16, false);
+        helper.runAtTickTime(5, () -> ColonyArena.checked(helper, () -> {
+            // Без bootstrap.tick: обнаружение деревень этой сессии забрало бы жителей соседних сценариев общего прогона.
+            var economy = bootstrap.economy(server).orElseThrow();
+            helper.assertTrue(economy.requests().evaluate(server, session, economy, village).isPresent(), "The request plan is computed");
+            helper.assertTrue(economy.governance().evaluate(level, session, economy, village).isPresent(), "The mayor is appointed");
+            var english = player(helper, "en_us");
+            var russian = player(helper, "ru_ru");
+            var en = text(VillageBoard.lines(level, bootstrap, session, village, english));
+            var ru = text(VillageBoard.lines(level, bootstrap, session, village, russian));
+            helper.assertTrue(en.stream().anyMatch(line -> line.startsWith("Residents ")) && en.stream().anyMatch(line -> line.startsWith("Tier: "))
+                            && en.stream().anyMatch(line -> line.startsWith("Mayor: ")) && en.stream().anyMatch(line -> line.startsWith("Mayor election "))
+                            && en.stream().anyMatch(line -> line.startsWith("The village needs") || line.equals("The village needs nothing from players")),
+                    "English summary has residents, tier, mayor, election and needs: " + en);
+            helper.assertTrue(en.stream().noneMatch(PlayerLanguageGameTest::cyrillic), "No Cyrillic in the filled English summary: " + en);
+            helper.assertTrue(ru.stream().anyMatch(line -> line.startsWith("Жителей ")) && ru.stream().anyMatch(line -> line.startsWith("Уровень: "))
+                            && ru.stream().anyMatch(line -> line.startsWith("Мэр: ")) && ru.stream().anyMatch(line -> line.startsWith("Выборы мэра ")),
+                    "Russian summary: " + ru);
+            ModConstants.LOGGER.info("[AUL Colonies test] Filled English summary: {}", en);
+            ModConstants.LOGGER.info("[AUL Colonies test] Filled Russian summary: {}", ru);
+            chunk.removeAttached(VillageElections.TYPE);
             bootstrap.stop(server);
             ColonyArena.release(helper);
             helper.succeed();

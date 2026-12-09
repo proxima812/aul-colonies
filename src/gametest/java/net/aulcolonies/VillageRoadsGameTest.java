@@ -643,6 +643,8 @@ public final class VillageRoadsGameTest {
         var builder = ColonyArena.villager(helper, A_X + 2, Z, true);
         CitizenRoles.set(builder, Profession.BUILDER);
         CitizenRoles.setPinned(builder, true);
+        // Житель сразу свой: обход сессии соседнего сценария иначе мог присвоить его своей деревне первым.
+        CitizenRoles.setHome(builder, from.id());
         return new World(bootstrap, session, from, to, builder, chest);
     }
 

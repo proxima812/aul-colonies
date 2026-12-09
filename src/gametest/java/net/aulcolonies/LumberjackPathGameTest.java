@@ -184,6 +184,9 @@ public final class LumberjackPathGameTest {
 
     private static void run(GameTestHelper helper, ServerSession session, int ticks, IntConsumer afterTick) {
         var server = helper.getLevel().getServer();
+        // Жители арены сразу свои: обход сессии соседнего сценария (с обнаружением деревень) иначе мог присвоить их первым.
+        var village = session.villages().villages().getFirst().id();
+        for (var villager : helper.getLevel().getEntitiesOfClass(Villager.class, helper.getBounds())) CitizenRoles.setHome(villager, village);
         for (int tick = 1; tick <= ticks; tick++) {
             int current = tick;
             helper.runAtTickTime(tick, () -> {
