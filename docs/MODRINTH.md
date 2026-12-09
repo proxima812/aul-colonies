@@ -15,6 +15,7 @@
 - **Roles by demand.** Builders, crafters, couriers, smelters, lumberjacks, farmers, quarrymen, shepherds, guards and merchants are assigned where the village needs them. Each role has a colour tag over the villager's head.
 - **Growth.** Houses are built from blueprints when beds run out, damaged houses are repaired, couriers feed villagers so the village grows, and homeless villagers move to places with free beds and food.
 - **Trade and work with the village.** Shift + right-click an empty hand on a warehouse chest to trade with the village for emeralds. Help build a site and get paid. Build reputation with each village separately.
+- **Mayor elections.** Every 7 game days villagers and players elect the village mayor. Stand with `/aul candidate` (reputation 20+), vote with `/aul vote <name>` on the last day of the term. A player who wins is the mayor; an NPC deputy decides for them for now.
 - **Homes for players.** Buy a house built by the mod with emeralds and keep it by paying the periodic tax.
 - **Zone banners.** Name a banner "No cutting" or "No building" to protect an area from lumberjacks, quarries and new buildings.
 - **Your language.** Messages are shown in the player's client language (Russian or English).
@@ -32,12 +33,12 @@ Server-side: players don't need to install anything. Install the mod on the serv
 
 ## Commands
 
-- Players: `/aul house buy`, `/aul house info`, `/aul help`, `/aul version`.
+- Players: `/aul house buy`, `/aul house info`, `/aul vote [name]`, `/aul candidate`, `/aul help`, `/aul version`.
 - Server administrators: `/aul` (village, warehouse, blueprint and build management; see the [documentation](../README.md)).
 
 ## Not in 1.0
 
-Roads and mayoral elections are not part of 1.0. Child villages are founded only across loaded terrain and have no bell.
+Roads are not part of 1.0, and a player mayor has no powers yet (an NPC deputy decides for them). Child villages are founded only across loaded terrain and have no bell.
 
 ## About
 
