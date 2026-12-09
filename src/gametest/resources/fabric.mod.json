@@ -47,7 +47,8 @@
       "net.aulcolonies.GovernanceGameTest",
       "net.aulcolonies.BellGameTest",
       "net.aulcolonies.PlayerLanguageGameTest",
-      "net.aulcolonies.BuildingRepairGameTest"
+      "net.aulcolonies.BuildingRepairGameTest",
+      "net.aulcolonies.BlueprintImportGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",

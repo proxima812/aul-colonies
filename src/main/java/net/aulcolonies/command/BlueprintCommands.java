@@ -59,7 +59,11 @@ final class BlueprintCommands {
         String json;
         try {
             json = StructureBlueprints.toJson(template.get(), "imported from structure " + structure);
-            StructureBlueprints.validate(id.toString(), json);
+            var resolved = StructureBlueprints.validate(id.toString(), json);
+            // Блоки без предмета (вода, лава, огонь) строитель не поставит: стройка по такому чертежу не начнётся.
+            if (!resolved.materials().unobtainable().isEmpty()) {
+                throw new BlueprintFormatException("блоки без предмета " + resolved.materials().unobtainable() + " — строитель их не поставит");
+            }
         } catch (BlueprintFormatException exception) {
             source.sendFailure(Component.literal("AUL Colonies: структура не подходит для чертежа: " + exception.getMessage()));
             return 0;
