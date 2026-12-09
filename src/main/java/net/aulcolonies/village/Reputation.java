@@ -23,13 +23,16 @@ public final class Reputation {
     public static final long WARNING_COOLDOWN = 24000;
 
     public enum Standing {
-        OUTCAST("изгой"), SUSPECT("подозрительный"), NEUTRAL("нейтральный"), FRIEND("друг деревни"), HONORED("почётный гость");
+        OUTCAST("изгой", "outcast"), SUSPECT("подозрительный", "suspect"), NEUTRAL("нейтральный", "neutral"),
+        FRIEND("друг деревни", "friend of the village"), HONORED("почётный гость", "honored guest");
 
         private final String label;
+        private final String english;
 
-        Standing(String label) { this.label = label; }
+        Standing(String label, String english) { this.label = label; this.english = english; }
 
         public String label() { return label; }
+        public String label(boolean russian) { return russian ? label : english; }
     }
 
     private Reputation() {}

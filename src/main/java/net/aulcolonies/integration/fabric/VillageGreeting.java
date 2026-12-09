@@ -57,26 +57,28 @@ public final class VillageGreeting {
             if (village.isEmpty()) continue;
             var id = village.get().id();
             next.put(player.getUUID(), id);
-            if (!id.equals(where.get(player.getUUID()))) player.displayClientMessage(line(server, id), true);
+            if (!id.equals(where.get(player.getUUID()))) player.displayClientMessage(line(server, id, player), true);
         }
         where = next;
     }
 
-    private MutableComponent line(MinecraftServer server, VillageId id) {
-        var line = Component.literal("«" + VillageNames.village(id) + "»").withStyle(ChatFormatting.GOLD);
+    private MutableComponent line(MinecraftServer server, VillageId id, net.minecraft.server.level.ServerPlayer player) {
+        boolean ru = PlayerText.russian(player);
+        var line = Component.literal(PlayerText.village(player, id)).withStyle(ChatFormatting.GOLD);
         var plan = bootstrap.development(server).flatMap(development -> development.plan(id))
                 .filter(last -> last.input().territoryLoaded());
         var requests = bootstrap.economy(server).flatMap(economy -> economy.requests().plan(id));
         if (plan.isPresent()) {
             int residents = plan.get().input().residents();
-            line.append(Component.literal(" · " + net.aulcolonies.village.VillageTier.of(residents, buildings(server, id)).label()
-                    + " · жителей " + residents).withStyle(ChatFormatting.WHITE));
+            line.append(Component.literal(" · " + net.aulcolonies.village.VillageTier.of(residents, buildings(server, id)).label(ru)
+                    + (ru ? " · жителей " : " · residents ") + residents).withStyle(ChatFormatting.WHITE));
         }
-        else requests.ifPresent(snapshot -> line.append(Component.literal(" · жителей " + snapshot.population()).withStyle(ChatFormatting.WHITE)));
+        else requests.ifPresent(snapshot -> line.append(Component.literal((ru ? " · жителей " : " · residents ") + snapshot.population())
+                .withStyle(ChatFormatting.WHITE)));
         requests.flatMap(snapshot -> snapshot.plan().player().entrySet().stream().min(VillageBoard.WANTED_ORDER))
-                .ifPresent(top -> line.append(Component.literal(" · нужно: ").withStyle(ChatFormatting.YELLOW))
-                        .append(VillageBoard.item(top.getKey()).copy().withStyle(ChatFormatting.YELLOW)));
-        line.append(Component.literal(" · Shift+ПКМ по колоколу — сводка").withStyle(ChatFormatting.GRAY));
+                .ifPresent(top -> line.append(Component.literal(ru ? " · нужно: " : " · needs: ").withStyle(ChatFormatting.YELLOW))
+                        .append(VillageBoard.item(top.getKey(), ru).copy().withStyle(ChatFormatting.YELLOW)));
+        line.append(Component.literal(ru ? " · Shift+ПКМ по колоколу — сводка" : " · sneak + right-click the bell for a summary").withStyle(ChatFormatting.GRAY));
         return line;
     }
 

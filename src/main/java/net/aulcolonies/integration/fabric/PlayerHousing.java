@@ -112,32 +112,35 @@ public final class PlayerHousing {
         }
         var here = here(player, bootstrap);
         if (here.isEmpty()) {
-            source.sendFailure(Component.literal("AUL Colonies: встаньте внутри дома, построенного деревней."));
+            source.sendFailure(Component.literal(PlayerText.t(player, "AUL Colonies: встаньте внутри дома, построенного деревней.",
+                    "AUL Colonies: stand inside a house built by the village.")));
             return 0;
         }
         var house = here.get();
-        var name = VillageNames.village(house.village().id());
+        var name = PlayerText.village(player, house.village().id());
         if (owner(house.building()).isPresent()) {
-            source.sendFailure(Component.literal("«" + name + "»: у этого дома уже есть хозяин."));
+            source.sendFailure(Component.literal(name + PlayerText.t(player, ": у этого дома уже есть хозяин.", ": this house already has an owner.")));
             return 0;
         }
         if (!net.aulcolonies.village.Reputation.trades(VillageReputation.get(player, house.village().id()))) {
-            source.sendFailure(Component.literal("«" + name + "»: деревня не продаёт дома изгоям."));
+            source.sendFailure(Component.literal(name + PlayerText.t(player, ": деревня не продаёт дома изгоям.", ": the village does not sell houses to outcasts.")));
             return 0;
         }
         int price = Math.max(1, house.beds()) * PRICE_PER_BED;
         int balance = balance(player, house.village().id());
         if (balance < price) {
-            source.sendFailure(Component.literal("«" + name + "»: дом стоит " + price + " изумрудов, на вашем счёте " + balance
-                    + ". Положите изумруды в сундук склада — они зачисляются на счёт."));
+            source.sendFailure(Component.literal(name + PlayerText.t(player, ": дом стоит " + price + " изумрудов, на вашем счёте " + balance
+                    + ". Положите изумруды в сундук склада — они зачисляются на счёт.", ": the house costs " + price + " emeralds, your balance is "
+                    + balance + ". Put emeralds into a warehouse chest to credit your account.")));
             return 0;
         }
         adjust(player, house.village().id(), -price);
         var marker = house.building().marker();
         marker.addTag(OWNER + player.getUUID());
         marker.addTag(PAID + day(player.level().getGameTime()));
-        source.sendSuccess(() -> Component.literal("«" + name + "»: дом ваш за " + price + " изумрудов. Налог раз в " + TAX_DAYS
-                + " дней списывается со счёта.").withStyle(ChatFormatting.GREEN), false);
+        source.sendSuccess(() -> Component.literal(name + PlayerText.t(player, ": дом ваш за " + price + " изумрудов. Налог раз в " + TAX_DAYS
+                + " дней списывается со счёта.", ": the house is yours for " + price + " emeralds. Tax is charged every " + TAX_DAYS + " days."))
+                .withStyle(ChatFormatting.GREEN), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -152,9 +155,11 @@ public final class PlayerHousing {
                     ? BuildingMarkers.of(level, village).stream().filter(b -> owner(b).filter(player.getStringUUID()::equals).isPresent()).count() : 0;
             if (balance == 0 && houses == 0) continue;
             found = true;
-            source.sendSuccess(() -> Component.literal("«" + VillageNames.village(village.id()) + "»: счёт " + balance + " изумрудов, домов " + houses), false);
+            source.sendSuccess(() -> Component.literal(PlayerText.village(player, village.id()) + PlayerText.t(player,
+                    ": счёт " + balance + " изумрудов, домов " + houses, ": balance " + balance + " emeralds, houses " + houses)), false);
         }
-        if (!found) source.sendSuccess(() -> Component.literal("AUL Colonies: ни счетов, ни домов в деревнях пока нет."), false);
+        if (!found) source.sendSuccess(() -> Component.literal(PlayerText.t(player, "AUL Colonies: ни счетов, ни домов в деревнях пока нет.",
+                "AUL Colonies: no village accounts or houses yet.")), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -201,19 +206,23 @@ public final class PlayerHousing {
                 var blueprint = library.find(building.blueprint());
                 int beds = blueprint == null ? 1 : Math.max(1, VillageDevelopment.beds(blueprint));
                 int tax = beds * (1 + VillageTier.of(residents, BuildingMarkers.of(level, village).size()).ordinal());
-                var name = VillageNames.village(village.id());
+                var name = PlayerText.village(player, village.id());
                 if (balance(player, village.id()) >= tax) {
                     adjust(player, village.id(), -tax);
                     marker.getTags().removeIf(tag -> tag.startsWith(PAID) || tag.equals(OVERDUE));
                     marker.addTag(PAID + today);
-                    player.sendSystemMessage(Component.literal("«" + name + "»: налог за дом " + tax + " изумрудов списан со счёта.").withStyle(ChatFormatting.GRAY));
+                    player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог за дом " + tax + " изумрудов списан со счёта.",
+                            ": house tax of " + tax + " emeralds charged.")).withStyle(ChatFormatting.GRAY));
                 } else if (!marker.getTags().contains(OVERDUE)) {
                     marker.addTag(OVERDUE);
-                    player.sendSystemMessage(Component.literal("«" + name + "»: налог за дом " + tax + " изумрудов, на счёте мало. Пополните счёт в течение дня, иначе дом вернётся деревне.")
+                    player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог за дом " + tax
+                            + " изумрудов, на счёте мало. Пополните счёт в течение дня, иначе дом вернётся деревне.", ": house tax is " + tax
+                            + " emeralds, your balance is too low. Top it up within a day or the house returns to the village."))
                             .withStyle(ChatFormatting.GOLD));
                 } else if (today - paid >= TAX_DAYS + 1) {
                     marker.getTags().removeIf(tag -> tag.startsWith(OWNER) || tag.startsWith(PAID) || tag.equals(OVERDUE));
-                    player.sendSystemMessage(Component.literal("«" + name + "»: налог не уплачен — дом вернулся деревне.").withStyle(ChatFormatting.RED));
+                    player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог не уплачен — дом вернулся деревне.",
+                            ": tax unpaid — the house returned to the village.")).withStyle(ChatFormatting.RED));
                 }
             }
         }

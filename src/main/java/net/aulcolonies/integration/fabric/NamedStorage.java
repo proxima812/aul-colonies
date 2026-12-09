@@ -46,25 +46,29 @@ public final class NamedStorage {
         var point = new VillageLocation(level.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ());
         var village = session.get().villages().findContaining(point);
         if (village.isEmpty()) {
-            player.sendSystemMessage(Component.literal("Здесь нет деревни: склад регистрируется только на территории поселения.")
+            player.sendSystemMessage(Component.literal(PlayerText.t(player, "Здесь нет деревни: склад регистрируется только на территории поселения.",
+                    "No village here: a warehouse chest only registers inside a village."))
                     .withStyle(ChatFormatting.GRAY));
             return;
         }
-        var name = VillageNames.village(village.get().id());
+        var name = PlayerText.village(player, village.get().id());
         var result = SettlementContainers.register(level, village.get(), session.get().warehouses(), pos);
         String message = switch (result.outcome()) {
             case ADDED, REPLACED, UNCHANGED -> null;
-            case FOREIGN_OWNER -> "сундук уже принадлежит другой деревне";
-            case LIMIT -> "у деревни уже " + net.aulcolonies.warehouse.ContainerRegistry.MAX_PER_VILLAGE + " складских сундуков";
-            case GENERATED_WAREHOUSE -> "сундуки стеклянного склада учитываются и так";
-            case OUTSIDE_TERRITORY -> "сундук на краю территории";
-            default -> "склад сейчас не регистрируется (" + result.outcome().name().toLowerCase(Locale.ROOT) + ")";
+            case FOREIGN_OWNER -> PlayerText.t(player, "сундук уже принадлежит другой деревне", "the chest already belongs to another village");
+            case LIMIT -> PlayerText.t(player, "у деревни уже " + net.aulcolonies.warehouse.ContainerRegistry.MAX_PER_VILLAGE + " складских сундуков",
+                    "the village already has " + net.aulcolonies.warehouse.ContainerRegistry.MAX_PER_VILLAGE + " warehouse chests");
+            case GENERATED_WAREHOUSE -> PlayerText.t(player, "сундуки стеклянного склада учитываются и так", "glass warehouse chests are counted anyway");
+            case OUTSIDE_TERRITORY -> PlayerText.t(player, "сундук на краю территории", "the chest is at the edge of the territory");
+            default -> PlayerText.t(player, "склад сейчас не регистрируется", "the warehouse cannot be registered now")
+                    + " (" + result.outcome().name().toLowerCase(Locale.ROOT) + ")";
         };
         if (message == null) {
-            player.sendSystemMessage(Component.literal("Сундук стал складом деревни «" + name + "»: жители берут отсюда материалы и сдают добычу.")
+            player.sendSystemMessage(Component.literal(PlayerText.t(player, "Сундук стал складом деревни " + name + ": жители берут отсюда материалы и сдают добычу.",
+                    "The chest is now a warehouse of " + name + ": villagers take materials from it and store their harvest."))
                     .withStyle(ChatFormatting.GREEN));
         } else {
-            player.sendSystemMessage(Component.literal("«" + name + "»: " + message + ".").withStyle(ChatFormatting.YELLOW));
+            player.sendSystemMessage(Component.literal(name + ": " + message + ".").withStyle(ChatFormatting.YELLOW));
         }
     }
 

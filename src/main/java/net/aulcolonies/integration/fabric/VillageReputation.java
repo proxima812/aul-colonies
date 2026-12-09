@@ -85,8 +85,10 @@ public final class VillageReputation {
         current.put(key, after);
         player.setAttached(TYPE, Map.copyOf(current));
         var standing = Reputation.standing(after);
-        player.displayClientMessage(Component.literal("«" + VillageNames.village(village.id()) + "»: репутация " + (delta > 0 ? "+" : "") + delta
-                + " (" + why + ") — " + standing.label()).withStyle(delta > 0 ? ChatFormatting.GREEN : ChatFormatting.RED), true);
+        boolean ru = PlayerText.russian(player);
+        player.displayClientMessage(Component.literal(PlayerText.village(player, village.id()) + (ru ? ": репутация " : ": reputation ")
+                + (delta > 0 ? "+" : "") + delta + " (" + why + ") — " + standing.label(ru))
+                .withStyle(delta > 0 ? ChatFormatting.GREEN : ChatFormatting.RED), true);
         var type = delta > 0 ? GossipType.MINOR_POSITIVE : GossipType.MINOR_NEGATIVE;
         var listeners = CitizenController.residents(level, village);
         for (var villager : listeners.subList(0, Math.min(GOSSIP_LISTENERS, listeners.size()))) {
@@ -106,9 +108,9 @@ public final class VillageReputation {
             if (!(entity.level() instanceof ServerLevel level) || !(source.getEntity() instanceof ServerPlayer killer)) return;
             var village = village(bootstrap, level, entity.blockPosition());
             if (village.isEmpty()) return;
-            if (entity instanceof Villager) add(killer, level, village.get(), Reputation.KILL_VILLAGER, "убит житель");
-            else if (entity instanceof IronGolem) add(killer, level, village.get(), Reputation.KILL_GOLEM, "убит голем");
-            else if (entity instanceof Enemy) add(killer, level, village.get(), Reputation.KILL_MONSTER, "защита деревни");
+            if (entity instanceof Villager) add(killer, level, village.get(), Reputation.KILL_VILLAGER, PlayerText.t(killer, "убит житель", "villager killed"));
+            else if (entity instanceof IronGolem) add(killer, level, village.get(), Reputation.KILL_GOLEM, PlayerText.t(killer, "убит голем", "golem killed"));
+            else if (entity instanceof Enemy) add(killer, level, village.get(), Reputation.KILL_MONSTER, PlayerText.t(killer, "защита деревни", "defending the village"));
         });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             if (!(world instanceof ServerLevel level) || hand != InteractionHand.MAIN_HAND || player.isSpectator()
@@ -134,11 +136,12 @@ public final class VillageReputation {
         var warned = WARNED.get(key);
         if (warned == null || now - warned >= Reputation.WARNING_COOLDOWN) {
             WARNED.put(key, now);
-            attacker.displayClientMessage(Component.literal("«" + VillageNames.village(village.id())
-                    + "»: жители простили удар как случайность. Следующий испортит отношения.").withStyle(ChatFormatting.GOLD), true);
+            attacker.displayClientMessage(Component.literal(PlayerText.village(attacker, village.id()) + PlayerText.t(attacker,
+                    ": жители простили удар как случайность. Следующий испортит отношения.",
+                    ": the villagers took the hit as an accident. The next one will spoil relations.")).withStyle(ChatFormatting.GOLD), true);
             return;
         }
-        add(attacker, level, village, Reputation.HIT, "удар жителя");
+        add(attacker, level, village, Reputation.HIT, PlayerText.t(attacker, "удар жителя", "hitting a villager"));
     }
 
     private static void tick(ModBootstrap bootstrap, MinecraftServer server) {
@@ -165,8 +168,9 @@ public final class VillageReputation {
             long emeralds = moved(snapshot, chestNow, inventoryNow, net.aulcolonies.economy.MarketPlan.EMERALD);
             if (emeralds > 0) {
                 int account = PlayerHousing.adjust(player, snapshot.village(), (int) Math.min(Integer.MAX_VALUE, emeralds));
-                player.displayClientMessage(Component.literal("«" + VillageNames.village(snapshot.village()) + "»: на счёт зачислено "
-                        + emeralds + " изумрудов, всего " + account).withStyle(ChatFormatting.GREEN), true);
+                player.displayClientMessage(Component.literal(PlayerText.village(player, snapshot.village()) + PlayerText.t(player,
+                        ": на счёт зачислено " + emeralds + " изумрудов, всего " + account,
+                        ": " + emeralds + " emeralds credited, balance " + account)).withStyle(ChatFormatting.GREEN), true);
             } else if (emeralds < 0) {
                 int covered = (int) Math.min(-emeralds, PlayerHousing.balance(player, snapshot.village()));
                 if (covered > 0) PlayerHousing.adjust(player, snapshot.village(), -covered);
@@ -179,8 +183,9 @@ public final class VillageReputation {
             PENDING.put(key, new Pending((pending == null ? 0 : pending.value()) + value,
                     pending == null ? now + Reputation.GRACE_TICKS : pending.deadline()));
             if (value < 0 && (pending == null || pending.value() >= 0)) {
-                player.displayClientMessage(Component.literal("«" + VillageNames.village(snapshot.village())
-                        + "»: это вещи деревни. Верните их в склад за 30 секунд, иначе это кража.").withStyle(ChatFormatting.GOLD), true);
+                player.displayClientMessage(Component.literal(PlayerText.village(player, snapshot.village()) + PlayerText.t(player,
+                        ": это вещи деревни. Верните их в склад за 30 секунд, иначе это кража.",
+                        ": these belong to the village. Return them within 30 seconds or it is theft.")).withStyle(ChatFormatting.GOLD), true);
             }
         }
         for (var entry : Map.copyOf(PENDING).entrySet()) {
@@ -190,7 +195,8 @@ public final class VillageReputation {
             var village = session.get().villages().find(entry.getKey().village());
             if (player == null || village.isEmpty() || !(player.level() instanceof ServerLevel level)) continue;
             int delta = Reputation.settle(entry.getValue().value());
-            add(player, level, village.get(), delta, delta < 0 ? "кража со склада" : "подарок деревне");
+            add(player, level, village.get(), delta, delta < 0 ? PlayerText.t(player, "кража со склада", "theft from the warehouse")
+                    : PlayerText.t(player, "подарок деревне", "gift to the village"));
         }
     }
 
@@ -238,6 +244,6 @@ public final class VillageReputation {
     static String describe(Entity viewer, VillageId village) {
         if (!(viewer instanceof Player player)) return "";
         int score = get(player, village);
-        return score + " — " + Reputation.standing(score).label();
+        return score + " — " + Reputation.standing(score).label(PlayerText.russian(player));
     }
 }

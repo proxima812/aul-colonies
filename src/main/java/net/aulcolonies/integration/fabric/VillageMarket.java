@@ -76,7 +76,8 @@ public final class VillageMarket implements Merchant {
             var village = found.get().village();
             int score = VillageReputation.get(viewer, village.id());
             if (!net.aulcolonies.village.Reputation.trades(score)) {
-                viewer.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id()) + "»: деревня не торгует с изгоями."));
+                viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id())
+                        + PlayerText.t(viewer, ": деревня не торгует с изгоями.", ": the village does not trade with outcasts.")));
                 return InteractionResult.SUCCESS;
             }
             var market = new VillageMarket(level, bootstrap, village, found.get().pair(), pos);
@@ -86,12 +87,12 @@ public final class VillageMarket implements Merchant {
             market.sellMultiplier = net.aulcolonies.village.Reputation.sellMultiplier(score);
             market.refresh();
             if (market.offers.isEmpty()) {
-                viewer.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id())
-                        + "»: сейчас деревне нечего купить или продать у этого сундука."));
+                viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id()) + PlayerText.t(viewer,
+                        ": сейчас деревне нечего купить или продать у этого сундука.", ": the village has nothing to buy or sell at this chest now.")));
                 return InteractionResult.SUCCESS;
             }
             market.setTradingPlayer(viewer);
-            market.openTradingScreen(viewer, Component.literal("Склад «" + VillageNames.village(village.id()) + "»"), 1);
+            market.openTradingScreen(viewer, Component.literal(PlayerText.t(viewer, "Склад ", "Warehouse ") + PlayerText.village(viewer, village.id())), 1);
             return InteractionResult.SUCCESS;
         });
     }
@@ -188,7 +189,7 @@ public final class VillageMarket implements Merchant {
         }
         offer.increaseUses();
         if (deal.villageBuys() && trader instanceof ServerPlayer player) {
-            VillageReputation.add(player, level, village, net.aulcolonies.village.Reputation.HELP_TRADE, "помощь деревне");
+            VillageReputation.add(player, level, village, net.aulcolonies.village.Reputation.HELP_TRADE, PlayerText.t(player, "помощь деревне", "helping the village"));
         }
         level.playSound(null, clicked, SoundEvents.VILLAGER_YES, net.minecraft.sounds.SoundSource.BLOCKS, 0.6f, 1.0f);
         // Предложения — по фактическому сундуку после сделки; окно получает новые числа.

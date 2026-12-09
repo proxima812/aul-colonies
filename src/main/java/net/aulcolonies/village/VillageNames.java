@@ -43,6 +43,24 @@ public final class VillageNames {
         return pick(GIVEN, mix(id, 0x5EED_0002L)) + " " + pick(FAMILY, mix(id, 0x5EED_0003L));
     }
 
+    private static final String[] LATIN = {"a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u",
+            "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"};
+
+    /** Транслитерация кириллицы латиницей для игроков с нерусским клиентом; ё — «yo». */
+    public static String latin(String name) {
+        var result = new StringBuilder();
+        for (char c : name.toCharArray()) {
+            char lower = Character.toLowerCase(c);
+            String mapped;
+            if (lower == 'ё') mapped = "yo";
+            else if (lower >= 'а' && lower <= 'я') mapped = LATIN[lower - 'а'];
+            else mapped = String.valueOf(c);
+            if (Character.isUpperCase(c) && !mapped.isEmpty()) mapped = Character.toUpperCase(mapped.charAt(0)) + mapped.substring(1);
+            result.append(mapped);
+        }
+        return result.toString();
+    }
+
     private static String pick(List<String> names, long hash) {
         return names.get((int) Math.floorMod(hash, (long) names.size()));
     }

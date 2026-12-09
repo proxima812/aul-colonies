@@ -52,17 +52,19 @@ public final class VillageBoard {
             var point = new VillageLocation(level.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ());
             var village = session.get().villages().findContaining(point);
             if (village.isEmpty()) return InteractionResult.PASS;
-            for (var line : lines(level, bootstrap, session.get(), village.get())) viewer.sendSystemMessage(line);
-            viewer.sendSystemMessage(Component.literal("Ваша репутация: " + VillageReputation.describe(viewer, village.get().id()))
+            for (var line : lines(level, bootstrap, session.get(), village.get(), viewer)) viewer.sendSystemMessage(line);
+            viewer.sendSystemMessage(Component.literal(PlayerText.t(viewer, "Ваша репутация: ", "Your reputation: ")
+                    + VillageReputation.describe(viewer, village.get().id()))
                     .withStyle(ChatFormatting.AQUA));
             return InteractionResult.SUCCESS;
         });
     }
 
-    static List<Component> lines(ServerLevel level, ModBootstrap bootstrap, ServerSession session, Village village) {
+    static List<Component> lines(ServerLevel level, ModBootstrap bootstrap, ServerSession session, Village village, ServerPlayer viewer) {
         var lines = new ArrayList<Component>();
         var id = village.id();
-        lines.add(Component.literal("«" + VillageNames.village(id) + "»").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
+        boolean ru = PlayerText.russian(viewer);
+        lines.add(Component.literal(PlayerText.village(viewer, id)).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
 
         var plan = bootstrap.development(level.getServer()).flatMap(development -> development.plan(id));
         var requests = bootstrap.economy(level.getServer()).flatMap(economy -> economy.requests().plan(id));
@@ -70,17 +72,18 @@ public final class VillageBoard {
         if (plan.isPresent() && plan.get().input().territoryLoaded()) {
             var input = plan.get().input();
             residents = input.residents();
-            lines.add(Component.literal("Жителей " + input.residents() + ", кроватей " + input.beds() + ", свободных " + Math.max(0, input.freeBeds())));
+            lines.add(Component.literal(ru ? "Жителей " + input.residents() + ", кроватей " + input.beds() + ", свободных " + Math.max(0, input.freeBeds())
+                    : "Residents " + input.residents() + ", beds " + input.beds() + ", free " + Math.max(0, input.freeBeds())));
         } else if (requests.isPresent()) {
             residents = requests.get().population();
-            lines.add(Component.literal("Жителей " + requests.get().population()));
+            lines.add(Component.literal((ru ? "Жителей " : "Residents ") + requests.get().population()));
         } else {
-            lines.add(Component.literal("Жителей пока не пересчитывали"));
+            lines.add(Component.literal(ru ? "Жителей пока не пересчитывали" : "Residents not counted yet"));
         }
         if (residents >= 0) {
             int buildings = BuildingMarkers.of(level, village).size();
             var tier = net.aulcolonies.village.VillageTier.of(residents, buildings);
-            lines.add(Component.literal("Уровень: " + tier.label() + " (" + net.aulcolonies.village.VillageTier.progress(residents, buildings) + ")")
+            lines.add(Component.literal((ru ? "Уровень: " : "Tier: ") + tier.label(ru) + " (" + net.aulcolonies.village.VillageTier.progress(residents, buildings, ru) + ")")
                     .withStyle(ChatFormatting.GOLD));
         }
         // Летопись: что жители сдали на склад за прошлый игровой день.
@@ -89,10 +92,10 @@ public final class VillageBoard {
             var top = yesterday.items().stream().filter(line -> line.delivered() > 0)
                     .sorted(java.util.Comparator.comparingLong(net.aulcolonies.economy.EconomyStatistics.Line::delivered).reversed()).limit(3).toList();
             if (!top.isEmpty()) {
-                MutableComponent chronicle = Component.literal("Вчера добыто: ").withStyle(ChatFormatting.GRAY);
+                MutableComponent chronicle = Component.literal(ru ? "Вчера добыто: " : "Gathered yesterday: ").withStyle(ChatFormatting.GRAY);
                 for (int index = 0; index < top.size(); index++) {
                     if (index > 0) chronicle.append(", ");
-                    chronicle.append(item(top.get(index).item())).append(" ×" + top.get(index).delivered());
+                    chronicle.append(item(top.get(index).item(), ru)).append(" ×" + top.get(index).delivered());
                 }
                 lines.add(chronicle);
             }
@@ -102,32 +105,36 @@ public final class VillageBoard {
         if (site.isPresent()) {
             var status = site.get();
             String progress = status.total() > 0 && status.completed() >= 0 ? " — " + (100 * status.completed() / status.total()) + "%" : "";
-            String pause = status.state() == ConstructionSites.State.PAUSED && !status.reason().isEmpty() ? ", пауза: " + status.reason() : "";
-            lines.add(Component.literal("Стройка: " + building(status.blueprint()) + progress + pause));
+            String pause = ru && status.state() == ConstructionSites.State.PAUSED && !status.reason().isEmpty() ? ", пауза: " + status.reason()
+                    : status.state() == ConstructionSites.State.PAUSED ? ", paused" : "";
+            lines.add(Component.literal((ru ? "Стройка: " : "Construction: ") + building(status.blueprint(), ru) + progress + pause));
         } else {
-            lines.add(Component.literal("Стройки сейчас нет"));
+            lines.add(Component.literal(ru ? "Стройки сейчас нет" : "No construction now"));
         }
 
         var mayor = bootstrap.economy(level.getServer()).flatMap(economy -> economy.governance().report(id));
         if (mayor.isPresent()) {
             var reasons = mayor.get().decision().reasons();
-            lines.add(Component.literal("Мэр: " + citizenName(level, mayor.get().mayor()) + (reasons.isEmpty() ? "" : " — " + reasons.getFirst())));
+            lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + PlayerText.citizen(viewer, citizenName(level, mayor.get().mayor()))
+                    + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
         }
 
         if (requests.isEmpty()) {
-            lines.add(Component.literal("Нужды ещё не посчитаны").withStyle(ChatFormatting.GRAY));
+            lines.add(Component.literal(ru ? "Нужды ещё не посчитаны" : "Needs not calculated yet").withStyle(ChatFormatting.GRAY));
         } else if (requests.get().plan().player().isEmpty()) {
-            lines.add(Component.literal("От игрока ничего не нужно: деревня справляется сама").withStyle(ChatFormatting.GREEN));
+            lines.add(Component.literal(ru ? "От игрока ничего не нужно: деревня справляется сама" : "The village needs nothing from players")
+                    .withStyle(ChatFormatting.GREEN));
         } else {
             var wanted = requests.get().plan().player().entrySet().stream().sorted(WANTED_ORDER).toList();
-            MutableComponent line = Component.literal("Деревне нужно: ").withStyle(ChatFormatting.YELLOW);
+            MutableComponent line = Component.literal(ru ? "Деревне нужно: " : "The village needs: ").withStyle(ChatFormatting.YELLOW);
             for (int index = 0; index < Math.min(MAX_PLAYER_ITEMS, wanted.size()); index++) {
                 if (index > 0) line.append(", ");
-                line.append(item(wanted.get(index).getKey())).append(" ×" + wanted.get(index).getValue());
+                line.append(item(wanted.get(index).getKey(), ru)).append(" ×" + wanted.get(index).getValue());
             }
-            if (wanted.size() > MAX_PLAYER_ITEMS) line.append(" и ещё " + (wanted.size() - MAX_PLAYER_ITEMS));
+            if (wanted.size() > MAX_PLAYER_ITEMS) line.append((ru ? " и ещё " : " and ") + (wanted.size() - MAX_PLAYER_ITEMS) + (ru ? "" : " more"));
             lines.add(line);
-            lines.add(Component.literal("Продайте это деревне: Shift+ПКМ пустой рукой по сундуку склада").withStyle(ChatFormatting.GRAY));
+            lines.add(Component.literal(ru ? "Продайте это деревне: Shift+ПКМ пустой рукой по сундуку склада"
+                    : "Sell it to the village: sneak + right-click a warehouse chest with an empty hand").withStyle(ChatFormatting.GRAY));
         }
         return lines;
     }
@@ -140,9 +147,11 @@ public final class VillageBoard {
     }
 
     /** Ключ запроса: предмет — переводимое ванильное имя, тег и категория — словами. */
-    static Component item(String key) {
-        if (key.equals("@food")) return Component.literal("еда");
-        if (key.equals("#minecraft:logs")) return Component.literal("брёвна");
+    static Component item(String key) { return item(key, true); }
+
+    static Component item(String key, boolean ru) {
+        if (key.equals("@food")) return Component.literal(ru ? "еда" : "food");
+        if (key.equals("#minecraft:logs")) return Component.literal(ru ? "брёвна" : "logs");
         if (key.startsWith("@") || key.startsWith("#")) return Component.literal(key);
         var parsed = Identifier.tryParse(key);
         if (parsed == null) return Component.literal(key);
@@ -150,10 +159,13 @@ public final class VillageBoard {
     }
 
     /** ID чертежа (с вариантом подстановки породы) → слово для игрока. */
-    static String building(String blueprint) {
+    static String building(String blueprint) { return building(blueprint, true); }
+
+    static String building(String blueprint, boolean ru) {
         String path = blueprint.substring(blueprint.indexOf(':') + 1);
         int variant = path.indexOf('.');
         if (variant >= 0) path = path.substring(0, variant);
+        if (!ru) return path.replace('_', ' ');
         return switch (path) {
             case "small_cottage" -> "дом";
             case "family_house" -> "большой дом";

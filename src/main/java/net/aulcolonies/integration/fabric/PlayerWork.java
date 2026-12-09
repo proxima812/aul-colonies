@@ -50,10 +50,11 @@ public final class PlayerWork {
         wages.put(key, blocks);
         player.setAttached(TYPE, Map.copyOf(wages));
         if (blocks % BLOCKS_PER_EMERALD == 0) {
-            VillageReputation.add(player, level, village.get(), 1, "помощь на стройке");
+            VillageReputation.add(player, level, village.get(), 1, PlayerText.t(player, "помощь на стройке", "help with construction"));
         } else {
-            player.displayClientMessage(Component.literal("«" + VillageNames.village(village.get().id()) + "»: блоков на стройке "
-                    + blocks + "; плата — у прилавка склада").withStyle(ChatFormatting.GRAY), true);
+            player.displayClientMessage(Component.literal(PlayerText.village(player, village.get().id()) + PlayerText.t(player,
+                    ": блоков на стройке " + blocks + "; плата — у прилавка склада", ": construction blocks " + blocks + "; wages at the warehouse counter"))
+                    .withStyle(ChatFormatting.GRAY), true);
         }
     }
 
@@ -74,16 +75,18 @@ public final class PlayerWork {
         }
         chest.setChanged();
         if (paid == 0) {
-            player.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id()) + "»: в этом сундуке нет изумрудов, чтобы заплатить за "
-                    + blocks + " блоков на стройке.").withStyle(ChatFormatting.YELLOW));
+            player.sendSystemMessage(Component.literal(PlayerText.village(player, village.id()) + PlayerText.t(player,
+                    ": в этом сундуке нет изумрудов, чтобы заплатить за " + blocks + " блоков на стройке.",
+                    ": no emeralds in this chest to pay for " + blocks + " construction blocks.")).withStyle(ChatFormatting.YELLOW));
             return;
         }
         var reward = new ItemStack(Items.EMERALD, paid);
         if (!player.getInventory().add(reward)) player.drop(reward, false);
         wages.put(key, blocks - paid * BLOCKS_PER_EMERALD);
         player.setAttached(TYPE, Map.copyOf(wages));
-        player.sendSystemMessage(Component.literal("«" + VillageNames.village(village.id()) + "»: плата за работу на стройке — изумрудов: " + paid
-                + "; осталось блоков в счёт: " + (blocks - paid * BLOCKS_PER_EMERALD))
+        player.sendSystemMessage(Component.literal(PlayerText.village(player, village.id()) + PlayerText.t(player,
+                ": плата за работу на стройке — изумрудов: " + paid + "; осталось блоков в счёт: " + (blocks - paid * BLOCKS_PER_EMERALD),
+                ": construction wages — emeralds: " + paid + "; blocks left on account: " + (blocks - paid * BLOCKS_PER_EMERALD)))
                 .withStyle(ChatFormatting.GREEN));
     }
 }
