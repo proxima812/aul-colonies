@@ -56,6 +56,8 @@ public final class CitizenController {
     private final net.aulcolonies.economy.WorkOrderBoard orders = new net.aulcolonies.economy.WorkOrderBoard();
     /** Поселения, которым план развития нашёл нехватку кроватей (последняя проверка); только память сессии. */
     private final Set<VillageId> housingNeeded = new HashSet<>();
+    /** Поселения, где правило кормления видит, кого и чем кормить (последний пересчёт плана запросов); только память сессии. */
+    private final Set<VillageId> feedingNeeded = new HashSet<>();
     /** Тик последнего переназначения по поселениям — защита от дёрганья ролей; только память сессии. */
     private final Map<VillageId, Long> lastReassign = new HashMap<>();
     private long tick;
@@ -103,10 +105,20 @@ public final class CitizenController {
     }
 
     /**
+     * План запросов сообщает, есть ли работа курьеру: правило кормления видит, кого кормить, и еда для этого есть в
+     * свободном остатке склада. Это спрос на курьера до следующего пересчёта.
+     */
+    public void feedingNeeded(VillageId village, boolean needed) {
+        if (needed) feedingNeeded.add(village);
+        else feedingNeeded.remove(village);
+    }
+
+    /**
      * Спрос рабочей силы поселения в порядке приоритета. Строитель — первым, когда у поселения открыта стройка или план
      * развития нашёл нехватку кроватей: без дома население не растёт. Затем лесоруб (брёвна — основной материал дома)
-     * и фермер; их спрос в волне 3 равен квотам конфигурации. Последним — ремесленник, когда на доске есть заказы
+     * и фермер; их спрос в волне 3 равен квотам конфигурации. Затем ремесленник, когда на доске есть заказы
      * изготовления поселения: базовая добыча важнее, а свободный житель для ремесла найдётся в деревне от четырёх работников.
+     * Последним — курьер, когда есть кого и чем кормить ({@link #feedingNeeded}).
      */
     List<WorkforcePlanner.Demand> demand(VillageId village) {
         var citizens = config.citizens();
@@ -115,7 +127,8 @@ public final class CitizenController {
         return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, citizens.buildersPerVillage()),
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, citizens.lumberjacksPerVillage(), citizens.lumberjacksPerVillage()),
                 new WorkforcePlanner.Demand(Profession.FARMER, citizens.farmersPerVillage(), citizens.farmersPerVillage()),
-                new WorkforcePlanner.Demand(Profession.CRAFTER, crafting ? 1 : 0, citizens.craftersPerVillage()));
+                new WorkforcePlanner.Demand(Profession.CRAFTER, crafting ? 1 : 0, citizens.craftersPerVillage()),
+                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, citizens.couriersPerVillage()));
     }
 
     public void tick(MinecraftServer server) {

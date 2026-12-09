@@ -1,5 +1,44 @@
 # Изученные решения сторонних проектов
 
+## Курьер, кормление и рост населения (A20) — 2026-12-09
+
+Изучен MineColonies `version/main`, коммит [`d31c34d`](https://github.com/ldtteam/minecolonies/tree/d31c34dce1a7d7397db862f407ac0ac6681cc99d). Снимок собран под Forge 1.20.1 ([gradle.properties](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/gradle.properties)). Ниже — только идеи и константы; код (GPL-3.0) не переносился. Всё прочитано по исходникам, в игре не проверялось.
+
+Курьер:
+
+- **Выбор задачи** — [JobDeliveryman](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/jobs/JobDeliveryman.java). Сначала личная очередь курьера. Иначе каждый запрос склада получает оценку `1 + приоритет + (размер очереди − индекс) − √(манхэттенское расстояние)`; цель в незагруженном чанке — штраф −1000. Пропущенные запросы получают +1 до потолка 14.
+- **Шкала приоритетов** — [AbstractDeliverymanRequestable](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/requestsystem/requestable/deliveryman/AbstractDeliverymanRequestable.java): здание до 10, доставки со склада 13, потолок старения 14, срочное действие игрока 15.
+- **Склад для запроса** — [DeliverymenRequestResolver](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/requestsystem/resolvers/DeliverymenRequestResolver.java): `max(расстояние / 10, 1) + длина очереди`.
+- **Пакет** — к выбранному запросу добавляются запросы с той же целью, до `1 + Adaptability / 5` (JobDeliveryman).
+- **Погрузка и выгрузка** — [EntityAIWorkDeliveryman](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkDeliveryman.java). Перед рейсом инвентарь курьера должен быть пуст, иначе он сначала сдаёт всё на склад; со склада берёт ровно нужное. Если у цели нет места, остаток остаётся у курьера и едет обратно на склад.
+- **Курьер не ест свой груз** — [BuildingDeliveryman](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingDeliveryman.java): проверка `canEat` отвергает еду текущей доставки.
+
+Кормление:
+
+- Своя шкала сытости 0–60, она падает со временем; житель идёт есть при сытости 2,5 и ниже. Флаг `justAte` после еды — защита от перекорма ([CitizenData](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/CitizenData.java), [CitizenAI](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/CitizenAI.java)).
+- Повар кладёт еду прямо в инвентарь жителя — столько, сколько закрывает недостаток сытости ([EntityAIWorkCook](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkCook.java)). Ресторан держит запас блюд и отменяет заказ, когда запас набран ([RestaurantMenuModule](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/RestaurantMenuModule.java)).
+
+Рост населения:
+
+- Ёмкость колонии — кровати жилых зданий ([CitizenManager](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/managers/CitizenManager.java), `calculateMaxCitizens`). CitizenManager создаёт только стартовых жителей.
+- Детей создаёт [ReproductionManager](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/managers/ReproductionManager.java) (`trySpawnChild`): жителей меньше ёмкости, есть свободная кровать, есть мужчина и женщина. Еда и счастье не проверяются.
+
+Что взято как идея:
+
+- Перед поездкой курьер сдаёт прежний груз — у нас еду размножения в инвентаре.
+- Неотданный груз возвращается на склад, ничего не теряется.
+- Защита от перекорма. Курьер кладёт ровно недостаток до порога и не кормит тех, кому еда не нужна. План запросов вычитает хлеб, который курьеры уже несут или зарезервировали.
+- Курьер не тратит груз на себя: перепись исключает курьеров, правило их не кормит.
+
+Что сделано иначе и почему:
+
+- **Рост — только ванильным размножением.** Нужны 12 очков еды и свободная кровать, жители не появляются из воздуха. Поэтому без свободной кровати курьер не раздаёт еду: при рождении родители съедают её раньше, чем ищется кровать ([PROFESSIONS_PLAN.md](PROFESSIONS_PLAN.md#циклы-роста)).
+- **Сытость — ванильная:** `Villager.foodLevel` плюс еда в инвентаре; своей шкалы нет. Повара и ресторана нет — еду несёт курьер.
+- **Нет очереди доставок, оценки задач и пакетов разных целей.** Поездка — одна пара жителей по `FeedingRule`, по умолчанию один курьер на поселение. Старение приоритетов — у плана запросов (A22).
+- **Груз не защищён от ванильных правил.** Груз курьера от 12 очков делает его самого готовым к размножению: `Villager.canBreed` считает еду в инвентаре. Защитить груз, как `canEat` в MineColonies, можно только меняя ванильную логику. Груз на поездку маленький и держится недолго, а учёт остаётся точным (см. ограничения в [PROFESSIONS.md](PROFESSIONS.md#курьер-и-кормление)).
+
+Неточность в наших документах исправлена: рост населения MineColonies раньше приписывался `CitizenManager` ([PROFESSIONS_PLAN.md](PROFESSIONS_PLAN.md#изученные-решения-minecolonies)).
+
 ## Старение запросов — 2026-12-09
 
 Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`:

@@ -103,7 +103,7 @@ public final class VillageDevelopment {
     }
 
     /** Все чанки квадрата территории загружены — иначе кровати посчитать нельзя. */
-    private static boolean territoryLoaded(ServerLevel level, Village village) {
+    static boolean territoryLoaded(ServerLevel level, Village village) {
         var center = village.center();
         int radius = village.radius();
         for (int chunkZ = (center.z() - radius) >> 4; chunkZ <= (center.z() + radius) >> 4; chunkZ++) {

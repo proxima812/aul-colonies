@@ -29,13 +29,14 @@ interface CitizenJob {
         villager.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
     }
 
-    /** {@code orders} — заказы работ поселений (доска сессии), по ним работает ремесленник. */
+    /** {@code orders} — заказы работ поселений (доска сессии); курьер берёт экономику сессии из {@code sites}. */
     static Optional<CitizenJob> create(Profession profession, ConstructionSites sites, WorkOrderSource orders) {
         return switch (profession) {
             case BUILDER -> Optional.of(new BuilderWork(sites));
             case LUMBERJACK -> Optional.of(new LumberjackWork(orders));
             case FARMER -> Optional.of(new FarmerWork(orders));
             case CRAFTER -> Optional.of(new CraftingWork(sites, orders));
+            case COURIER -> Optional.of(new CourierWork(sites));
             default -> Optional.empty();
         };
     }
