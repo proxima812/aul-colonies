@@ -72,6 +72,10 @@ final class VillageRequestsCommand {
                     + " тиков без полного покрытия складом, не больше +" + RequestAging.MAX_BONUS + "; запросов с надбавкой: "
                     + snapshot.get().aging().size()), false);
         }
+        if (!snapshot.get().unavailable().isEmpty()) {
+            source.sendSuccess(() -> Component.literal("добыча сейчас невозможна (запрос к игроку): " + snapshot.get().unavailable().entrySet().stream()
+                    .map(entry -> entry.getKey() + " — " + entry.getValue()).collect(Collectors.joining(", "))), false);
+        }
         if (!snapshot.get().transit().isEmpty()) {
             source.sendSuccess(() -> Component.literal("груз ремесленников (считается складом): " + snapshot.get().transit().entrySet().stream()
                     .map(entry -> entry.getKey() + " ×" + entry.getValue()).collect(Collectors.joining(", "))), false);

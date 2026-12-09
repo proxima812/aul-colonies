@@ -50,10 +50,11 @@ public final class VillageRequests {
      * который план посчитал запасом поселения (уже входит в «склад» разбивки).
      */
     public record Snapshot(long tick, int population, RequestPlanner.Plan plan, SortedMap<String, Integer> aging,
-                           SortedMap<String, Long> transit) {
+                           SortedMap<String, Long> transit, SortedMap<String, String> unavailable) {
         public Snapshot {
             aging = Collections.unmodifiableSortedMap(new TreeMap<>(aging));
             transit = Collections.unmodifiableSortedMap(new TreeMap<>(transit));
+            unavailable = Collections.unmodifiableSortedMap(new TreeMap<>(unavailable));
         }
     }
 
@@ -110,7 +111,10 @@ public final class VillageRequests {
         requests.addAll(breeding(session, level, village, report, priorities));
         long now = level.getGameTime();
         var aged = aging(village.id()).apply(requests, now);
-        var settings = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING);
+        // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
+        var unavailable = session.citizens().orders().unavailable(village.id(), now);
+        var settings = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
+                Profession.SMELTER, unavailable.keySet());
         // Груз начатых партий ремесленников — запас поселения: он уже взят со склада или изготовлен и вернётся туда.
         var transit = new TreeMap<>(CraftingWork.inTransit(report.ledger(), now));
         SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> transit.merge(item, count, Long::sum));
@@ -119,7 +123,7 @@ public final class VillageRequests {
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         session.citizens().orders().publish(village.id(), SOURCE, plan.orders());
         afterPublish(session, village, report.ledger(), plan, now);
-        var snapshot = new Snapshot(now, report.population(), plan, aged.bonuses(), transit);
+        var snapshot = new Snapshot(now, report.population(), plan, aged.bonuses(), transit, unavailable);
         plans.put(village.id(), snapshot);
         stale.remove(village.id());
         return Optional.of(snapshot);

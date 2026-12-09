@@ -116,7 +116,11 @@ final class LumberjackWork implements CitizenJob {
         }
         var tree = mayHarvest && !species.isEmpty() ? findTree(level, villager.blockPosition(), village, species) : null;
         if (tree != null) { target = tree; walk.start(level); stage = Stage.WALK_TO_TREE; return; }
-        if (mayHarvest && !open.isEmpty()) idle = noTrees(open);
+        if (mayHarvest && !open.isEmpty()) {
+            idle = noTrees(open);
+            // Деревьев для заказов нет: план на время отдаст эти брёвна игроку (A30).
+            for (var order : open) orders.unavailable(village.id(), order.item(), "нет деревьев", now);
+        }
         if (delivery.needed(villager, 1)) startDeposit(level, villager, village, warehouses);
     }
 

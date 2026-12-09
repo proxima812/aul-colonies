@@ -35,4 +35,11 @@ public interface WorkOrderSource {
      * заявления и смена приоритета номер не меняют. 0, если заказа нет или источник не ведёт номера.
      */
     default long declaredAt(VillageId village, String orderId) { return 0; }
+
+    /**
+     * Работник сообщает, что заказ на {@code item} сейчас не выполнить: нет деревьев нужной породы, овец, семян, места для
+     * карьера или нужного в нём (A30). План на время ({@code WorkOrderBoard.UNAVAILABLE_TICKS}) перестаёт ждать этот
+     * предмет от добычи и показывает его как запрос к игроку. У источника без учёта — ничего.
+     */
+    default void unavailable(VillageId village, ItemSpec item, String reason, long now) {}
 }

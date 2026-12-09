@@ -102,6 +102,16 @@ class WorkOrderBoardTest {
                 "minecraft:oak_planks", reason);
     }
 
+    /** A30: отметка «не добыть» действует игровой день и только в своём поселении. */
+    @Test void unavailableMarksExpireAfterADay() {
+        var board = new WorkOrderBoard();
+        board.unavailable(VILLAGE, ItemSpec.item("minecraft:sand"), "в карьере нет", 100);
+        assertEquals(java.util.Map.of("minecraft:sand", "в карьере нет"), board.unavailable(VILLAGE, 100 + WorkOrderBoard.UNAVAILABLE_TICKS - 1));
+        assertTrue(board.unavailable(VILLAGE, 100 + WorkOrderBoard.UNAVAILABLE_TICKS).isEmpty());
+        assertTrue(board.unavailable(OTHER, 0).isEmpty());
+        assertTrue(WorkOrderSource.EMPTY.managed(VILLAGE) == false);
+    }
+
     @Test void recipeNormalizesIngredients() {
         var ingredient = new Recipe.Ingredient(List.of("minecraft:spruce_log", "minecraft:spruce_wood", "minecraft:spruce_log"), 1);
         assertEquals(List.of("minecraft:spruce_log", "minecraft:spruce_wood"), ingredient.items());

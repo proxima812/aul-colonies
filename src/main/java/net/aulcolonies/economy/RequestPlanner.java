@@ -63,9 +63,23 @@ public final class RequestPlanner {
      * Неизменное окружение плана; {@code crafter} — профессия заказов изготовления на верстаке, {@code smelter} — заказов
      * печи ({@link Recipe.Station}).
      */
-    public record Settings(RecipeBook recipes, ProducerCatalog producers, ItemCatalog catalog, Profession crafter, Profession smelter) {
+    public record Settings(RecipeBook recipes, ProducerCatalog producers, ItemCatalog catalog, Profession crafter, Profession smelter,
+                           Set<String> unavailable) {
         public Settings(RecipeBook recipes, ProducerCatalog producers, ItemCatalog catalog, Profession crafter) {
-            this(recipes, producers, catalog, crafter, Profession.SMELTER);
+            this(recipes, producers, catalog, crafter, Profession.SMELTER, Set.of());
+        }
+
+        public Settings(RecipeBook recipes, ProducerCatalog producers, ItemCatalog catalog, Profession crafter, Profession smelter) {
+            this(recipes, producers, catalog, crafter, smelter, Set.of());
+        }
+
+        /**
+         * Профессия, которая добудет запрошенное; пусто, если такой нет или работник сообщил, что сейчас этого не добыть
+         * ({@code unavailable} — ключи предметов, A30): тогда план отдаёт запрос игроку.
+         */
+        public java.util.Optional<Profession> producer(ItemSpec spec) {
+            if (unavailable.contains(spec.key())) return java.util.Optional.empty();
+            return producers.producer(spec, catalog);
         }
 
         public Settings {
@@ -74,6 +88,7 @@ public final class RequestPlanner {
             Objects.requireNonNull(catalog, "catalog");
             Objects.requireNonNull(crafter, "crafter");
             Objects.requireNonNull(smelter, "smelter");
+            unavailable = Set.copyOf(Objects.requireNonNull(unavailable, "unavailable"));
         }
 
         /** Профессия заказов рецепта по его станку. */
@@ -202,7 +217,7 @@ public final class RequestPlanner {
                     return new Resolution(request, stock, Optional.of(craft), Optional.empty(), 0, 0);
                 }
             }
-            var producer = settings.producers().producer(spec, settings.catalog());
+            var producer = settings.producer(spec);
             if (producer.isPresent()) {
                 draft(mineOrderId(producer.get(), spec), producer.get(), spec, "").add(rest, request.requester(), request.priority());
                 return new Resolution(request, stock, Optional.empty(), producer, rest, 0);
@@ -300,7 +315,7 @@ public final class RequestPlanner {
         }
 
         private boolean mineable(String item) {
-            return settings.producers().producer(ItemSpec.item(item), settings.catalog()).isPresent();
+            return settings.producer(ItemSpec.item(item)).isPresent();
         }
 
         /** Рецепты точного предмета по ID; записи с другим выходом пропускаются. */

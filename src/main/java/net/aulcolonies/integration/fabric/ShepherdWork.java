@@ -95,6 +95,8 @@ final class ShepherdWork implements CitizenJob {
         if (sheep == null) {
             if (delivery.needed(villager, 1) && startDeposit(level, villager, village, warehouses)) return;
             reason = "нет овец для заказа " + open.getFirst().item().key();
+            // План на время отдаст эту шерсть игроку (A30).
+            for (var order : open) orders.unavailable(village.id(), order.item(), "нет овец", now);
             return;
         }
         reason = "";

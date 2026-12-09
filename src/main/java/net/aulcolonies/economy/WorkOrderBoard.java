@@ -26,6 +26,14 @@ public final class WorkOrderBoard implements WorkOrderSource {
     private final Map<VillageId, Map<String, Long>> declared = new HashMap<>();
     /** Номер последней публикации на доске (всех поселений и источников). */
     private long revision;
+    /** Сколько тиков план не ждёт от добычи предмет, о котором работник сообщил «не добыть» (A30): игровой день. */
+    public static final long UNAVAILABLE_TICKS = 24_000;
+
+    /** Отметка «не добыть»: причина и тик, до которого она действует. */
+    private record Mark(String reason, long until) {}
+
+    /** Поселение → ключ предмета → отметка «не добыть». */
+    private final Map<VillageId, Map<String, Mark>> unavailable = new HashMap<>();
 
     /**
      * Заменяет заказы источника {@code source} в поселении; пустой список тоже делает поселение управляемым.
@@ -59,6 +67,25 @@ public final class WorkOrderBoard implements WorkOrderSource {
     public void clear(VillageId village) {
         published.remove(village);
         declared.remove(village);
+        unavailable.remove(village);
+    }
+
+    @Override
+    public void unavailable(VillageId village, ItemSpec item, String reason, long now) {
+        Objects.requireNonNull(village, "village");
+        Objects.requireNonNull(item, "item");
+        unavailable.computeIfAbsent(village, ignored -> new TreeMap<>()).put(item.key(), new Mark(Objects.requireNonNull(reason, "reason"),
+                now + UNAVAILABLE_TICKS));
+    }
+
+    /** Что работники поселения сейчас не могут добыть: ключ предмета → причина; истёкшие отметки забываются. */
+    public java.util.SortedMap<String, String> unavailable(VillageId village, long now) {
+        var marks = unavailable.get(village);
+        var result = new TreeMap<String, String>();
+        if (marks == null) return result;
+        marks.values().removeIf(mark -> mark.until() <= now);
+        marks.forEach((key, mark) -> result.put(key, mark.reason()));
+        return result;
     }
 
     @Override

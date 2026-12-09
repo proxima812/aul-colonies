@@ -359,6 +359,15 @@ class RequestPlannerTest {
         assertEquals("need:wood/#minecraft:logs", NeedPolicy.norms(0, PriorityTable.DEFAULTS).getFirst().id());
     }
 
+    /** A30: работник сообщил, что булыжник сейчас не добыть, — план отдаёт его игроку, а не каменотёсу. */
+    @Test void unavailableProductionGoesToThePlayer() {
+        var settings = new RequestPlanner.Settings(RecipeBook.EMPTY, ProducerCatalog.DEFAULT, CATALOG, CRAFTER, Profession.SMELTER,
+                Set.of("minecraft:cobblestone"));
+        var result = RequestPlanner.plan(List.of(build("minecraft:cobblestone", 20)), Map.of(), new ReservationLedger(), settings);
+        assertEquals(Map.of("minecraft:cobblestone", 20L), result.player());
+        assertTrue(result.orders().isEmpty(), "No quarry order while cobblestone is reported unavailable");
+    }
+
     @Test void producerCatalogMatchesExactItemsTagsAndCategories() {
         var producers = ProducerCatalog.DEFAULT;
         assertTrue(producers.produces(Profession.LUMBERJACK, ItemSpec.item("minecraft:spruce_log"), CATALOG));

@@ -60,6 +60,16 @@ final class QuarryWork implements CitizenJob {
             Blocks.SAND, Blocks.RED_SAND, Blocks.GRAVEL, Blocks.CLAY, Blocks.SANDSTONE, Blocks.RED_SANDSTONE, Blocks.TERRACOTTA,
             Blocks.SNOW_BLOCK);
 
+    /**
+     * Из каких блоков карьера получается заказанное (A30): если таких блоков в оставшейся выемке нет, каменотёс сообщает,
+     * что заказ не добыть, и план отдаёт его игроку. Камень даёт булыжник, остальное — само себя.
+     */
+    private static final Map<String, Set<Block>> SOURCES = Map.of(
+            "minecraft:cobblestone", Set.of(Blocks.STONE, Blocks.COBBLESTONE),
+            "minecraft:sand", Set.of(Blocks.SAND),
+            "minecraft:gravel", Set.of(Blocks.GRAVEL),
+            "minecraft:clay_ball", Set.of(Blocks.CLAY));
+
     /** Карьеры поселений: место выбирается один раз за сессию. */
     private static final Map<VillageId, QuarryPit> SITES = new HashMap<>();
     /** Колонки, которые нельзя копать дальше (вода или лава рядом): поселение → упакованные x/z. */
@@ -117,13 +127,28 @@ final class QuarryWork implements CitizenJob {
         if (pit == null) {
             pit = select(level, village).orElse(null);
             if (pit == null) {
+                for (var order : open) orders.unavailable(village.id(), order.item(), "нет места для карьера", now);
                 waitFor(now, "нет места для карьера", Stage.SEARCH);
                 return;
             }
             SITES.put(village.id(), pit);
         }
+        // Заказанного нет в оставшейся выемке: план на время отдаст его игроку; копать ради него бесполезно.
+        var present = present(level, village, pit);
+        boolean useful = false;
+        for (var order : open) {
+            var sources = order.item().exact() ? SOURCES.get(order.item().id()) : null;
+            if (sources == null || present.contains(order.item().id())) useful = true;
+            else orders.unavailable(village.id(), order.item(), "в карьере нет", now);
+        }
+        if (!useful) {
+            if (delivery.needed(villager, 1) && startDeposit(level, villager, village, warehouses)) return;
+            reason = "в карьере нет заказанного";
+            return;
+        }
         var next = next(level, village, pit);
         if (next == null) {
+            for (var order : open) orders.unavailable(village.id(), order.item(), "карьер выработан", now);
             if (delivery.needed(villager, 1) && startDeposit(level, villager, village, warehouses)) return;
             reason = "карьер выработан";
             return;
@@ -163,6 +188,25 @@ final class QuarryWork implements CitizenJob {
             }
         }
         return null;
+    }
+
+    /** Предметы из {@link #SOURCES}, блоки-источники которых остались в выемке (без колонок у воды). */
+    private static Set<String> present(ServerLevel level, Village village, QuarryPit pit) {
+        var blocked = BLOCKED.getOrDefault(village.id(), Set.of());
+        var result = new HashSet<String>();
+        var cursor = new BlockPos.MutableBlockPos();
+        for (int k = 0; k < pit.depth() && result.size() < SOURCES.size(); k++) {
+            for (var column : pit.layer(k)) {
+                if (blocked.contains(BlockPos.asLong(column.x(), 0, column.z()))) continue;
+                for (int y = pit.top(); y >= column.floor(); y--) {
+                    cursor.set(column.x(), y, column.z());
+                    if (!level.isLoaded(cursor)) continue;
+                    var block = level.getBlockState(cursor).getBlock();
+                    SOURCES.forEach((item, sources) -> { if (sources.contains(block)) result.add(item); });
+                }
+            }
+        }
+        return result;
     }
 
     private void walkTo(ServerLevel level, Villager villager, long now) {
