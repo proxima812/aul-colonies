@@ -184,6 +184,11 @@ public final class VillageRequests {
             golem = stock.getOrDefault(GuardWork.IRON_BLOCK, 0L) >= net.aulcolonies.citizen.GolemRule.IRON_BLOCKS
                     && stock.getOrDefault(GuardWork.PUMPKIN, 0L) >= 1;
         }
+        // Квота стражников 0 — освещение выключено: факелы никто не поставит, склад под них не копится.
+        if (session.config().citizens().guardsPerVillage() <= 0) {
+            session.citizens().lightingNeeded(village.id(), false);
+            return result;
+        }
         var spots = LightingSurvey.darkSpots(level, village, GuardWork.SEARCH_LIMIT);
         if (spots.isEmpty()) {
             session.citizens().lightingNeeded(village.id(), golem);
