@@ -33,8 +33,8 @@ import java.util.Set;
 
 /**
  * Рабочий цикл каменотёса (A28) по заказам {@code QUARRYMAN}: котлован карьера ({@link QuarryPit}) у края поселения
- * снимается слоями сверху вниз, каждый блок даёт настоящие drops по таблице лута без инструмента (как у строителя:
- * камень — булыжник), добытое сдаётся на склад. Без заказов (или в неуправляемом поселении) каменотёс не копает.
+ * снимается слоями сверху вниз настоящей киркой со склада (износ — единица за блок), каждый блок даёт настоящие drops
+ * по таблице лута (камень — булыжник), добытое сдаётся на склад. Без заказов (или в неуправляемом поселении) каменотёс не копает.
  *
  * <p>Место карьера — ровная (перепад верха не больше блока) естественная земля {@link #SIZE}×{@link #SIZE} в кольце
  * вокруг ядра поселения, в загруженных чанках, без жидкостей рядом, вне открытых строек; выбирается при первой нужде и
@@ -76,7 +76,7 @@ final class QuarryWork implements CitizenJob {
     /** Колонки, которые нельзя копать дальше (вода или лава рядом): поселение → упакованные x/z. */
     private static final Map<VillageId, Set<Long>> BLOCKED = new HashMap<>();
 
-    private enum Stage { SEARCH, WALK, DIG, DEPOSIT, WAIT }
+    private enum Stage { SEARCH, TOOL, WALK, DIG, DEPOSIT, WAIT }
 
     private final WorkOrderSource orders;
     private Stage stage = Stage.SEARCH;
@@ -90,7 +90,12 @@ final class QuarryWork implements CitizenJob {
     private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> dug.contains(stack.getItem()), stack -> 0);
     private final WalkProgress walk = new WalkProgress();
 
-    QuarryWork(WorkOrderSource orders) {
+    private final ConstructionSites sites;
+    /** Настоящая кирка (2026-12-09): без неё каменотёс не копает, каждый блок изнашивает её на единицу. */
+    private final ToolSupply pickaxe = new ToolSupply(ToolSupply.Kind.PICKAXE);
+
+    QuarryWork(ConstructionSites sites, WorkOrderSource orders) {
+        this.sites = sites;
         this.orders = orders;
     }
 
@@ -102,6 +107,13 @@ final class QuarryWork implements CitizenJob {
         switch (stage) {
             case WAIT -> { if (now >= retryAt) { stage = resume; reason = ""; } }
             case SEARCH -> search(level, villager, village, warehouses, now);
+            case TOOL -> {
+                switch (pickaxe.tick(level, villager, village, warehouses)) {
+                    case WALKING -> {}
+                    case TOOK -> { stage = Stage.SEARCH; timer = 0; }
+                    case MISSING -> waitFor(now, "не удалось взять кирку", Stage.SEARCH);
+                }
+            }
             case WALK -> walkTo(level, villager, now);
             case DIG -> dig(level, villager, village, warehouses, now);
             case DEPOSIT -> deposit(level, villager, village, warehouses, now);
@@ -122,6 +134,18 @@ final class QuarryWork implements CitizenJob {
         }
         if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) {
             waitFor(now, "mob_griefing=false: копать нельзя", Stage.SEARCH);
+            return;
+        }
+        if (pickaxe.held(villager).isEmpty()) {
+            var economy = sites.economy();
+            if (economy != null && pickaxe.start(level, villager, village, warehouses, economy.ledger(village.id()), blacklist.keySet())) {
+                stage = Stage.TOOL;
+                return;
+            }
+            if (delivery.needed(villager, 1) && startDeposit(level, villager, village, warehouses)) return;
+            reason = "нет кирки";
+            // Без кирки копать нечем: план на время отдаст заказанное игроку и попросит кирку (A30).
+            for (var order : open) orders.unavailable(village.id(), order.item(), ToolSupply.Kind.PICKAXE.missing, now);
             return;
         }
         var pit = site(level, village);
@@ -232,12 +256,19 @@ final class QuarryWork implements CitizenJob {
         }
         CitizenJob.look(villager, target);
         if (--timer > 0) return;
-        var drops = Block.getDrops(state, level, target, null, villager, ItemStack.EMPTY);
+        var tool = pickaxe.held(villager);
+        if (tool.isEmpty()) {
+            target = null;
+            stage = Stage.SEARCH;
+            return;
+        }
+        var drops = Block.getDrops(state, level, target, null, villager, tool);
         if (!fits(villager.getInventory(), drops)) {
             if (!startDeposit(level, villager, village, warehouses)) waitFor(now, "инвентарь полон, склад недоступен", Stage.SEARCH);
             return;
         }
         level.destroyBlock(target, false, villager);
+        ToolSupply.wear(level, villager, tool);
         for (var drop : drops) {
             dug.add(drop.getItem());
             var rest = villager.getInventory().addItem(drop);
@@ -438,6 +469,7 @@ final class QuarryWork implements CitizenJob {
     public void release(Villager villager) {
         target = null;
         delivery.clear();
+        pickaxe.release();
         stage = Stage.SEARCH;
         CitizenJob.super.release(villager);
     }

@@ -125,9 +125,10 @@ public final class VillageRequests {
         requests.addAll(breeding(session, level, village, report, priorities));
         requests.addAll(lighting(session, level, village, report, priorities));
         long now = level.getGameTime();
-        var aged = aging(village.id()).apply(requests, now);
         // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
         var unavailable = session.citizens().orders().unavailable(village.id(), now);
+        requests.addAll(tools(level, village, report, priorities, unavailable));
+        var aged = aging(village.id()).apply(requests, now);
         // Рецепты печи — только если на территории есть печь (A31); иначе плавка недоступна, и план её не заказывает.
         boolean furnace = SmelterWork.anyFurnace(level, village);
         var recipes = furnace ? economy.recipes() : RecipeBook.only(economy.recipes(), Recipe.Station.CRAFTING);
@@ -174,6 +175,36 @@ public final class VillageRequests {
                 .anyMatch(villager -> villager.getInventory().hasAnyOf(java.util.Set.of(net.minecraft.world.item.Items.TORCH)));
         session.citizens().lightingNeeded(village.id(), stocked > 0 || carried);
         return List.of(NeedPolicy.lighting(Math.min(GuardWork.BATCH, spots.size()), priorities));
+    }
+
+    /** Кому какой инструмент нужен: каменотёсу — кирка, пастуху — ножницы, лесорубу — топор. */
+    private static final Map<Profession, ToolSupply.Kind> TOOLS = Map.of(
+            Profession.QUARRYMAN, ToolSupply.Kind.PICKAXE, Profession.SHEPHERD, ToolSupply.Kind.SHEARS, Profession.LUMBERJACK, ToolSupply.Kind.AXE);
+
+    /**
+     * Инструменты (2026-12-09): норма запаса инструмента вида — по одному на работника этой профессии без инструмента, минус
+     * подходящие инструменты на складе. Кирка и ножницы нужны и тогда, когда работы нет из-за их отсутствия (отметка A30
+     * «нет кирки»): иначе без заказов не было бы и работника, и кирки. Заказывается каменный вариант, если на складе есть
+     * булыжник, иначе деревянный; ножницы — из железа.
+     */
+    private static List<Request> tools(ServerLevel level, Village village, VillageEconomy.Report report, PriorityTable priorities,
+                                       SortedMap<String, String> unavailable) {
+        var stock = VillageEconomy.stockById(report.stock());
+        var lacking = new java.util.EnumMap<ToolSupply.Kind, Integer>(ToolSupply.Kind.class);
+        for (var villager : CitizenController.residents(level, village)) {
+            var kind = CitizenRoles.get(villager).map(TOOLS::get).orElse(null);
+            if (kind != null && ToolSupply.held(villager, kind).isEmpty()) lacking.merge(kind, 1, Integer::sum);
+        }
+        for (var kind : ToolSupply.Kind.values()) {
+            if (unavailable.containsValue(kind.missing)) lacking.merge(kind, 1, Math::max);
+        }
+        var result = new ArrayList<Request>();
+        lacking.forEach((kind, count) -> {
+            long stocked = stock.entrySet().stream().filter(entry -> kind.matches(entry.getKey())).mapToLong(Map.Entry::getValue).sum();
+            long missing = count - stocked;
+            if (missing > 0) result.add(NeedPolicy.tool(kind.name().toLowerCase(java.util.Locale.ROOT), kind.order(stock), missing, priorities));
+        });
+        return result;
     }
 
     /**

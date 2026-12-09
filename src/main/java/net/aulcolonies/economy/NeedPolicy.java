@@ -40,6 +40,14 @@ public final class NeedPolicy {
 
     private NeedPolicy() {}
 
+    /** Норма запаса инструмента: {@code need:tools/<вид>}, точный предмет, приоритет категории стройки. */
+    public static Request tool(String kind, String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Tool norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "tools/" + kind, NeedKind.CONSTRUCTION, ItemSpec.item(item), count,
+                priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма запаса факелов для освещения: {@code count} штук, приоритет категории стройки. */
     public static Request lighting(long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");

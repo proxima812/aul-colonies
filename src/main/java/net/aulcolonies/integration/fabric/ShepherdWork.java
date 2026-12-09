@@ -32,8 +32,10 @@ import java.util.UUID;
  * Рабочий цикл пастуха (A29) по заказам {@code SHEPHERD}: найти на территории (и в {@link #MARGIN} блоках вокруг) взрослую
  * нестриженую овцу, шерсть которой нужна заказам, → подойти → остричь ванильной стрижкой ({@link Sheep#shear}: настоящая
  * таблица лута, овца остаётся живой и обрастает, поедая траву) → собрать выпавшую шерсть в инвентарь → сдать на склад.
- * Без заказов пастух не стрижёт. Ножницы не нужны и не изнашиваются (как кирка каменотёсу) — упрощение до запросов
- * инструментов. При {@code mob_griefing=false} работа стоит. Работает днём. Серверный поток.
+ * Без заказов пастух не стрижёт. При {@code mob_griefing=false} работа стоит. Работает днём. Серверный поток.
+ *
+ * <p>С 2026-12-09 ножницы настоящие ({@link ToolSupply}): пастух берёт их со склада, каждая стрижка изнашивает их на единицу;
+ * без ножниц на складе заказы шерсти на время отдаются игроку, а план просит ножницы.
  */
 final class ShepherdWork implements CitizenJob {
     static final int MARGIN = 24;
@@ -43,7 +45,7 @@ final class ShepherdWork implements CitizenJob {
     private static final int UNREACHABLE_RETRY = 400;
     private static final int WALK_TIMEOUT = 400;
 
-    private enum Stage { SEARCH, WALK, DEPOSIT, WAIT }
+    private enum Stage { SEARCH, TOOL, WALK, DEPOSIT, WAIT }
 
     private final WorkOrderSource orders;
     private Stage stage = Stage.SEARCH;
@@ -58,7 +60,11 @@ final class ShepherdWork implements CitizenJob {
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> sheared.contains(stack.getItem()), stack -> 0);
 
-    ShepherdWork(WorkOrderSource orders) {
+    private final ConstructionSites sites;
+    private final ToolSupply shears = new ToolSupply(ToolSupply.Kind.SHEARS);
+
+    ShepherdWork(ConstructionSites sites, WorkOrderSource orders) {
+        this.sites = sites;
         this.orders = orders;
     }
 
@@ -71,6 +77,13 @@ final class ShepherdWork implements CitizenJob {
         switch (stage) {
             case WAIT -> { if (now >= retryAt) { stage = resume; reason = ""; } }
             case SEARCH -> search(level, villager, village, warehouses, now);
+            case TOOL -> {
+                switch (shears.tick(level, villager, village, warehouses)) {
+                    case WALKING -> {}
+                    case TOOK -> { stage = Stage.SEARCH; timer = 0; }
+                    case MISSING -> waitFor(now, "не удалось взять ножницы", Stage.SEARCH);
+                }
+            }
             case WALK -> walkAndShear(level, villager, now);
             case DEPOSIT -> deposit(level, villager, village, warehouses, now);
         }
@@ -89,6 +102,18 @@ final class ShepherdWork implements CitizenJob {
         }
         if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) {
             waitFor(now, "mob_griefing=false: стричь нельзя", Stage.SEARCH);
+            return;
+        }
+        if (shears.held(villager).isEmpty()) {
+            var economy = sites.economy();
+            if (economy != null && shears.start(level, villager, village, warehouses, economy.ledger(village.id()), blacklist.keySet())) {
+                stage = Stage.TOOL;
+                return;
+            }
+            if (delivery.needed(villager, 1) && startDeposit(level, villager, village, warehouses)) return;
+            reason = "нет ножниц";
+            // Без ножниц стричь нечем: план на время отдаст шерсть игроку и попросит ножницы (A30).
+            for (var order : open) orders.unavailable(village.id(), order.item(), ToolSupply.Kind.SHEARS.missing, now);
             return;
         }
         var sheep = nearest(level, village, villager, open);
@@ -152,7 +177,14 @@ final class ShepherdWork implements CitizenJob {
         }
         CitizenJob.look(villager, sheep.blockPosition());
         // Ванильная стрижка: таблица лута овцы, звук, овца острижена и обрастёт сама. Выпавшую шерсть пастух подбирает.
-        sheep.shear(level, SoundSource.NEUTRAL, new ItemStack(Items.SHEARS));
+        var tool = shears.held(villager);
+        if (tool.isEmpty()) {
+            target = null;
+            stage = Stage.SEARCH;
+            return;
+        }
+        sheep.shear(level, SoundSource.NEUTRAL, tool);
+        ToolSupply.wear(level, villager, tool);
         villager.swing(InteractionHand.MAIN_HAND);
         collect(level, villager, sheep);
         target = null;
@@ -232,6 +264,7 @@ final class ShepherdWork implements CitizenJob {
     public void release(Villager villager) {
         target = null;
         delivery.clear();
+        shears.release();
         stage = Stage.SEARCH;
         CitizenJob.super.release(villager);
     }

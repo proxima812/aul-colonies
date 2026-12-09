@@ -66,7 +66,9 @@ final class LumberjackWork implements CitizenJob {
     /** Глубина поиска ствола под верхом колонки (крона высокого дерева). */
     private static final int FOREST_DEPTH = 32;
 
-    private enum Stage { SEARCH, WALK_TO_TREE, CHOP, WALK_TO_CHEST, WALK_TO_FOREST }
+    private enum Stage { SEARCH, WALK_TO_TREE, CHOP, WALK_TO_CHEST, WALK_TO_FOREST, TOOL }
+    /** Как часто лесоруб без топора проверяет, не появился ли топор на складе. */
+    private static final int AXE_RETRY = 1200;
 
     private final WorkOrderSource orders;
     private Stage stage = Stage.SEARCH;
@@ -83,7 +85,13 @@ final class LumberjackWork implements CitizenJob {
     private final WarehouseDelivery delivery = new WarehouseDelivery(LumberjackWork::isCargo,
             stack -> stack.is(ItemTags.SAPLINGS) ? KEEP_SAPLINGS : 0);
 
-    LumberjackWork(WorkOrderSource orders) {
+    private final ConstructionSites sites;
+    /** Топор (2026-12-09) необязателен: с ним рубка вдвое быстрее, каждое бревно изнашивает его на единицу. */
+    private final ToolSupply axe = new ToolSupply(ToolSupply.Kind.AXE);
+    private long axeRetryAt;
+
+    LumberjackWork(ConstructionSites sites, WorkOrderSource orders) {
+        this.sites = sites;
         this.orders = Objects.requireNonNull(orders, "orders");
     }
 
@@ -104,6 +112,9 @@ final class LumberjackWork implements CitizenJob {
             case CHOP -> chop(level, villager);
             case WALK_TO_CHEST -> walkToChest(level, villager, village, warehouses);
             case WALK_TO_FOREST -> walkToForest(level, villager);
+            case TOOL -> {
+                if (axe.tick(level, villager, village, warehouses) != ToolSupply.Result.WALKING) { cooldown = 0; stage = Stage.SEARCH; }
+            }
         }
     }
 
@@ -114,6 +125,13 @@ final class LumberjackWork implements CitizenJob {
         blacklist.values().removeIf(until -> until < now);
         idle = null;
         if (delivery.needed(villager, DEPOSIT_LOGS)) { startDeposit(level, villager, village, warehouses); return; }
+        if (sites != null && sites.economy() != null && now >= axeRetryAt && axe.held(villager).isEmpty()) {
+            axeRetryAt = now + AXE_RETRY;
+            if (axe.start(level, villager, village, warehouses, sites.economy().ledger(village.id()), blacklist.keySet())) {
+                stage = Stage.TOOL;
+                return;
+            }
+        }
         List<Predicate<String>> species = List.of(id -> true);
         List<WorkOrder> open = List.of();
         if (orders.managed(village.id())) {
@@ -195,9 +213,20 @@ final class LumberjackWork implements CitizenJob {
         return best;
     }
 
+    /** Снимает цели и резерв похода за топором; взятый топор остаётся у жителя (при смене роли его сдаст общий шаг). */
+    @Override
+    public void release(Villager villager) {
+        CitizenJob.super.release(villager);
+        axe.release();
+    }
+
     private void walkToTree(ServerLevel level, Villager villager) {
         if (!isTreeBase(level, target)) { stage = Stage.SEARCH; return; }
-        if (CitizenJob.close(villager, target, 3.0)) { timer = CHOP_TICKS; stage = Stage.CHOP; return; }
+        if (CitizenJob.close(villager, target, 3.0)) {
+            timer = axe.held(villager).isEmpty() ? CHOP_TICKS : CHOP_TICKS / 2;
+            stage = Stage.CHOP;
+            return;
+        }
         if (walk.failed(level, villager, target)) { release(villager); giveUp(level, target); return; }
         CitizenJob.walk(villager, target, 1);
     }
@@ -393,7 +422,10 @@ final class LumberjackWork implements CitizenJob {
                 }
             }
         }
-        for (var pos : logs) harvest(level, villager, pos);
+        for (var pos : logs) {
+            harvest(level, villager, pos);
+            ToolSupply.wear(level, villager, ToolSupply.held(villager, ToolSupply.Kind.AXE));
+        }
         for (var pos : leaves) harvest(level, villager, pos);
         return true;
     }
