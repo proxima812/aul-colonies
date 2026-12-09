@@ -72,6 +72,10 @@ final class VillageRequestsCommand {
                     + " тиков без полного покрытия складом, не больше +" + RequestAging.MAX_BONUS + "; запросов с надбавкой: "
                     + snapshot.get().aging().size()), false);
         }
+        if (!snapshot.get().transit().isEmpty()) {
+            source.sendSuccess(() -> Component.literal("груз ремесленников (считается складом): " + snapshot.get().transit().entrySet().stream()
+                    .map(entry -> entry.getKey() + " ×" + entry.getValue()).collect(Collectors.joining(", "))), false);
+        }
         var lines = new ArrayList<String>();
         for (var resolution : plan.requests()) describe(lines, resolution, 0, snapshot.get().aging());
         for (var line : lines.subList(0, Math.min(MAX_LINES, lines.size()))) source.sendSuccess(() -> Component.literal(line), false);
