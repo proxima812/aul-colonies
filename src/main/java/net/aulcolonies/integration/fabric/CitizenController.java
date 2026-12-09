@@ -60,6 +60,8 @@ public final class CitizenController {
     private final Map<VillageId, Integer> feedingNeeded = new HashMap<>();
     /** Есть тёмные места и факелы для них (план запросов, освещение): спрос на стражника. */
     private final Set<VillageId> lightingNeeded = new HashSet<>();
+    /** Поселению без колокола у центра есть что вешать (колокол на складе или у строителя): спрос на строителя. */
+    private final Set<VillageId> bellNeeded = new HashSet<>();
     /** Есть сделка с соседней деревней (P9): спрос на торговца. */
     private final Set<VillageId> tradeNeeded = new HashSet<>();
     /** Тик последнего переназначения по поселениям — защита от дёрганья ролей; только память сессии. */
@@ -133,6 +135,12 @@ public final class CitizenController {
         else tradeNeeded.remove(village);
     }
 
+    /** План запросов сообщает, есть ли что вешать у центра без колокола: колокол на складе или в руках строителя. */
+    public void bellNeeded(VillageId village, boolean needed) {
+        if (needed) bellNeeded.add(village);
+        else bellNeeded.remove(village);
+    }
+
     /** План запросов сообщает, нужен ли стражник: тёмные места на территории и факелы на складе или в руках. */
     public void lightingNeeded(VillageId village, boolean needed) {
         if (needed) lightingNeeded.add(village);
@@ -163,7 +171,8 @@ public final class CitizenController {
         boolean managed = orders.managed(village);
         var open = constructions.open(village);
         // R4/R5: каждой открытой стройке — по строителю на каждые сто оставшихся шагов; нужде в доме без стройки — один.
-        int builders = !open.isEmpty() ? open.stream().mapToInt(BuildSite::buildersWanted).sum() : housingNeeded.contains(village) ? 1 : 0;
+        int builders = !open.isEmpty() ? open.stream().mapToInt(BuildSite::buildersWanted).sum()
+                : housingNeeded.contains(village) || bellNeeded.contains(village) ? 1 : 0;
         int lumberjacks = WorkforcePlanner.quota(quotas.lumberjacksPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
         int farmers = WorkforcePlanner.quota(quotas.farmersPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
         return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builders, worker(quotas.buildersPerVillage(), adults)),

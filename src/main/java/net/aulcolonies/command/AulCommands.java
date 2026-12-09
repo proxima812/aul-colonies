@@ -103,6 +103,7 @@ public final class AulCommands {
                                         StringArgumentType.getString(context, "candidate")))))
                 .then(Commands.literal("candidate")
                         .executes(context -> VillageElections.candidate(context.getSource().getPlayerOrException(), bootstrap)))
+                .then(MayorCommand.node(bootstrap))
                 .then(BuildCommands.node(bootstrap))
                 .then(BlueprintCommands.node())
                 .then(net.aulcolonies.integration.fabric.PlayerHousing.node(bootstrap))
@@ -146,7 +147,7 @@ public final class AulCommands {
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul vote [имя] и /aul candidate — выборы мэра. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul vote [имя] и /aul candidate — выборы мэра, /aul mayor [priority|plan] — полномочия избранного игрока-мэра на территории своей деревни. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 

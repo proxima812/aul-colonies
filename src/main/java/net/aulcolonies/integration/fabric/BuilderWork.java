@@ -33,7 +33,8 @@ import java.util.SequencedMap;
  * за {@link #ACTION_TICKS} тиков → по завершении отнести остаток на склад. Предметы не создаются: каждый блок
  * стоит столько, сколько считает {@code MaterialList}. Нехватка, защищённый блок, недоступная цель и
  * {@code mob_griefing=false} приостанавливают стройку с причиной; проверка повторяется раз в {@link #RETRY_TICKS}.
- * Без стройки строитель прокладывает дорогу к соседней деревне ({@link RoadWork}), если она у деревни есть.
+ * Без стройки строитель вешает колокол дочернего поселения ({@link BellWork}), если он есть на складе, а у центра колокола нет,
+ * и прокладывает дорогу к соседней деревне ({@link RoadWork}), если она у деревни есть.
  */
 final class BuilderWork implements CitizenJob {
     static final int ACTION_TICKS = 3;
@@ -57,19 +58,22 @@ final class BuilderWork implements CitizenJob {
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
     private final RoadWork road;
+    private final BellWork bell;
     private SequencedMap<String, Long> wants = new LinkedHashMap<>();
     /** Сколько каждого предмета строитель оставляет себе при доставке на склад; пусто — отдать всё. */
     private Map<String, Integer> keep = Map.of();
-    private final WarehouseDelivery delivery = new WarehouseDelivery(BuilderWork::isCargo,
-            stack -> keep.getOrDefault(BuildSite.itemId(stack.getItem()), 0)
-                    // Земля для ям дороги остаётся у строителя без стройки; со стройкой решает карта keep.
-                    + (site == null && stack.is(Items.DIRT) ? roadDirt() : 0));
+    private final WarehouseDelivery delivery;
 
     private int roadDirt() { return road.keptDirt(); }
 
     BuilderWork(ConstructionSites sites) {
         this.sites = sites;
         this.road = new RoadWork(sites);
+        this.bell = new BellWork(sites);
+        // Колокол для центра остаётся у строителя; земля для ям дороги — тоже, пока нет стройки (со стройкой решает карта keep).
+        this.delivery = new WarehouseDelivery(stack -> isCargo(stack) && !bell.keeping(stack),
+                stack -> keep.getOrDefault(BuildSite.itemId(stack.getItem()), 0)
+                        + (site == null && stack.is(Items.DIRT) ? roadDirt() : 0));
     }
 
     @Override
@@ -87,6 +91,7 @@ final class BuilderWork implements CitizenJob {
             if (stage != Stage.DEPOSIT) { stopWalking(villager); stage = Stage.IDLE; }
             if (current != null && current.claim(villager, now)) {
                 road.stop(villager);
+                bell.stop(villager);
                 site = current;
                 if (stage != Stage.DEPOSIT) stage = Stage.BUILD;
                 // Новый строитель (или та же стройка после рестарта): резерв учитывает то, что уже у него в руках.
@@ -105,6 +110,8 @@ final class BuilderWork implements CitizenJob {
     /** Без стройки строитель относит груз на склад, а затем прокладывает дорогу, если она у деревни есть. */
     private void idle(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
         if (site != null) { stage = Stage.BUILD; return; }
+        // Колокол дочернего поселения (P11): если на складе есть колокол, а у центра его нет, строитель идёт ставить.
+        if (bell.tick(level, villager, village, warehouses)) { road.stop(villager); return; }
         // На дороге drops (снежки, семена) копятся до порога: поход на склад ради каждого был бы дольше самой работы.
         if (now >= retryAt && delivery.needed(villager, road.active() ? ROAD_DEPOSIT : 1)) {
             if (startDeposit(level, villager, village, warehouses)) { road.stop(villager); return; }
@@ -420,9 +427,10 @@ final class BuilderWork implements CitizenJob {
     public void release(Villager villager) {
         CitizenJob.super.release(villager);
         road.stop(villager);
+        bell.stop(villager);
         if (site != null) site.unclaim(villager);
     }
 
     @Override
-    public String stage() { return stage == Stage.IDLE && road.active() ? "ROAD" : stage.name(); }
+    public String stage() { return stage == Stage.IDLE && bell.active() ? "BELL" : stage == Stage.IDLE && road.active() ? "ROAD" : stage.name(); }
 }

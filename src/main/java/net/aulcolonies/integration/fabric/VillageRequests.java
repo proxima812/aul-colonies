@@ -124,6 +124,7 @@ public final class VillageRequests {
         requests.addAll(construction(session, economy, village, priorities));
         requests.addAll(breeding(session, level, village, report, priorities));
         requests.addAll(lighting(session, level, village, report, priorities));
+        requests.addAll(bell(session, level, village, report, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
         var development = net.aulcolonies.AulColoniesMod.bootstrap().development(server).flatMap(last -> last.plan(village.id()));
         if (VillageFounding.ready(level, village, development)) requests.add(NeedPolicy.expedition(priorities));
@@ -168,6 +169,24 @@ public final class VillageRequests {
     }
 
     /**
+     * Колокол центра (P11): дочернее поселение основано без колокола — пока у центра колокола нет, норма одного колокола
+     * ({@code need:bell}); изготовить его нельзя, поэтому он запрашивается у игрока (прилавок склада купит). Колокол на складе
+     * или в руках строителя — спрос на строителя ({@link BellWork}); пока колокол несут, новый не запрашивается.
+     */
+    private static List<Request> bell(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                      PriorityTable priorities) {
+        if (!BellPost.needed(level, village)) {
+            session.citizens().bellNeeded(village.id(), false);
+            return List.of();
+        }
+        boolean carried = CitizenController.residents(level, village).stream()
+                .anyMatch(villager -> villager.getInventory().hasAnyOf(java.util.Set.of(net.minecraft.world.item.Items.BELL)));
+        boolean stocked = VillageEconomy.stockById(report.stock()).getOrDefault(NeedPolicy.BELL_ITEM, 0L) > 0;
+        session.citizens().bellNeeded(village.id(), stocked || carried);
+        return carried ? List.of() : List.of(NeedPolicy.bell(priorities));
+    }
+
+    /**
      * Освещение (стражник): пока на территории есть тёмные места, норма запаса факелов — по одному на место, не больше партии
      * стражника. Факел изготавливает ремесленник из палки и угля или древесного угля. Стражник нужен, когда есть тёмные места
      * и факелы на складе или в руках стражников.
@@ -198,9 +217,9 @@ public final class VillageRequests {
         return result;
     }
 
-    /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец, переселенец. */
+    /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец, переселенец, колокол. */
     private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX,
-            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX);
+            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX, BellWork.OWNER_PREFIX);
 
     /**
      * Резервы жителей, которых нет среди живых загруженных (смерть, выгрузка, рестарт): снимаются, как сиротские резервы

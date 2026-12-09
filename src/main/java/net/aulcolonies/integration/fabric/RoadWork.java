@@ -257,7 +257,7 @@ final class RoadWork {
     }
 
     /** Цель ближе {@link #LEG} блоков — прямо к ней; дальше — точка на прямой через {@link #LEG} блоков на поверхности. */
-    private static void walkToward(ServerLevel level, Villager villager, BlockPos goal) {
+    static void walkToward(ServerLevel level, Villager villager, BlockPos goal) {
         double dx = goal.getX() + 0.5 - villager.getX(), dz = goal.getZ() + 0.5 - villager.getZ();
         double length = Math.sqrt(dx * dx + dz * dz);
         if (length <= LEG) {

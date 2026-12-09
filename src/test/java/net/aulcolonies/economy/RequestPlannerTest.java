@@ -52,6 +52,16 @@ class RequestPlannerTest {
                 "Nobody can gather glass panes, cobblestone goes to the quarry");
     }
 
+    @Test void bellNormGoesToThePlayerAndIsMetByStock() {
+        var bell = NeedPolicy.bell(PriorityTable.DEFAULTS);
+        assertEquals("need:bell", bell.requester());
+        assertEquals(PriorityTable.DEFAULTS.priority(NeedKind.CONSTRUCTION), bell.priority());
+        var missing = plan(List.of(bell), Map.of(), new ReservationLedger());
+        assertEquals(Map.of("minecraft:bell", 1L), missing.player(), "A bell cannot be crafted, so the village asks the player");
+        var stocked = plan(List.of(bell), Map.of("minecraft:bell", 1L), new ReservationLedger());
+        assertTrue(stocked.player().isEmpty(), stocked.player().toString());
+    }
+
     @Test void craftOrderOnlyForCraftsWhoseInputsAreFree() {
         var result = plan(List.of(build(OAK_PLANKS, 52)), Map.of(OAK_LOG, 10L), new ReservationLedger(), PLANKS);
         var planks = find(result, BUILD + "/" + OAK_PLANKS);

@@ -42,6 +42,10 @@ public final class NeedPolicy {
     public static final String EXPEDITION_OWNER = NeedPlanner.OWNER_PREFIX + "expedition";
     public static final String EXPEDITION_ITEM = "minecraft:chest";
 
+    /** Владелец нормы колокола для центра дочернего поселения (P11): колокол в выживании не крафтится, его приносит игрок. */
+    public static final String BELL_OWNER = NeedPlanner.OWNER_PREFIX + "bell";
+    public static final String BELL_ITEM = "minecraft:bell";
+
     private NeedPolicy() {}
 
     /** Норма одного сундука для основания (P11): {@code need:expedition}, приоритет категории стройки. */
@@ -49,6 +53,12 @@ public final class NeedPolicy {
         Objects.requireNonNull(priorities, "priorities");
         return Request.stockNorm(EXPEDITION_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(EXPEDITION_ITEM), 1,
                 priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /** Норма одного колокола для поселения без колокола у центра (P11): {@code need:bell}, приоритет категории стройки; изготовить нельзя — запрашивается у игрока. */
+    public static Request bell(PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        return Request.stockNorm(BELL_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(BELL_ITEM), 1, priorities.priority(NeedKind.CONSTRUCTION));
     }
 
     /** Норма запаса инструмента: {@code need:tools/<вид>}, точный предмет, приоритет категории стройки. */
