@@ -12,7 +12,9 @@ public enum Profession {
     LUMBERJACK(0x00AA00, "Lumberjack"),
     CRAFTER(0x55FFFF, "Crafter"),
     COURIER(0xFF55FF, "Courier"),
-    SMELTER(0xFF5555, "Smelter");
+    SMELTER(0xFF5555, "Smelter"),
+    QUARRYMAN(0x5555FF, "Quarryman"),
+    SHEPHERD(0xFFFFFF, "Shepherd");
 
     private final int color;
     private final String englishName;

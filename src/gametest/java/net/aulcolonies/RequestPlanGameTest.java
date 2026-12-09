@@ -121,14 +121,16 @@ public final class RequestPlanGameTest {
                     .anyMatch(recipe -> recipe.station() == Recipe.Station.SMELTING),
                     "ModBootstrap must plug the server workbench and furnace recipes: " + vanilla);
 
-            // Пустая книга рецептов: доски — игроку; свободно 30 − 16 = 14 брёвен, норма 16 → лесорубу 2.
+            // Пустая книга рецептов: доски — игроку; свободно 30 − 16 = 14 брёвен, норма 16 → лесорубу 2; булыжник — каменотёсу (A28).
             economy.setRecipes(RecipeBook.EMPTY);
             var empty = requests.evaluate(server, session, economy, village).orElseThrow().plan();
             helper.assertTrue(empty.player().get("minecraft:oak_planks") == 52 && empty.player().get("minecraft:spruce_planks") == 74
-                    && empty.player().get("minecraft:cobblestone") == 20 && !empty.player().containsKey(OAK_LOG), "Player summary: " + empty.player());
+                    && !empty.player().containsKey("minecraft:cobblestone") && !empty.player().containsKey(OAK_LOG), "Player summary: " + empty.player());
             var logs = ItemSpec.tag("minecraft:logs");
+            var quarry = new WorkOrder("plan/quarryman/minecraft:cobblestone", Profession.QUARRYMAN, ItemSpec.item("minecraft:cobblestone"), 20, 100,
+                    "", "для " + owner);
             helper.assertTrue(empty.orders().equals(List.of(new WorkOrder("plan/lumberjack/#minecraft:logs", Profession.LUMBERJACK, logs, 2, 200,
-                    "", "для need:wood"))), "Only the wood norm needs a lumberjack: " + empty.orders());
+                    "", "для need:wood"), quarry)), "The wood norm needs a lumberjack, cobblestone a quarryman: " + empty.orders());
             helper.assertTrue(board.orders(id).equals(empty.orders()), "Orders are on the session board");
 
             // Тестовая книга: дубовые доски — из свободных брёвен, еловые — после добычи еловых брёвен.
@@ -139,30 +141,32 @@ public final class RequestPlanGameTest {
                     new WorkOrder("plan/craft/aul_colonies_test:oak_planks", VillageRequests.CRAFTING, ItemSpec.item("minecraft:oak_planks"), 52, 100,
                             "aul_colonies_test:oak_planks", "для " + owner),
                     new WorkOrder("plan/lumberjack/minecraft:spruce_log", Profession.LUMBERJACK, ItemSpec.item("minecraft:spruce_log"), 19, 100,
-                            "", "для " + owner));
+                            "", "для " + owner),
+                    quarry);
             helper.assertTrue(crafted.orders().equals(expected), "Crafting, gathering and the norm: " + crafted.orders());
             helper.assertTrue(board.orders(id).equals(expected) && board.orders(id, Profession.LUMBERJACK).size() == 2,
                     "The new plan replaces the old one on the board: " + board.orders(id));
             helper.assertTrue(!crafted.player().containsKey("minecraft:oak_planks") && !crafted.player().containsKey("minecraft:spruce_planks")
-                    && crafted.player().get("minecraft:cobblestone") == 20, "Planks are no longer asked from the player: " + crafted.player());
+                    && !crafted.player().containsKey("minecraft:cobblestone"), "Planks are no longer asked from the player: " + crafted.player());
             helper.assertTrue(chest.getItem(0).is(Items.OAK_LOG) && chest.getItem(0).getCount() == 30, "Planning moves no items");
 
             output.messages.clear();
             helper.assertTrue(dispatcher.execute("aul village requests", console) == 1, "Requests command must succeed");
             var header = output.messages.getFirst();
-            helper.assertTrue(header.contains(id.value().toString()) && header.contains("заказов 3") && header.contains("актуален"),
+            helper.assertTrue(header.contains(id.value().toString()) && header.contains("заказов 4") && header.contains("актуален"),
                     "Header: " + header);
             helper.assertTrue(output.messages.contains("[100] CONSTRUCTION " + owner + ": minecraft:oak_planks ×52 — изготовление 52"
                     + " (рецепт aul_colonies_test:oak_planks, изготовлений 13, можно начать 13)")
                     && output.messages.contains("  └ вход: minecraft:oak_log ×13 — склад 13")
                     && output.messages.contains("  └ вход: minecraft:spruce_log ×19 — добыча 19 — lumberjack")
                     && output.messages.contains("[200] WOOD need:wood (норма запаса): #minecraft:logs ×16 — склад 1 (minecraft:oak_log 1), добыча 15 — lumberjack")
-                    && output.messages.contains("[100] CONSTRUCTION " + owner + ": minecraft:cobblestone ×20 — игроку 20"),
+                    && output.messages.contains("[100] CONSTRUCTION " + owner + ": minecraft:cobblestone ×20 — добыча 20 — quarryman"),
                     "Breakdown lines: " + output.messages);
             helper.assertTrue(output.messages.contains("заказы lumberjack: #minecraft:logs ×15 [200], minecraft:spruce_log ×19 [100]")
-                    && output.messages.contains("заказы " + VillageRequests.CRAFTING.id() + ": minecraft:oak_planks ×52 [100] по aul_colonies_test:oak_planks"),
+                    && output.messages.contains("заказы " + VillageRequests.CRAFTING.id() + ": minecraft:oak_planks ×52 [100] по aul_colonies_test:oak_planks")
+                    && output.messages.contains("заказы quarryman: minecraft:cobblestone ×20 [100]"),
                     "Orders by profession: " + output.messages);
-            helper.assertTrue(output.messages.getLast().startsWith("нужно от игрока: minecraft:cobblestone ×20, minecraft:crafting_table ×1"),
+            helper.assertTrue(output.messages.getLast().startsWith("нужно от игрока: minecraft:crafting_table ×1"),
                     "Player summary line: " + output.messages.getLast());
             output.messages.clear();
             var far = console.withPosition(Vec3.atCenterOf(center.offset(500, 0, 0)));
@@ -197,14 +201,15 @@ public final class RequestPlanGameTest {
                     .equals(List.of("plan/craft/aul_colonies_test:oak_planks", "plan/craft/aul_colonies_test:spruce_planks")),
                     "Spruce logs arrived: both planks are crafted now, no spruce gathering: " + board.orders(id));
 
-            // Настоящие рецепты: доски обеих пород — заказы ремесленнику по ванильным рецептам; булыжник — по-прежнему игроку.
+            // Настоящие рецепты: доски обеих пород — заказы ремесленнику по ванильным рецептам; булыжник — каменотёсу.
             economy.setRecipes(vanilla);
             var real = requests.evaluate(server, session, economy, village).orElseThrow().plan();
             var crafterRecipes = real.orders().stream().filter(order -> order.profession() == Profession.CRAFTER).map(WorkOrder::recipe).toList();
             helper.assertTrue(crafterRecipes.contains("minecraft:oak_planks") && crafterRecipes.contains("minecraft:spruce_planks"),
                     "Vanilla recipes give crafter orders for both planks: " + real.orders());
-            helper.assertTrue(real.player().get("minecraft:cobblestone") == 20 && !real.player().containsKey("minecraft:oak_planks"),
-                    "Cobblestone is still asked from the player, planks are not: " + real.player());
+            helper.assertTrue(!real.player().containsKey("minecraft:cobblestone") && !real.player().containsKey("minecraft:oak_planks")
+                    && real.orders().stream().anyMatch(order -> order.profession() == Profession.QUARRYMAN),
+                    "Cobblestone goes to the quarryman, planks to the crafter: " + real.player() + " " + real.orders());
         } finally {
             bootstrap.stop(server);
         }

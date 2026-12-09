@@ -43,10 +43,13 @@ class RequestPlannerTest {
                 Map.of("minecraft:cobblestone", 12L), new ReservationLedger());
         var cobble = find(result, BUILD + "/minecraft:cobblestone");
         assertEquals(Map.of("minecraft:cobblestone", 12L), cobble.stock());
-        assertEquals(8, cobble.player());
+        // С A28 булыжник добывает каменотёс: остаток — заказ карьеру, а не игроку.
+        assertEquals(8, cobble.mined());
+        assertEquals(0, cobble.player());
         assertEquals(6, find(result, BUILD + "/minecraft:glass_pane").player());
-        assertEquals(Map.of("minecraft:cobblestone", 8L, "minecraft:glass_pane", 6L), result.player());
-        assertTrue(result.orders().isEmpty(), "Nobody can gather cobblestone or glass");
+        assertEquals(Map.of("minecraft:glass_pane", 6L), result.player());
+        assertEquals(List.of("plan/quarryman/minecraft:cobblestone"), result.orders().stream().map(WorkOrder::id).toList(),
+                "Nobody can gather glass panes, cobblestone goes to the quarry");
     }
 
     @Test void craftOrderOnlyForCraftsWhoseInputsAreFree() {
@@ -366,7 +369,8 @@ class RequestPlannerTest {
         assertTrue(producers.produces(Profession.FARMER, ItemSpec.item("minecraft:beetroot_seeds"), CATALOG));
         assertFalse(producers.produces(Profession.FARMER, ItemSpec.item("minecraft:bread"), CATALOG), "Bread is crafted, not grown");
         assertEquals(Profession.LUMBERJACK, producers.producer(ItemSpec.item(OAK_LOG), CATALOG).orElseThrow());
-        assertTrue(producers.producer(ItemSpec.item("minecraft:cobblestone"), CATALOG).isEmpty());
+        assertEquals(Profession.QUARRYMAN, producers.producer(ItemSpec.item("minecraft:cobblestone"), CATALOG).orElseThrow());
+        assertTrue(producers.producer(ItemSpec.item("minecraft:glass_pane"), CATALOG).isEmpty());
         assertTrue(producers.products(Profession.BUILDER).isEmpty());
     }
 
