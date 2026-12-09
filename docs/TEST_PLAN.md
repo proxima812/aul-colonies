@@ -69,6 +69,15 @@
 3. Заказ белой шерсти без овец → у игрока; овца появилась → после истечения отметки снова пастуху.
 4. Каменотёс без полезных заказов не копает.
 
+## A31 мастерская с печами
+
+Код: чертёж `small_workshop.json` (unit `BlueprintParserTest.bundledWorkshopParsesWithTwoFurnaces`), `RecipeBook.only`, `SmelterWork.anyFurnace`, `VillageRequests.workshopNeeded`, правило в `VillageDevelopment`; проверено сборкой.
+
+1. Чертёж разрешается реестром игры (`ConstructionGameTest` грузит все чертежи): печи с `facing=south`, дверь, плиты.
+2. Деревня без печи, дому нужны стеклянные панели: в плане нет заказов печи, стекло — у игрока; `workshopNeeded` истинно; после дома (`ENOUGH_BEDS`) план развития открывает `small_workshop`, ремесленник делает две печи из булыжника, строитель достраивает; следующий план заказывает плавку.
+3. При нехватке кроватей сначала дом, мастерская ждёт.
+4. Деревня с печью — мастерская не строится, плавка в плане как раньше.
+
 ## Нестабильные тесты лесоруба
 
 `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` и `keepsPlayerLogHouseTouchingNaturalCrown` иногда падают: лесоруб не рубит, в одном случае житель оказался за стенами загона. Гипотезы:
