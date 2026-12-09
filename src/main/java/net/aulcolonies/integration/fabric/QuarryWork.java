@@ -123,15 +123,11 @@ final class QuarryWork implements CitizenJob {
             waitFor(now, "mob_griefing=false: копать нельзя", Stage.SEARCH);
             return;
         }
-        var pit = SITES.get(village.id());
+        var pit = site(level, village);
         if (pit == null) {
-            pit = select(level, village).orElse(null);
-            if (pit == null) {
-                for (var order : open) orders.unavailable(village.id(), order.item(), "нет места для карьера", now);
-                waitFor(now, "нет места для карьера", Stage.SEARCH);
-                return;
-            }
-            SITES.put(village.id(), pit);
+            for (var order : open) orders.unavailable(village.id(), order.item(), "нет места для карьера", now);
+            waitFor(now, "нет места для карьера", Stage.SEARCH);
+            return;
         }
         // Заказанного нет в оставшейся выемке: план на время отдаст его игроку; копать ради него бесполезно.
         var present = present(level, village, pit);
@@ -148,6 +144,8 @@ final class QuarryWork implements CitizenJob {
         }
         var next = next(level, village, pit);
         if (next == null) {
+            // Карьер выработан: метка снимается, через игровой день (отметка «не добыть») будет выбран новый.
+            unmark(level, village);
             for (var order : open) orders.unavailable(village.id(), order.item(), "карьер выработан", now);
             if (delivery.needed(villager, 1) && startDeposit(level, villager, village, warehouses)) return;
             reason = "карьер выработан";
@@ -251,6 +249,71 @@ final class QuarryWork implements CitizenJob {
     }
 
     // --- место карьера ---
+
+    /**
+     * Карьер поселения: из памяти, иначе по метке в мире, иначе новое место с меткой. Метка — невидимая сущность
+     * {@code minecraft:marker} в северо-западном углу над карьером с тегами поселения и высоты верха: она хранится вместе
+     * с чанком, поэтому начатый карьер переживает рестарт без новой схемы сохранения (A32).
+     */
+    private static QuarryPit site(ServerLevel level, Village village) {
+        var pit = SITES.get(village.id());
+        if (pit != null) return pit;
+        pit = marked(level, village).orElse(null);
+        if (pit == null) {
+            pit = select(level, village).orElse(null);
+            if (pit == null) return null;
+            mark(level, village, pit);
+        }
+        SITES.put(village.id(), pit);
+        return pit;
+    }
+
+    static final String MARKER_TAG = "aul_colonies.quarry";
+    private static final String VILLAGE_TAG = MARKER_TAG + ".village.";
+    private static final String TOP_TAG = MARKER_TAG + ".top.";
+
+    private static List<net.minecraft.world.entity.Marker> markers(ServerLevel level, Village village) {
+        var center = village.center();
+        long reach = (long) village.radius() + OUTER_MARGIN + SIZE;
+        var box = new net.minecraft.world.phys.AABB(center.x() - reach, level.getMinY(), center.z() - reach, center.x() + reach + 1,
+                level.getMaxY(), center.z() + reach + 1);
+        String villageTag = VILLAGE_TAG + village.id().value();
+        return level.getEntities(net.minecraft.world.entity.EntityType.MARKER, box, marker -> marker.getTags().contains(villageTag));
+    }
+
+    /** Карьер по метке поселения (первая по UUID метки, если их несколько). */
+    private static Optional<QuarryPit> marked(ServerLevel level, Village village) {
+        var found = markers(level, village).stream().sorted(java.util.Comparator.comparing(net.minecraft.world.entity.Entity::getUUID)).toList();
+        for (var marker : found) {
+            for (var tag : marker.getTags()) {
+                if (!tag.startsWith(TOP_TAG)) continue;
+                try {
+                    int top = Integer.parseInt(tag.substring(TOP_TAG.length()));
+                    var pos = marker.blockPosition();
+                    return Optional.of(new QuarryPit(pos.getX(), pos.getZ(), top, SIZE, DEPTH));
+                } catch (IllegalArgumentException ignored) {
+                    // Испорченная метка: пропускаем, место выберется заново.
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static void mark(ServerLevel level, Village village, QuarryPit pit) {
+        var marker = net.minecraft.world.entity.EntityType.MARKER.create(level, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
+        if (marker == null) return;
+        marker.setPos(pit.x() + 0.5, pit.top() + 1, pit.z() + 0.5);
+        marker.addTag(MARKER_TAG);
+        marker.addTag(VILLAGE_TAG + village.id().value());
+        marker.addTag(TOP_TAG + pit.top());
+        level.addFreshEntity(marker);
+    }
+
+    private static void unmark(ServerLevel level, Village village) {
+        markers(level, village).forEach(net.minecraft.world.entity.Entity::discard);
+        SITES.remove(village.id());
+        BLOCKED.remove(village.id());
+    }
 
     /**
      * Место карьера: квадрат {@link #SIZE}×{@link #SIZE} в кольце от {@link #INNER} радиуса до радиуса плюс
