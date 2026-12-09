@@ -247,6 +247,40 @@ public final class WorkToolsGameTest {
         });
     }
 
+    /**
+     * Два каменотёса и одна кирка на складе: её берёт ровно один (резерв поездки за инструментом), второй остаётся без кирки;
+     * кирка не раздваивается — на складе, у жителей и на земле одна. Копает только тот, у кого кирка.
+     */
+    @GameTest(structure = ARENA, maxTicks = 700)
+    public void twoQuarrymenDoNotShareOnePickaxe(GameTestHelper helper) {
+        var world = World.create(helper, new BlockPos(17, 1, 17), 12, 700);
+        world.quarryGround();
+        var chest = world.chest(new BlockPos(8, 1, 17));
+        chest.setItem(0, new ItemStack(Items.STONE_PICKAXE));
+        var first = world.worker(Profession.QUARRYMAN, new BlockPos(11, 1, 11));
+        var second = world.worker(Profession.QUARRYMAN, new BlockPos(13, 1, 11));
+        for (var quarryman : List.of(first, second)) {
+            // ИИ — после первого обхода жителей (тик 40), чтобы житель не ушёл с территории раньше.
+            quarryman.setNoAi(true);
+            helper.runAtTickTime(41, () -> quarryman.setNoAi(false));
+        }
+        world.pit(new BlockPos(10, 1, 10));
+        world.session.citizens().orders().publish(world.village.id(), "test",
+                List.of(new WorkOrder("cobble", Profession.QUARRYMAN, ItemSpec.parse("minecraft:cobblestone"), 64, 300, "", "test")));
+        world.run(600);
+        helper.runAtTickTime(600, () -> {
+            int holders = 0;
+            for (var quarryman : List.of(first, second)) if (count(quarryman.getInventory(), Items.STONE_PICKAXE) > 0) holders++;
+            long pickaxes = count(chest, Items.STONE_PICKAXE) + count(first.getInventory(), Items.STONE_PICKAXE) + count(second.getInventory(), Items.STONE_PICKAXE)
+                    + world.dropped(Items.STONE_PICKAXE);
+            helper.assertTrue(holders == 1 && pickaxes == 1 && count(chest, Items.STONE_PICKAXE) == 0,
+                    "Exactly one quarryman holds the only pickaxe: holders " + holders + ", pickaxes " + pickaxes + ", stages " + world.stage(first) + " / " + world.stage(second));
+            ModConstants.LOGGER.info("[AUL Colonies test] Two quarrymen, one pickaxe: one holder, stages {} / {}", world.stage(first), world.stage(second));
+            world.finish();
+            helper.succeed();
+        });
+    }
+
     // --- фермер ---
 
     /**
