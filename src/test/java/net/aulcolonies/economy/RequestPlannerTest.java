@@ -311,6 +311,42 @@ class RequestPlannerTest {
         }
     }
 
+    /**
+     * Хлеб для размножения: запрос расхода категории еды. Хлеб со склада, иначе ремесленник печёт его из пшеницы склада,
+     * иначе пшеницу выращивает фермер; норма еды видит только то, что останется после кормления.
+     */
+    @Test void breedingBreadComesFromStockCrafterOrFarmer() {
+        var bread = recipe("minecraft:bread", "minecraft:bread", 1, ingredient(3, "minecraft:wheat"));
+        var request = NeedPolicy.breeding(6, PriorityTable.DEFAULTS);
+        assertEquals("need:breeding/minecraft:bread", request.id());
+        assertEquals(NeedKind.FOOD, request.kind());
+        assertEquals(NeedPolicy.FOOD_PRIORITY, request.priority());
+        assertFalse(request.norm(), "Bread for breeding is taken by the courier, not kept on the stock");
+        assertEquals(100, NeedPolicy.breeding(1, PriorityTable.DEFAULTS.with(NeedKind.FOOD, 100)).priority());
+
+        var stocked = plan(List.of(request, NeedPolicy.norms(1, PriorityTable.DEFAULTS).get(0)), Map.of("minecraft:bread", 10L),
+                new ReservationLedger(), bread);
+        assertEquals(6, find(stocked, request.id()).fromStock());
+        assertEquals(Map.of("minecraft:bread", 4L), find(stocked, "need:food/@food").stock(), "The food norm sees the bread left after feeding");
+        assertTrue(stocked.orders().isEmpty());
+
+        var baked = plan(List.of(request), Map.of("minecraft:bread", 2L, "minecraft:wheat", 18L), new ReservationLedger(), bread);
+        assertEquals(2, find(baked, request.id()).fromStock());
+        assertEquals(1, baked.orders().size());
+        var order = baked.orders().getFirst();
+        assertEquals(List.of(CRAFTER, "minecraft:bread", 4L, "minecraft:bread", NeedPolicy.FOOD_PRIORITY),
+                List.of(order.profession(), order.item().key(), order.count(), order.recipe(), order.priority()));
+
+        var grown = plan(List.of(request), Map.of(), new ReservationLedger(), bread);
+        var wheat = find(grown, request.id()).craft().orElseThrow().inputs().getFirst();
+        assertEquals(Profession.FARMER, wheat.producer().orElseThrow());
+        assertEquals(18, wheat.mined());
+        assertEquals(1, grown.orders().size(), "No crafting order until wheat is on the stock");
+        var farmer = grown.orders().getFirst();
+        assertEquals(List.of(Profession.FARMER, "minecraft:wheat", 18L), List.of(farmer.profession(), farmer.item().key(), farmer.count()));
+        assertThrows(IllegalArgumentException.class, () -> NeedPolicy.breeding(0, PriorityTable.DEFAULTS));
+    }
+
     @Test void invalidInputIsRejected() {
         var request = build(OAK_LOG, 1);
         assertThrows(IllegalArgumentException.class, () -> plan(List.of(request, request), Map.of(), new ReservationLedger()));
