@@ -49,7 +49,9 @@
       "net.aulcolonies.PlayerLanguageGameTest",
       "net.aulcolonies.BuildingRepairGameTest",
       "net.aulcolonies.BlueprintImportGameTest",
-      "net.aulcolonies.MerchantTradeGameTest"
+      "net.aulcolonies.MerchantTradeGameTest",
+      "net.aulcolonies.HousingChoiceGameTest",
+      "net.aulcolonies.MultiBuilderGameTest"
     ],
     "fabric-client-gametest": [
       "net.aulcolonies.FoundationClientGameTest",
