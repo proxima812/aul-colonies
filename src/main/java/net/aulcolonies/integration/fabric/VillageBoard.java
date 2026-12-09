@@ -32,7 +32,7 @@ public final class VillageBoard {
     /** Предметов «нужно от игрока» в сводке не больше этого числа, остальное — счётчиком. */
     public static final int MAX_PLAYER_ITEMS = 5;
     /** Нужное от игрока: по убыванию количества, затем по ключу — порядок не зависит от карты плана. */
-    private static final Comparator<Map.Entry<String, Long>> WANTED_ORDER =
+    static final Comparator<Map.Entry<String, Long>> WANTED_ORDER =
             Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey());
 
     private VillageBoard() {}

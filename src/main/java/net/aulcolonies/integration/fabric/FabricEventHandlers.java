@@ -32,6 +32,8 @@ public final class FabricEventHandlers {
         VillageSimulationAnchors.register(bootstrap);
         // Сводка поселения для игрока: Shift+ПКМ по колоколу (P1).
         VillageBoard.register(bootstrap);
+        // Строка над хотбаром при входе на территорию (P2).
+        VillageGreeting.register(bootstrap);
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.
