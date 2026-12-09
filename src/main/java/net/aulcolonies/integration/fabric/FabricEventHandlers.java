@@ -40,6 +40,8 @@ public final class FabricEventHandlers {
         VillageMarket.register(bootstrap);
         // Репутация игрока у каждой деревни (P6).
         VillageReputation.register(bootstrap);
+        // Переселение жителей в деревни со свободными кроватями и едой.
+        VillageMigration.register(bootstrap);
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.
