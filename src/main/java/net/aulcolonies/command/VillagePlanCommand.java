@@ -36,7 +36,7 @@ final class VillagePlanCommand {
         var last = plan.get();
         var input = last.input();
         String counts = input.territoryLoaded() ? "жителей " + input.residents() + ", кроватей " + input.beds() + ", свободных " + input.freeBeds()
-                + " (нужно не меньше " + HousingRule.SPARE_BEDS + ")" : "территория загружена не полностью";
+                + " (нужно не меньше " + input.spareBeds() + ")" : "территория загружена не полностью";
         source.sendSuccess(() -> Component.literal("AUL Colonies: план поселения " + id + " на тике " + last.gameTick() + ": жильё — "
                 + label(last.decision()) + " | " + counts + (last.detail().isEmpty() ? "" : " | " + last.detail())
                 + " | проверка раз в " + VillageDevelopment.INTERVAL_TICKS + " тиков"), false);
