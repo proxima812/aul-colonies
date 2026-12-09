@@ -296,11 +296,11 @@ public final class VillageRequests {
 
     /** Нехватка открытой стройки как запросы расхода; владелец — задача стройки {@code task:build:<id>}. */
     private static List<Request> construction(ServerSession session, VillageEconomy economy, Village village, PriorityTable priorities) {
-        var site = session.citizens().constructions().active(village.id());
+        var sites = session.citizens().constructions().open(village.id());
         var result = new ArrayList<Request>();
         for (var material : economy.construction(village.id())) {
-            boolean own = site != null && material.id().equals(site.requestId(material.itemId()));
-            result.add(NeedPolicy.request(material, own ? site.owner() : material.toNeed().owner(), priorities));
+            var own = sites.stream().filter(site -> material.id().equals(site.requestId(material.itemId()))).findFirst();
+            result.add(NeedPolicy.request(material, own.map(BuildSite::owner).orElse(material.toNeed().owner()), priorities));
         }
         return result;
     }

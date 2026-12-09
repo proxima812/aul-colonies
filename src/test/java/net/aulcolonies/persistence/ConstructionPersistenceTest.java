@@ -67,10 +67,11 @@ class ConstructionPersistenceTest {
         journal.put(home());
         assertEquals(0, dirty.get(), "Same site again is not a change");
         journal.put(new ConstructionJournal.Saved(HOME, "minecraft:overworld", COTTAGE, -5, 63, 12, 2, true));
-        assertEquals(1, dirty.get(), "Another site of the village replaces the old one");
-        assertFalse(journal.remove(OTHER));
+        assertEquals(1, dirty.get(), "Another site of the village is added (R5: several sites per village)");
+        assertEquals(2, journal.saved().size());
+        assertFalse(journal.removeVillage(OTHER));
         assertEquals(1, dirty.get(), "Removing nothing is not a change");
-        assertTrue(journal.remove(HOME));
+        assertTrue(journal.removeVillage(HOME));
         assertEquals(2, dirty.get());
         assertTrue(journal.saved().isEmpty());
     }

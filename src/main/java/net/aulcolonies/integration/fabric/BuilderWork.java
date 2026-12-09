@@ -68,7 +68,8 @@ final class BuilderWork implements CitizenJob {
         if (CitizenJob.offDuty(level, villager)) return;
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
-        var current = sites.active(village.id());
+        // R5: строитель держится своей стройки, пока она открыта; новый берёт стройку, где строителей меньше.
+        var current = site != null && site.open() && sites.contains(site) ? site : sites.active(village.id());
         if (current != null && !current.dimension().equals(level.dimension().identifier().toString())) current = null;
         if (current != site || (site != null && !site.claim(villager, now))) {
             if (site != null) site.unclaim(villager);

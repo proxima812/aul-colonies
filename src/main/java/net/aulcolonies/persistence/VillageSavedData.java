@@ -95,18 +95,19 @@ public final class VillageSavedData extends SavedData {
                     if (version < 3 && payload.contains("containers")) throw new IOException("Schema " + version + " contains unexpected containers");
                     if (version < 4 && payload.contains("reservations")) throw new IOException("Schema " + version + " contains unexpected reservations");
                     if (version < 5 && payload.contains("constructions")) throw new IOException("Schema " + version + " contains unexpected constructions");
-                    if (payload.contains("priorities")) throw new IOException("Schema " + version + " contains unexpected priorities");
-                    if (payload.contains("statistics")) throw new IOException("Schema " + version + " contains unexpected statistics");
+                    if (version < 6 && payload.contains("priorities")) throw new IOException("Schema " + version + " contains unexpected priorities");
+                    if (version < 6 && payload.contains("statistics")) throw new IOException("Schema " + version + " contains unexpected statistics");
                     var codec = switch (version) {
                         case 1 -> VillageSnapshot.LEGACY_CODEC;
                         case 2 -> VillageSnapshot.V2_CODEC;
                         case 3 -> VillageSnapshot.V3_CODEC;
                         case 4 -> VillageSnapshot.V4_CODEC;
-                        default -> VillageSnapshot.V5_CODEC;
+                        case 5 -> VillageSnapshot.V5_CODEC;
+                        default -> VillageSnapshot.V6_CODEC;
                     };
                     var previous = codec.parse(NbtOps.INSTANCE, payload).getOrThrow();
                     // Последовательные шаги n→n+1: 1→2 пустой журнал складов, 2→3 пустые контейнеры, 3→4 пустые резервы,
-                    // 4→5 пустые стройки, 5→6 пустые приоритеты и статистика.
+                    // 4→5 пустые стройки, 5→6 пустые приоритеты и статистика, 6→7 те же стройки (теперь их может быть несколько).
                     for (int step = version + 1; step <= VillageSnapshot.SCHEMA_VERSION; step++) previous = previous.upgradedTo(step);
                     backup(path, original, version);
                     snapshot = previous;

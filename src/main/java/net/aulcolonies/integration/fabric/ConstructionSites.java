@@ -36,7 +36,11 @@ public final class ConstructionSites {
 
     public record Start(boolean started, String message) {}
 
-    private final Map<VillageId, BuildSite> sites = new LinkedHashMap<>();
+    /** Строек на одно поселение одновременно не больше этого числа (R5); команды держат одну. */
+    public static final int MAX_SITES_PER_VILLAGE = 2;
+
+    /** Стройки сессии по порядку начала; закрытая остаётся до следующего начала в поселении — для статуса. */
+    private final List<BuildSite> sites = new ArrayList<>();
     /** Сохранённые стройки, которые не удалось восстановить (например, чертёж пропал из data-пака), с причиной. */
     private final Map<VillageId, String> unresolved = new LinkedHashMap<>();
     private final ConstructionJournal journal;
@@ -71,21 +75,21 @@ public final class ConstructionSites {
         int count = 0;
         for (var saved : pending) {
             var villageId = new VillageId(saved.village());
-            if (sites.containsKey(villageId)) continue;
+            if (sites.stream().anyMatch(site -> site.id().equals(id(saved)))) continue;
             var village = villages.find(villageId);
-            boolean repair = saved.blueprint().startsWith(BuildSite.REPAIR_PREFIX);
-            var blueprintId = repair ? saved.blueprint().substring(BuildSite.REPAIR_PREFIX.length()) : saved.blueprint();
+            boolean repair = saved.blueprint().endsWith(BuildSite.REPAIR_SUFFIX);
+            var blueprintId = repair ? saved.blueprint().substring(0, saved.blueprint().length() - BuildSite.REPAIR_SUFFIX.length()) : saved.blueprint();
             var blueprint = library.find(blueprintId);
             String problem = village.isEmpty() ? "поселение не найдено"
                     : blueprint == null ? "чертёж " + saved.blueprint() + (library.errors().containsKey(saved.blueprint())
                     ? " отклонён: " + library.errors().get(saved.blueprint()) : " не найден")
                     : !blueprint.materials().unobtainable().isEmpty() ? "чертёж содержит блоки без предмета" : null;
             if (problem != null) {
-                unresolved.put(villageId, problem);
+                unresolved.putIfAbsent(villageId, problem);
                 ModConstants.LOGGER.warn("[AUL Colonies] Construction of village {} not restored: {}", saved.village(), problem);
                 continue;
             }
-            sites.put(villageId, new BuildSite(villageId, saved.dimension(), blueprint, new BlockPos(saved.x(), saved.y(), saved.z()),
+            sites.add(new BuildSite(villageId, saved.dimension(), blueprint, new BlockPos(saved.x(), saved.y(), saved.z()),
                     saved.transform(), economy, repair));
             count++;
         }
@@ -95,7 +99,7 @@ public final class ConstructionSites {
     private static ConstructionJournal.Saved saved(BuildSite site) {
         var origin = site.origin();
         return new ConstructionJournal.Saved(site.village().value(), site.dimension(),
-                (site.repair() ? BuildSite.REPAIR_PREFIX : "") + site.blueprint().id(), origin.getX(), origin.getY(),
+                site.blueprint().id() + (site.repair() ? BuildSite.REPAIR_SUFFIX : ""), origin.getX(), origin.getY(),
                 origin.getZ(), site.transform().turns(), site.transform().mirror());
     }
 
@@ -109,6 +113,15 @@ public final class ConstructionSites {
      */
     public Start start(ServerLevel level, Village village, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
                        VillageEconomy economy, WarehouseJournal journal) {
+        return start(level, village, blueprint, origin, transform, economy, journal, false);
+    }
+
+    /**
+     * {@code parallel} (R5, план развития): можно начать ещё одну стройку, пока открытых меньше
+     * {@link #MAX_SITES_PER_VILLAGE}; без него (команды) — только когда открытых строек нет.
+     */
+    public Start start(ServerLevel level, Village village, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
+                       VillageEconomy economy, WarehouseJournal journal, boolean parallel) {
         var dimension = level.dimension().identifier().toString();
         if (!dimension.equals(village.center().dimension())) return new Start(false, "поселение находится в другом измерении");
         if (!journal.writable()) return new Start(false, "журнал складов в защитном режиме");
@@ -120,10 +133,12 @@ public final class ConstructionSites {
             var stored = this.journal.get(village.id().value()).map(ConstructionSites::id).orElse("");
             if (!stored.equals(site.id())) return new Start(false, "у поселения уже есть стройка " + stored + "; сначала /aul build cancel");
         }
-        var existing = sites.get(village.id());
-        if (existing != null && existing.open()) {
-            if (existing.id().equals(site.id())) return new Start(true, "стройка " + existing.id() + " уже идёт и продолжается");
-            return new Start(false, "у поселения уже есть стройка " + existing.id() + "; сначала /aul build cancel");
+        var existing = open(village.id());
+        for (var other : existing) {
+            if (other.id().equals(site.id())) return new Start(true, "стройка " + other.id() + " уже идёт и продолжается");
+        }
+        if (!existing.isEmpty() && (!parallel || existing.size() >= MAX_SITES_PER_VILLAGE)) {
+            return new Start(false, "у поселения уже есть стройка " + existing.getFirst().id() + "; сначала /aul build cancel");
         }
         var bounds = site.bounds();
         int centerX = (bounds.min().getX() + bounds.max().getX()) / 2;
@@ -134,7 +149,8 @@ public final class ConstructionSites {
         }
         var report = check(level, site, journal);
         if (!report.suitable()) return new Start(false, "площадка непригодна: " + describe(report));
-        sites.put(village.id(), site);
+        sites.removeIf(other -> other.village().equals(village.id()) && !other.open());
+        sites.add(site);
         unresolved.remove(village.id());
         this.journal.put(saved(site));
         site.sync(level, village, journal, Map.of());
@@ -156,7 +172,7 @@ public final class ConstructionSites {
                         new Cell(box.maxX() - origin.getX(), box.maxY() - origin.getY(), box.maxZ() - origin.getZ())));
             }
         }
-        for (var other : sites.values()) {
+        for (var other : sites) {
             if (!other.open() || !other.dimension().equals(site.dimension())) continue;
             var bounds = other.bounds();
             reserved.add(new SiteCheck.Box(cell(bounds.min(), origin), cell(bounds.max(), origin)));
@@ -187,7 +203,7 @@ public final class ConstructionSites {
             var stored = journal.get(village.value());
             unresolved.remove(village);
             if (stored.isEmpty()) return Optional.empty();
-            journal.remove(village.value());
+            journal.removeVillage(village.value());
             var id = id(stored.get());
             if (restoredEconomy != null) {
                 restoredEconomy.ledger(village).releaseOwner("task:build:" + id);
@@ -195,17 +211,19 @@ public final class ConstructionSites {
             }
             return Optional.of(id);
         }
-        var site = sites.get(village);
-        if (site == null || !site.open()) return Optional.empty();
-        site.close(BuildSite.State.CANCELLED);
-        journal.remove(village.value());
-        return Optional.of(site.id());
+        var open = open(village);
+        if (open.isEmpty()) return Optional.empty();
+        for (var site : open) {
+            site.close(BuildSite.State.CANCELLED);
+            journal.remove(saved(site));
+        }
+        return Optional.of(String.join(", ", open.stream().map(BuildSite::id).toList()));
     }
 
     /** Все клетки как в чертеже: стройка закрывается и убирается из сохранений; новый дом получает метку постройки. */
     void finish(ServerLevel level, BuildSite site) {
         site.close(BuildSite.State.DONE);
-        if (sites.get(site.village()) == site) journal.remove(site.village().value());
+        if (sites.contains(site)) journal.remove(saved(site));
         if (!site.repair()) BuildingMarkers.mark(level, site.village(), site.blueprint().id(), site.origin(), site.transform());
     }
 
@@ -216,12 +234,13 @@ public final class ConstructionSites {
     public Start repair(ServerLevel level, Village village, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
                         VillageEconomy economy, WarehouseJournal journal) {
         if (!journal.writable()) return new Start(false, "журнал складов в защитном режиме");
-        var existing = sites.get(village.id());
-        if (existing != null && existing.open()) return new Start(false, "у поселения уже есть стройка " + existing.id());
+        var existing = open(village.id());
+        if (!existing.isEmpty()) return new Start(false, "у поселения уже есть стройка " + existing.getFirst().id());
         if (unresolved.containsKey(village.id())) return new Start(false, "у поселения есть невосстановленная стройка");
         var site = new BuildSite(village.id(), level.dimension().identifier().toString(), blueprint, origin, transform, economy, true);
         if (!site.loaded(level)) return new Start(false, "дом не загружен");
-        sites.put(village.id(), site);
+        sites.removeIf(other -> other.village().equals(village.id()) && !other.open());
+        sites.add(site);
         this.journal.put(saved(site));
         site.sync(level, village, journal, Map.of());
         return new Start(true, "ремонт " + site.id() + " начат: " + blueprint.id() + (site.missing().isEmpty() ? "" : ", не хватает " + site.missing()));
@@ -232,7 +251,7 @@ public final class ConstructionSites {
      * чертежу, не в стройке или стройка не загружена.
      */
     Optional<VillageId> contribution(ServerLevel level, BlockPos pos) {
-        for (var site : sites.values()) {
+        for (var site : sites) {
             if (!site.open() || !site.dimension().equals(level.dimension().identifier().toString())) continue;
             var bounds = site.bounds();
             if (pos.getX() < bounds.min().getX() || pos.getY() < bounds.min().getY() || pos.getZ() < bounds.min().getZ()
@@ -259,7 +278,7 @@ public final class ConstructionSites {
     /** Объёмы открытых строек измерения — запреты выбора участка, чтобы новый участок не лёг на начатую стройку. */
     public List<net.aulcolonies.construction.PlotPlanner.Area> openAreas(String dimension) {
         var areas = new ArrayList<net.aulcolonies.construction.PlotPlanner.Area>();
-        for (var site : sites.values()) {
+        for (var site : sites) {
             if (!site.open() || !site.dimension().equals(dimension)) continue;
             var bounds = site.bounds();
             areas.add(new net.aulcolonies.construction.PlotPlanner.Area(net.aulcolonies.construction.PlotPlanner.Kind.HOUSE,
@@ -268,16 +287,31 @@ public final class ConstructionSites {
         return areas;
     }
 
-    /** Открытая стройка поселения (идёт или приостановлена). */
+    /** Открытая стройка поселения, где строителей меньше всего (R5); {@code null} — открытых нет. */
     BuildSite active(VillageId village) {
-        var site = sites.get(village);
-        return site != null && site.open() ? site : null;
+        return open(village).stream().min(java.util.Comparator.comparingInt(BuildSite::builderCount)).orElse(null);
     }
 
+    /** Все открытые стройки поселения по порядку начала. */
+    List<BuildSite> open(VillageId village) {
+        return sites.stream().filter(site -> site.village().equals(village) && site.open()).toList();
+    }
+
+    boolean contains(BuildSite site) { return sites.contains(site); }
+
+    /** Первая открытая стройка поселения, а если открытых нет — последняя закрытая (для статуса). */
     public Optional<Status> status(ServerLevel level, VillageId village) {
         if (unresolved.containsKey(village)) return journal.get(village.value()).map(saved -> unresolvedStatus(saved, unresolved.get(village)));
-        var site = sites.get(village);
-        return site == null ? Optional.empty() : Optional.of(status(level, site));
+        var open = open(village);
+        if (!open.isEmpty()) return Optional.of(status(level, open.getFirst()));
+        BuildSite last = null;
+        for (var site : sites) if (site.village().equals(village)) last = site;
+        return last == null ? Optional.empty() : Optional.of(status(level, last));
+    }
+
+    /** Стройки поселения (открытые) для сводки и плана развития. */
+    public List<Status> statuses(ServerLevel level, VillageId village) {
+        return open(village).stream().map(site -> status(level, site)).toList();
     }
 
     private static Status unresolvedStatus(ConstructionJournal.Saved saved, String reason) {
@@ -288,7 +322,7 @@ public final class ConstructionSites {
     /** Все известные стройки; прогресс считается только для загруженных площадок. */
     public List<Status> statuses(MinecraftServer server) {
         var result = new ArrayList<Status>();
-        for (var site : sites.values()) {
+        for (var site : sites) {
             ServerLevel level = null;
             for (var candidate : server.getAllLevels()) {
                 if (candidate.dimension().identifier().toString().equals(site.dimension())) level = candidate;

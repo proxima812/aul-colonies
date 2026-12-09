@@ -38,7 +38,7 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
                               List<SettlementContainer> containers, List<ReservationJournal.Saved> reservations,
                               List<ConstructionJournal.Saved> constructions, List<PriorityOverrides> priorities,
                               List<EconomyStatistics.Saved> statistics) {
-    public static final int SCHEMA_VERSION = 6;
+    public static final int SCHEMA_VERSION = 7;
 
     /** Переопределения приоритетов категорий одного поселения; значения по умолчанию не хранятся. */
     public record PriorityOverrides(UUID village, Map<NeedKind, Integer> values) {
@@ -224,6 +224,8 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
             STATISTICS.listOf().fieldOf("statistics").forGetter(VillageSnapshot::statistics)
     ).apply(instance, VillageSnapshot::new));
     public static final Codec<VillageSnapshot> CODEC = RAW_CODEC.validate(snapshot -> validate(snapshot, SCHEMA_VERSION));
+    /** Формат 6: те же поля, но не больше одной стройки на поселение; только для миграции 6→7 и тестов. */
+    public static final Codec<VillageSnapshot> V6_CODEC = RAW_CODEC.validate(snapshot -> validate(snapshot, 6));
     /** Формат 5 без приоритетов и статистики; только для миграции 5→6 и тестов. */
     public static final Codec<VillageSnapshot> V5_CODEC = RecordCodecBuilder.<VillageSnapshot>create(instance -> instance.group(
             INTEGER.fieldOf("schemaVersion").forGetter(VillageSnapshot::schemaVersion),
@@ -299,7 +301,11 @@ public record VillageSnapshot(int schemaVersion, List<Village> villages, List<Wa
             catch (IllegalArgumentException e) { return DataResult.error(e::getMessage); }
         }
         var constructions = new ConstructionJournal();
+        var constructionVillages = new HashSet<UUID>();
         for (var saved : snapshot.constructions) {
+            if (version < 7 && !constructionVillages.add(saved.village())) {
+                return DataResult.error(() -> "Schema " + version + " allows one construction per village");
+            }
             var owner = byId.get(saved.village());
             if (owner == null) return DataResult.error(() -> "Unknown construction village");
             if (!owner.center().dimension().equals(saved.dimension())) return DataResult.error(() -> "Construction village dimension mismatch");

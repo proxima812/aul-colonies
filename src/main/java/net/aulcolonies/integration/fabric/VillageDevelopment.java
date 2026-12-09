@@ -64,14 +64,18 @@ public final class VillageDevelopment {
     public Plan evaluate(MinecraftServer server, ServerSession session, VillageEconomy economy, Village village) {
         var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(village.center().dimension())));
         var constructions = session.citizens().constructions();
-        boolean siteOpen = constructions.status(level, village.id()).filter(status ->
-                status.state() == ConstructionSites.State.ACTIVE || status.state() == ConstructionSites.State.PAUSED).isPresent();
         boolean loaded = level != null && territoryLoaded(level, village);
         var residents = level == null ? java.util.List.<net.minecraft.world.entity.npc.villager.Villager>of() : CitizenController.residents(level, village);
         boolean builder = residents.stream().anyMatch(villager -> CitizenRoles.get(villager).orElse(null) == Profession.BUILDER);
         // Кровать занимает и ребёнок: ванильное размножение сразу отдаёт ему свободную кровать.
         int occupants = level == null ? 0 : occupants(level, village);
-        var input = new HousingRule.Input(siteOpen, builder, loaded, occupants, loaded ? beds(level, village) : 0);
+        int beds = loaded ? beds(level, village) : 0;
+        // R5: стройка «открыта» для правила, только если ещё одну начинать не нужно — их уже предел или открытые стройки
+        // дадут не меньше кроватей, чем не хватает.
+        var open = level == null ? java.util.List.<ConstructionSites.Status>of() : constructions.statuses(level, village.id());
+        int shortage = HousingRule.shortage(new HousingRule.Input(false, builder, loaded, occupants, beds));
+        boolean siteOpen = !open.isEmpty() && (open.size() >= ConstructionSites.MAX_SITES_PER_VILLAGE || pendingBeds(server, open) >= shortage);
+        var input = new HousingRule.Input(siteOpen, builder, loaded, occupants, beds);
         var decision = HousingRule.decide(input);
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         // Мастерская (A31): печи нет, а плану понадобилась бы плавка; строится, когда кроватей хватает.
@@ -88,7 +92,7 @@ public final class VillageDevelopment {
                 for (var id : housing(server, level, village, input)) {
                     var result = build(server, level, session, economy, village, id);
                     attempts.add(id + ": " + result);
-                    if (siteOpen(level, session, village)) break;
+                    if (constructions.statuses(level, village.id()).size() > open.size()) break;
                 }
                 yield attempts.isEmpty() ? "нет жилых чертежей" : String.join("; ", attempts);
             }
@@ -124,7 +128,7 @@ public final class VillageDevelopment {
         }
         var plot = result.plot().orElseThrow();
         var started = session.citizens().constructions().start(level, village, blueprint, new BlockPos(plot.x(), plot.y(), plot.z()),
-                plot.transform(), economy, session.warehouses());
+                plot.transform(), economy, session.warehouses(), true);
         String where = "участок " + plot.x() + " " + plot.y() + " " + plot.z() + ", поворот " + plot.transform().turns() * 90
                 + (plot.transform().mirror() ? " с отражением" : "") + (wood.mapping().isEmpty() ? "" : ", порода: " + wood.describe());
         if (started.started()) {
@@ -157,9 +161,15 @@ public final class VillageDevelopment {
         return count;
     }
 
-    private static boolean siteOpen(ServerLevel level, ServerSession session, Village village) {
-        return session.citizens().constructions().status(level, village.id()).filter(status ->
-                status.state() == ConstructionSites.State.ACTIVE || status.state() == ConstructionSites.State.PAUSED).isPresent();
+    /** Кроватей, которые дадут открытые стройки (по чертежам их статусов). */
+    private static int pendingBeds(MinecraftServer server, java.util.List<ConstructionSites.Status> open) {
+        var library = BlueprintLibrary.load(server.getResourceManager());
+        int total = 0;
+        for (var status : open) {
+            var blueprint = library.find(status.blueprint());
+            if (blueprint != null) total += beds(blueprint);
+        }
+        return total;
     }
 
     /** Объёмы домов с хозяином-игроком (P8). */

@@ -8,7 +8,8 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * Открытые стройки поселений (идёт или приостановлена), по одной на поселение. В сохраняемом варианте принадлежит
+ * Открытые стройки поселений (идёт или приостановлена); с R5 (схема 7) у поселения их может быть несколько, ключ — задание
+ * стройки целиком (поселение, чертёж, точка, преобразование). В сохраняемом варианте принадлежит
  * единому SavedData: {@code onChange} помечает его изменённым только при фактическом изменении набора строек.
  * Хранится только задание стройки; прогресс каждый раз читается из мира, а резерв материалов — в журнале резервов.
  */
@@ -28,7 +29,12 @@ public final class ConstructionJournal {
         public BlueprintTransform transform() { return new BlueprintTransform(turns, mirror); }
     }
 
-    private final Map<UUID, Saved> sites = new TreeMap<>();
+    private final Map<String, Saved> sites = new TreeMap<>();
+
+    /** Ключ стройки: начинается с UUID поселения, поэтому снимок упорядочен по поселению. */
+    public static String key(Saved saved) {
+        return saved.village() + "|" + saved.blueprint() + "|" + saved.x() + "," + saved.y() + "," + saved.z() + "|" + saved.turns() + "|" + saved.mirror();
+    }
     private final Runnable onChange;
     private final boolean persistent;
 
@@ -49,28 +55,38 @@ public final class ConstructionJournal {
 
     /** Загрузка из файла; не помечает данные изменёнными. */
     public void restore(Saved saved) {
-        if (sites.containsKey(saved.village())) throw new IllegalArgumentException("Duplicate village construction");
+        if (sites.containsKey(key(saved))) throw new IllegalArgumentException("Duplicate construction");
         if (sites.size() >= MAX_SITES) throw new IllegalArgumentException("Too many constructions");
-        sites.put(saved.village(), saved);
+        sites.put(key(saved), saved);
     }
 
     /** Записывает открытую стройку поселения; повтор того же задания — не изменение. */
     public void put(Saved saved) {
         Objects.requireNonNull(saved, "saved");
-        if (saved.equals(sites.get(saved.village()))) return;
-        if (!sites.containsKey(saved.village()) && sites.size() >= MAX_SITES) throw new IllegalStateException("Too many constructions");
-        sites.put(saved.village(), saved);
+        if (saved.equals(sites.get(key(saved)))) return;
+        if (!sites.containsKey(key(saved)) && sites.size() >= MAX_SITES) throw new IllegalStateException("Too many constructions");
+        sites.put(key(saved), saved);
         onChange.run();
     }
 
-    /** Убирает стройку поселения (завершена или отменена); {@code true}, если она была. */
-    public boolean remove(UUID village) {
-        if (sites.remove(village) == null) return false;
+    /** Убирает стройку (завершена или отменена); {@code true}, если она была. */
+    public boolean remove(Saved saved) {
+        if (sites.remove(key(saved)) == null) return false;
         onChange.run();
         return true;
     }
 
-    public Optional<Saved> get(UUID village) { return Optional.ofNullable(sites.get(village)); }
+    /** Убирает все стройки поселения; {@code true}, если хоть одна была. */
+    public boolean removeVillage(UUID village) {
+        if (!sites.values().removeIf(saved -> saved.village().equals(village))) return false;
+        onChange.run();
+        return true;
+    }
+
+    /** Первая стройка поселения по ключу. */
+    public Optional<Saved> get(UUID village) {
+        return sites.values().stream().filter(saved -> saved.village().equals(village)).findFirst();
+    }
 
     /** Детерминированный снимок для записи: по UUID поселения. */
     public List<Saved> saved() { return List.copyOf(sites.values()); }

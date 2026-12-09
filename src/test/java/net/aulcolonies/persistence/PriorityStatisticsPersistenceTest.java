@@ -106,7 +106,7 @@ class PriorityStatisticsPersistenceTest {
         })));
         assertEquals(json, reordered, "Order of changes must not change the file");
         assertEquals(VillageSnapshot.SCHEMA_VERSION, json.get("schemaVersion").getAsInt());
-        assertEquals(6, VillageSnapshot.SCHEMA_VERSION);
+        assertEquals(7, VillageSnapshot.SCHEMA_VERSION);
         var home = json.getAsJsonArray("priorities").get(0).getAsJsonObject();
         assertEquals(HOME.toString(), home.get("village").getAsString(), "Villages by UUID");
         var values = home.getAsJsonArray("values");
@@ -194,7 +194,7 @@ class PriorityStatisticsPersistenceTest {
         assertEquals(v5.villages(), migrated.villages());
         assertEquals(constructions, migrated.constructions());
         assertTrue(migrated.priorities().isEmpty() && migrated.statistics().isEmpty(), "5->6 adds empty priorities and statistics");
-        assertTrue(VillageSnapshot.V5_CODEC.parse(JsonOps.INSTANCE, encode(migrated)).isError(), "schema 5 reader must not accept schema 6");
+        assertTrue(VillageSnapshot.V5_CODEC.parse(JsonOps.INSTANCE, encode(migrated)).isError(), "schema 5 reader must not accept schema 7");
         var invalid = new VillageSnapshot(5, v5.villages(), List.of(), List.of(), List.of(), List.of(),
                 filled().priorities(), List.of());
         assertTrue(VillageSnapshot.V5_CODEC.encodeStart(JsonOps.INSTANCE, invalid).isError(), "Schema 5 cannot carry priorities");
@@ -213,7 +213,7 @@ class PriorityStatisticsPersistenceTest {
         var storage = storage(file);
         var loaded = VillageSavedData.open(storage, file);
         assertTrue(loaded.available(), loaded.diagnostic());
-        assertEquals("migrated 5->6", loaded.diagnostic());
+        assertEquals("migrated 5->7", loaded.diagnostic());
         assertEquals(villages().villages(), loaded.villages().villages());
         assertEquals(reservations, loaded.reservations().saved());
         assertTrue(loaded.priorities().overrides().isEmpty() && loaded.warehouses().statistics().saved().isEmpty());
@@ -249,7 +249,7 @@ class PriorityStatisticsPersistenceTest {
         var v5 = new VillageSnapshot(5, villages().villages(), List.of(), List.of(), List.of(), List.of());
         var matching = write(directory.resolve("matching"), v5, payload -> {});
         Files.write(VillageSavedData.backupPath(matching, 5), Files.readAllBytes(matching));
-        assertEquals("migrated 5->6", VillageSavedData.open(storage(matching), matching).diagnostic(), "Retry after an interrupted migration");
+        assertEquals("migrated 5->7", VillageSavedData.open(storage(matching), matching).diagnostic(), "Retry after an interrupted migration");
 
         var different = write(directory.resolve("different"), v5, payload -> {});
         var original = Files.readAllBytes(different);

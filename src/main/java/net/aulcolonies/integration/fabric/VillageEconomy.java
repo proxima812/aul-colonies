@@ -80,7 +80,8 @@ public final class VillageEconomy {
     static final int LOAD_CHECK_INTERVAL = 20;
 
     private final ReservationJournal journal;
-    private final Map<VillageId, List<MaterialRequest>> construction = new HashMap<>();
+    /** Нехватка строек поселения по ID стройки (R5: строек может быть несколько). */
+    private final Map<VillageId, Map<String, List<MaterialRequest>>> construction = new HashMap<>();
     private final Map<VillageId, Integer> population = new HashMap<>();
     private final Map<VillageId, List<ReservationLedger.Trim>> loadTrims = new HashMap<>();
     private final VillageRequests requests = new VillageRequests();
@@ -151,11 +152,27 @@ public final class VillageEconomy {
     }
 
     /** Точка подключения будущего строителя: текущая ведомость материалов поселения. */
+    /** Нехватка всех строек поселения заменяется одним списком (тесты и сброс). */
     public void submitConstruction(VillageId id, List<MaterialRequest> requests) {
-        construction.put(Objects.requireNonNull(id, "id"), List.copyOf(requests));
+        var bySite = new java.util.TreeMap<String, List<MaterialRequest>>();
+        if (!requests.isEmpty()) bySite.put("", List.copyOf(requests));
+        construction.put(Objects.requireNonNull(id, "id"), bySite);
     }
 
-    public List<MaterialRequest> construction(VillageId id) { return construction.getOrDefault(id, List.of()); }
+    /** Нехватка одной стройки {@code site}; пустой список снимает её. */
+    public void submitConstruction(VillageId id, String site, List<MaterialRequest> requests) {
+        var bySite = construction.computeIfAbsent(Objects.requireNonNull(id, "id"), ignored -> new java.util.TreeMap<>());
+        if (requests.isEmpty()) bySite.remove(site);
+        else bySite.put(site, List.copyOf(requests));
+    }
+
+    public List<MaterialRequest> construction(VillageId id) {
+        var bySite = construction.get(id);
+        if (bySite == null) return List.of();
+        var result = new java.util.ArrayList<MaterialRequest>();
+        bySite.values().forEach(result::addAll);
+        return List.copyOf(result);
+    }
 
     /**
      * Читает остатки без загрузки чанков, сверяет журнал (при полных остатках) и показывает, какую часть потребностей

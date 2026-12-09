@@ -74,7 +74,7 @@ final class BuildSite implements WarehouseWithdrawal.Task {
     BuildSite(VillageId village, String dimension, ResolvedBlueprint blueprint, BlockPos origin, BlueprintTransform transform,
               VillageEconomy economy, boolean repair) {
         this.repair = repair;
-        this.id = id(village, (repair ? REPAIR_PREFIX : "") + blueprint.id(), origin, transform);
+        this.id = id(village, blueprint.id() + (repair ? REPAIR_SUFFIX : ""), origin, transform);
         this.village = village;
         this.dimension = dimension;
         this.blueprint = blueprint;
@@ -91,8 +91,8 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    /** Приставка ID чертежа в журнале строек для ремонта: формат журнала (схема 5) не меняется. */
-    static final String REPAIR_PREFIX = "repair|";
+    /** Суффикс ID чертежа в журнале строек для ремонта: формат записи журнала не меняется. */
+    static final String REPAIR_SUFFIX = ".repair";
 
     String id() { return id; }
     boolean repair() { return repair; }
@@ -207,7 +207,7 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         missing = new TreeMap<>(TaskReservations.sync(ledger(), owner(), NeedPolicy.CONSTRUCTION_PRIORITY, want, stock, this::placeholder));
         var requests = new ArrayList<MaterialRequest>();
         missing.forEach((item, count) -> requests.add(new MaterialRequest(requestId(item), item, count, NeedPolicy.CONSTRUCTION_PRIORITY)));
-        economy.submitConstruction(this.village, requests);
+        economy.submitConstruction(this.village, id, requests);
         return missing;
     }
 
@@ -233,7 +233,7 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         for (var entry : ledger().reservations()) {
             if (entry.owner().equals(placeholder(entry.itemId()))) ledger().release(entry.id());
         }
-        economy.submitConstruction(village, List.of());
+        economy.submitConstruction(village, id, List.of());
         builders.clear();
         held.clear();
     }
@@ -256,6 +256,9 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         builders.remove(villager.getUUID());
         held.remove(villager.getUUID());
     }
+
+    /** Сколько строителей сейчас на стройке (R5: новый строитель идёт туда, где их меньше). */
+    int builderCount() { return builders.size(); }
 
     /** Сколько строителей нужно стройке: один на {@link #STEPS_PER_BUILDER} оставшихся шагов, от одного до {@link #MAX_BUILDERS}. */
     int buildersWanted() {
