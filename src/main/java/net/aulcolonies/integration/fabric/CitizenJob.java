@@ -39,6 +39,7 @@ interface CitizenJob {
             case COURIER -> Optional.of(new CourierWork(sites));
             case SMELTER -> Optional.of(new SmelterWork(sites, orders));
             case QUARRYMAN -> Optional.of(new QuarryWork(orders));
+            case SHEPHERD -> Optional.of(new ShepherdWork(orders));
             default -> Optional.empty();
         };
     }
