@@ -54,6 +54,7 @@ import net.minecraft.world.level.gamerules.GameRules;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -73,8 +74,8 @@ import java.util.function.Predicate;
  *
  * <p>Части волны 4 в том же сценарии: груз ремесленника план считает запасом (A25), поэтому к игроку план не обращается
  * ни разу; курьер и хлеб для размножения (A20) идут по правилам кормления — еды на складе нет, и курьер не нужен, а хлеб
- * план просит только при свободной кровати (после второй кровати дома) и заказывает для него пшеницу фермеру. Печь (A27)
- * не нужна: стекло и уголь лежат на складе, заказов плавильщику нет.
+ * план просит только при свободной кровати (после второй кровати дома) и заказывает для него пшеницу фермеру. Сырьё печи,
+ * карьера и пастуха (A27–A29) лежит на складе, поэтому заказов плавильщику, каменотёсу и пастуху нет.
  */
 public final class EconomyAcceptanceGameTest {
     private static final String ARENA = "aul_colonies_test:worker_arena";
@@ -124,6 +125,11 @@ public final class EconomyAcceptanceGameTest {
     private static final String WHEAT = "minecraft:wheat";
     /** Рецепт хлеба игры: 3 пшеницы. */
     private static final long WHEAT_PER_BREAD = 3;
+    /**
+     * Кому план отдаёт заказы в этом сценарии: ремесленнику — изготовление, лесорубу — норма брёвен, фермеру — норма еды и
+     * пшеница для хлеба. Остальное сырьё лежит на складе, и заказов печи, карьера и шерсти нет.
+     */
+    private static final Set<Profession> ORDER_PROFESSIONS = EnumSet.of(Profession.CRAFTER, Profession.LUMBERJACK, Profession.FARMER);
 
     /**
      * Четыре жителя на три кровати, склад из {@link #STOCK}, ни одной команды. Роли назначает планировщик рабочей силы
@@ -483,17 +489,18 @@ public final class EconomyAcceptanceGameTest {
 
     /**
      * Предсказание ролей — единственное место теста, которое зависит от порядка спроса ролей ({@code CitizenController.demand}).
-     * Сейчас в {@code main} спрос идёт в порядке «строитель → лесоруб → фермер → ремесленник → курьер → плавильщик»,
-     * лесоруб и фермер нужны по квотам конфигурации по умолчанию (по одному), строитель — при нехватке кроватей или открытой
-     * стройке, ремесленник — при заказах изготовления. Планировщик ({@code WorkforcePlanner}) отдаёт роли сначала по
-     * предпочтению, затем жителям без роли по возрастанию UUID. Поэтому:
+     * Сейчас в {@code main} спрос идёт в порядке «строитель → лесоруб → фермер → ремесленник», за ними — роли, нужные только
+     * при своей работе (курьер, плавильщик, каменотёс, пастух). Лесоруб и фермер нужны по квотам конфигурации по умолчанию
+     * (по одному), строитель — при нехватке кроватей или открытой стройке, ремесленник — при заказах изготовления.
+     * Планировщик ({@code WorkforcePlanner}) отдаёт роли сначала по предпочтению, затем жителям без роли по возрастанию UUID.
+     * Поэтому:
      * <ul>
      *   <li>ванильный фермер — фермер, на первом обходе;</li>
      *   <li>меньший UUID из троих без профессии — лесоруб, на первом обходе;</li>
      *   <li>средний — строитель, на первом обходе после нехватки кроватей ({@code NO_BUILDER}), до открытия стройки;</li>
      *   <li>больший — ремесленник, на первом обходе после первых заказов изготовления;</li>
      *   <li>курьера нет: еды на складе нет, и правило кормления никого не кормит;</li>
-     *   <li>плавильщика нет (A27): стекло и уголь лежат на складе, заказов печи нет.</li>
+     *   <li>плавильщика, каменотёса и пастуха нет (A27–A29): их сырьё лежит на складе, и заказов им нет.</li>
      * </ul>
      * A23 (роли по объёму заказов) меняет порядок на «строитель → ремесленник → курьер → лесоруб → фермер», а спрос
      * лесорубов и фермеров управляемого поселения считает по объёму их заказов. При слиянии A23 обновить только этот метод:
@@ -546,7 +553,8 @@ public final class EconomyAcceptanceGameTest {
      *   в руках ремесленника (находка 1 первой версии теста: план просил нити и красную шерсть).</li>
      *   <li>Хлеб для размножения (A20) — только при свободной кровати (пять кроватей на четырёх жителей) и ровно на пару
      *   ходячих жителей. Пшеницы на складе нет: план заказывает её фермеру, а хлеб ремесленнику не заказывает.</li>
-     *   <li>Печь (A27) не нужна: стекло и уголь лежат на складе, заказов плавильщику нет.</li>
+     *   <li>Заказы — только {@link #ORDER_PROFESSIONS}: стекло, уголь, булыжник и шерсть лежат на складе, поэтому заказов
+     *   печи (A27), карьера (A28) и шерсти (A29) нет.</li>
      * </ul>
      */
     private static void checkRequests(GameTestHelper helper, Progress progress, VillageRequests.Snapshot snapshot, Map<String, Long> cargo,
@@ -557,8 +565,8 @@ public final class EconomyAcceptanceGameTest {
                 + ": transit " + snapshot.transit() + ", crafter carrying " + cargo);
         helper.assertTrue(plan.player().isEmpty(), "The stock covers the cottage, so the plan must not ask the player at tick " + tick
                 + ": " + plan.player() + ", crafter carrying " + cargo + ", chest " + contents(chest));
-        helper.assertTrue(plan.orders().stream().noneMatch(order -> order.profession() == Profession.SMELTER),
-                "Glass and coal are in stock, so the plan needs no furnace at tick " + tick + ": " + plan.orders());
+        helper.assertTrue(plan.orders().stream().allMatch(order -> ORDER_PROFESSIONS.contains(order.profession())),
+                "Only the crafter, the lumberjack and the farmer get orders at tick " + tick + ": " + plan.orders());
         if (!cargo.isEmpty()) {
             progress.cargoPasses++;
             progress.cargoItems.addAll(cargo.keySet());
