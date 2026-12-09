@@ -395,7 +395,10 @@ final class CourierWork implements CitizenJob {
         stage = Stage.WAIT;
     }
 
-    /** Житель больше не курьер (смерть, смена роли): резерв снимается, взятое остаётся у него. */
+    /**
+     * Житель больше не курьер (смерть, смена роли): резерв снимается, взятое остаётся у него; при смене роли его сдаёт на
+     * склад общий шаг {@link RoleHandover}.
+     */
     @Override
     public void release(Villager villager) {
         CitizenJob.super.release(villager);
@@ -409,7 +412,8 @@ final class CourierWork implements CitizenJob {
 
     // --- инвентарь ---
 
-    private static boolean isFood(ItemStack stack) { return FeedingRule.FOOD_POINTS.containsKey(itemId(stack)); }
+    /** Груз курьера — еда размножения; её же сдаёт общий шаг смены роли ({@link RoleHandover}). */
+    static boolean isFood(ItemStack stack) { return FeedingRule.FOOD_POINTS.containsKey(itemId(stack)); }
 
     /** Еда размножения в инвентаре курьера. */
     private static Map<String, Long> carried(SimpleContainer inventory) {

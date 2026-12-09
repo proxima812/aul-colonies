@@ -1,5 +1,40 @@
 # Изученные решения сторонних проектов
 
+## Смена профессии и груз прежней работы (A23) — 2026-12-09
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`. Общая схема найма описана ниже, в разделе «Назначение жителей на работу»; здесь — то, что важно для смены роли:
+
+- [WorkerBuildingModule.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/buildings/modules/WorkerBuildingModule.java): `onColonyTick` (~стр. 170) — автонайм одного безработного за проход; `onRemoval` (~224) — при снятии с работы отменяются все заявки жителя (`cancelAllRequestsOfCitizenOrBuilding`);
+- [AbstractJob.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/jobs/AbstractJob.java): `onRemoval` (~426) — сброс работы, связи со зданием и снаряжения в инвентарь; инвентарь не трогается;
+- [CitizenJobHandler.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/citizen/citizenhandlers/CitizenJobHandler.java): `onJobChanged` (~98) — новая работа создаёт свой AI, инвентарь остаётся прежним;
+- [AbstractEntityAIBasic.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/AbstractEntityAIBasic.java): `inventoryNeedsDump` (~409) — сброс инвентаря, когда он полон, после `ACTIONS_UNTIL_DUMP` действий или по желанию работы; `dumpInventory` (~1158) и `dumpOneMoreSlot` (~1230) — обход по слотам, здание оставляет работнику нужное ему (`buildingRequiresCertainAmountOfItem`); полное здание — жалоба жителя и заявка курьеру на вывоз;
+- [CitizenConstants.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/util/constant/CitizenConstants.java): `ACTIONS_UNTIL_DUMP = 32` (~166);
+- [CitizenManager.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/managers/CitizenManager.java): `getJoblessCitizen` (~410); [BuildingUtils.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/util/BuildingUtils.java): `canAutoHire` (~109); [HiringMode.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/buildings/HiringMode.java);
+- [JobDeliveryman.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/colony/jobs/JobDeliveryman.java): `onRemoval` (~437) и `triggerActivityChangeAction` (~168) — уволенный или неактивный курьер переводит все свои заявки доставки в `FAILED` (`cancelAssignedRequests`, ~419), и система запросов переразрешает их; груз в его инвентаре специально не возвращается.
+
+Как это устроено в MineColonies:
+
+- Автоматической смены профессии нет. Автонайм берёт только безработных; работник остаётся в здании, пока игрок его не уволит или здание не исчезнет. Поэтому защиты от частой смены там не нужно.
+- При смене работы груз прежней специально не сдаётся. Новая работа сбрасывает в своё здание весь инвентарь, кроме того, что здание оставляет работнику. Это происходит при первом сбросе: инвентарь полон, прошло 32 действия или работа сама просит. У каждой работы своё здание со своим складом, а дальше предметы развозит курьер.
+- Заявки уволенного работника отменяются сразу, при снятии с работы.
+- Курьер при увольнении бросает свои доставки: заявки переразрешаются, а то, что он нёс, сбросит в своё здание следующая работа.
+
+Что взяли:
+
+- Отмену своего при снятии с работы. У нас ремесленник в `release` снимает резерв `task:craft:*` и захват заказа.
+- Различие «своё работы — оставить себе»: аналог нашего `keep` (саженцы лесоруба, семена фермера). При смене роли мы сдаём и это: новой роли оно не нужно.
+- Полный склад не теряет предметы: у MineColonies жалоба и заявка курьеру, у нас ожидание с причиной в этапе работы и повтор раз в 100 тиков. Заявку на вывоз можно добавить, когда курьер начнёт возить не только еду: курьер A20 пока только кормит.
+- Курьер, снятый с работы, бросает поездку: `CourierWork.release` снимает резерв `task:feed:*`, и план запросов снова видит эту еду свободной.
+
+Что сделали иначе и почему:
+
+- **Смена роли по объёму заказов.** В маленькой деревне жителей меньше, чем профессий, которым они нужны, а зданий-ёмкостей у нас нет. Поэтому работник профессии без заказов переходит к открытым заказам: одна смена за проход, не чаще 1200 тиков на поселение.
+- **Отдельный шаг сдачи до новой работы**, а не сброс всего в новом здании. Склад у поселения общий, и каждая работа сдаёт только свой груз. Без отдельного шага брёвна бывшего лесоруба навсегда остались бы у фермера: фермер сдаёт только урожай. Шаг идёт раньше новой работы: иначе она начинала бы с чужим инвентарём, а чужой груз, который ремесленник сдал бы как свой, записался бы в статистику на него. Незавершённая сдача отмечена тегом сущности и переживает рестарт.
+- **Груз определяется правилом роли, а не списком из памяти работы.** Тег хранит только роль, поэтому после рестарта груз узнаётся так: всё, что ванильный житель не подбирает сам (`#villager_picks_up`), а у фермера ещё его урожай и семена, у курьера — еда размножения. Своя еда жителя остаётся у него.
+- **Еда размножения — груз курьера**, хотя ванильный житель подбирает её сам (добавлено при слиянии с A20). Своей еды у курьера нет: его работа сдаёт на склад любую такую еду, а перепись его не кормит. Без этого хлеб недоставленной поездки остался бы у бывшего курьера: его могли бы съесть при ванильном размножении, а статистика записала бы его в расход на кормление. В MineColonies тот же груз ушёл бы в здание новой работы при первом сбросе.
+
+Код MineColonies (GPL-3.0) не копировался.
+
 ## Курьер, кормление и рост населения (A20) — 2026-12-09
 
 Изучен MineColonies `version/main`, коммит [`d31c34d`](https://github.com/ldtteam/minecolonies/tree/d31c34dce1a7d7397db862f407ac0ac6681cc99d). Снимок собран под Forge 1.20.1 ([gradle.properties](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/gradle.properties)). Ниже — только идеи и константы; код (GPL-3.0) не переносился. Всё прочитано по исходникам, в игре не проверялось.
