@@ -58,7 +58,14 @@ final class LumberjackWork implements CitizenJob {
     private static final TagKey<Block> BUILDING_BLOCKS = TagKey.create(Registries.BLOCK,
             Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "lumberjack_building_blocks"));
 
-    private enum Stage { SEARCH, WALK_TO_TREE, CHOP, WALK_TO_CHEST }
+    /** Дальний поиск леса (A33) — не чаще этого интервала, тики. */
+    static final int FOREST_COOLDOWN = 600;
+    /** Лес найден: идти к нему, пока до ствола не останется столько блоков, — дальше ищет обычный поиск. */
+    private static final double FOREST_REACHED = 12.0;
+    /** Глубина поиска ствола под верхом колонки (крона высокого дерева). */
+    private static final int FOREST_DEPTH = 32;
+
+    private enum Stage { SEARCH, WALK_TO_TREE, CHOP, WALK_TO_CHEST, WALK_TO_FOREST }
 
     private final WorkOrderSource orders;
     private Stage stage = Stage.SEARCH;
@@ -68,6 +75,9 @@ final class LumberjackWork implements CitizenJob {
     private int timer;
     private final WalkProgress walk = new WalkProgress();
     private int cooldown;
+    /** Ствол, к лесу которого идёт лесоруб (A33); {@code null} — не идёт. */
+    private BlockPos forest;
+    private long forestRetryAt;
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseDelivery delivery = new WarehouseDelivery(LumberjackWork::isCargo,
             stack -> stack.is(ItemTags.SAPLINGS) ? KEEP_SAPLINGS : 0);
@@ -92,6 +102,7 @@ final class LumberjackWork implements CitizenJob {
             case WALK_TO_TREE -> walkToTree(level, villager);
             case CHOP -> chop(level, villager);
             case WALK_TO_CHEST -> walkToChest(level, villager, village, warehouses);
+            case WALK_TO_FOREST -> walkToForest(level, villager);
         }
     }
 
@@ -116,9 +127,69 @@ final class LumberjackWork implements CitizenJob {
         }
         var tree = mayHarvest && !species.isEmpty() ? findTree(level, villager.blockPosition(), village, species) : null;
         if (tree != null) { target = tree; walk.start(level); stage = Stage.WALK_TO_TREE; return; }
+        // Рядом деревьев нет: раз в FOREST_COOLDOWN тиков — дальний поиск по всей территории и 24 блокам вокруг (A33).
+        if (mayHarvest && !species.isEmpty() && now >= forestRetryAt && !delivery.needed(villager, 1)) {
+            forestRetryAt = now + FOREST_COOLDOWN;
+            forest = farTree(level, villager, village, species);
+            if (forest != null) { walk.start(level); stage = Stage.WALK_TO_FOREST; return; }
+        }
         // «Не добыть» (A30) лесоруб не сообщает: он ищет деревья только рядом с собой, и пустота вокруг не значит, что их нет.
         if (mayHarvest && !open.isEmpty()) idle = noTrees(open);
         if (delivery.needed(villager, 1)) startDeposit(level, villager, village, warehouses);
+    }
+
+    /** Путь к дальнему лесу: у леса или при остановке пути — снова обычный поиск, который найдёт дерево рядом. */
+    private void walkToForest(ServerLevel level, Villager villager) {
+        if (forest == null || CitizenJob.close(villager, forest, FOREST_REACHED) || walk.failed(level, villager, forest)) {
+            forest = null;
+            cooldown = 0;
+            stage = Stage.SEARCH;
+            return;
+        }
+        CitizenJob.walk(villager, forest, 8);
+    }
+
+    /**
+     * Ближайший к лесорубу ствол нужной породы на территории и в 24 блоках вокруг неё: по карте высот колонки сверху вниз
+     * до первого ствола, основание проверяется, как при обычном поиске. Только загруженные чанки.
+     */
+    private BlockPos farTree(ServerLevel level, Villager villager, Village village, List<Predicate<String>> species) {
+        var center = village.center();
+        long reach = (long) village.radius() + 24;
+        var from = villager.blockPosition();
+        var accepted = new HashMap<Block, boolean[]>();
+        var cursor = new BlockPos.MutableBlockPos();
+        BlockPos best = null;
+        long bestDistance = Long.MAX_VALUE;
+        for (long x = center.x() - reach; x <= center.x() + reach; x++) {
+            for (long z = center.z() - reach; z <= center.z() + reach; z++) {
+                long cx = x - center.x(), cz = z - center.z();
+                if (cx * cx + cz * cz > reach * reach) continue;
+                long dx = x - from.getX(), dz = z - from.getZ();
+                long distance = dx * dx + dz * dz;
+                if (distance >= bestDistance) continue;
+                var chunk = level.getChunkSource().getChunkNow((int) x >> 4, (int) z >> 4);
+                if (chunk == null) continue;
+                int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, (int) x & 15, (int) z & 15);
+                for (int y = top; y > top - FOREST_DEPTH && y > level.getMinY(); y--) {
+                    var state = chunk.getBlockState(cursor.set((int) x, y, (int) z));
+                    if (state.is(BlockTags.LOGS)) {
+                        if (!chunk.getBlockState(cursor.set((int) x, y - 1, (int) z)).is(BlockTags.DIRT)) continue;
+                        var accepts = accepted.computeIfAbsent(state.getBlock(), log -> accepts(log, species));
+                        boolean any = false;
+                        for (boolean accept : accepts) any |= accept;
+                        var base = new BlockPos((int) x, y, (int) z);
+                        if (any && !blacklist.containsKey(base) && !ProtectedBlocks.isProtected(level, base) && isTreeBase(level, base)) {
+                            best = base;
+                            bestDistance = distance;
+                        }
+                        break;
+                    }
+                    if (!state.isAir() && !(state.getBlock() instanceof LeavesBlock)) break;
+                }
+            }
+        }
+        return best;
     }
 
     private void walkToTree(ServerLevel level, Villager villager) {
