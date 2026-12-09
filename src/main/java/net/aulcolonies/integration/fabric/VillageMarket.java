@@ -80,6 +80,9 @@ public final class VillageMarket implements Merchant {
                 return InteractionResult.SUCCESS;
             }
             var market = new VillageMarket(level, bootstrap, village, found.get().pair(), pos);
+            // Заработок на стройке (P7) выплачивается здесь же, изумрудами из этого сундука.
+            var chest = market.container();
+            if (chest != null) PlayerWork.pay(viewer, village, chest);
             market.sellMultiplier = net.aulcolonies.village.Reputation.sellMultiplier(score);
             market.refresh();
             if (market.offers.isEmpty()) {

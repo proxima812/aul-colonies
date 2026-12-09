@@ -1,6 +1,7 @@
 package net.aulcolonies.mixin;
 
 import net.aulcolonies.integration.fabric.NamedStorage;
+import net.aulcolonies.integration.fabric.PlayerWork;
 import net.aulcolonies.integration.fabric.ProtectedBlocks;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,7 +23,11 @@ abstract class BlockItemMixin {
         if (cir.getReturnValueZ() && context.getPlayer() != null && context.getLevel() instanceof ServerLevel level) {
             ProtectedBlocks.mark(level, context.getClickedPos());
             // Сундук «Склад» на территории поселения становится складом деревни (P3).
-            if (context.getPlayer() instanceof ServerPlayer player) NamedStorage.placed(level, context.getClickedPos(), context.getItemInHand(), player);
+            if (context.getPlayer() instanceof ServerPlayer player) {
+                NamedStorage.placed(level, context.getClickedPos(), context.getItemInHand(), player);
+                // Блок по чертежу в стройку деревни — работа игрока (P7).
+                PlayerWork.placed(level, context.getClickedPos(), player);
+            }
         }
     }
 }

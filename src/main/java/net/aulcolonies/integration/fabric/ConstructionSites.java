@@ -227,6 +227,25 @@ public final class ConstructionSites {
         return new Start(true, "ремонт " + site.id() + " начат: " + blueprint.id() + (site.missing().isEmpty() ? "" : ", не хватает " + site.missing()));
     }
 
+    /**
+     * Поселение, в открытую стройку которого игрок только что поставил блок точно по чертежу (P7). Пусто — блок не по
+     * чертежу, не в стройке или стройка не загружена.
+     */
+    Optional<VillageId> contribution(ServerLevel level, BlockPos pos) {
+        for (var site : sites.values()) {
+            if (!site.open() || !site.dimension().equals(level.dimension().identifier().toString())) continue;
+            var bounds = site.bounds();
+            if (pos.getX() < bounds.min().getX() || pos.getY() < bounds.min().getY() || pos.getZ() < bounds.min().getZ()
+                    || pos.getX() > bounds.max().getX() || pos.getY() > bounds.max().getY() || pos.getZ() > bounds.max().getZ()) continue;
+            for (var step : site.steps()) {
+                if (!site.pos(step).equals(pos)) continue;
+                var expected = site.target(step);
+                return !expected.isAir() && BuildSite.matches(level.getBlockState(pos), expected) ? Optional.of(site.village()) : Optional.empty();
+            }
+        }
+        return Optional.empty();
+    }
+
     /** Сколько блоков ремонт дома поставил бы сейчас (0 — дом цел); дом должен быть загружен. */
     static int damage(ServerLevel level, VillageEconomy economy, VillageId village, ResolvedBlueprint blueprint, BlockPos origin,
                       BlueprintTransform transform) {
