@@ -31,7 +31,8 @@ final class ToolSupply {
     enum Kind {
         AXE(stack -> stack.is(ItemTags.AXES), "minecraft:wooden_axe", "minecraft:stone_axe", "нет топора"),
         PICKAXE(stack -> stack.is(ItemTags.PICKAXES), "minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "нет кирки"),
-        SHEARS(stack -> stack.is(Items.SHEARS), "minecraft:shears", "minecraft:shears", "нет ножниц");
+        SHEARS(stack -> stack.is(Items.SHEARS), "minecraft:shears", "minecraft:shears", "нет ножниц"),
+        HOE(stack -> stack.is(ItemTags.HOES), "minecraft:wooden_hoe", "minecraft:stone_hoe", "нет мотыги");
 
         final Predicate<ItemStack> matches;
         final String basic;

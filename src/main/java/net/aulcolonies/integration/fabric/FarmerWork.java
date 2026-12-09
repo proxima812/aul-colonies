@@ -70,7 +70,7 @@ final class FarmerWork implements CitizenJob {
     /** Открытый заказ: культуры, урожай которых ему подходит, в порядке {@link #CROPS}. */
     private record Want(WorkOrder order, List<Crop> crops) {}
 
-    private enum Stage { SEARCH, WALK_TO_FIELD, WORK, WALK_TO_CHEST }
+    private enum Stage { SEARCH, WALK_TO_FIELD, WORK, WALK_TO_CHEST, TILL, TOOL }
 
     private final WorkOrderSource orders;
     private Stage stage = Stage.SEARCH;
@@ -87,7 +87,13 @@ final class FarmerWork implements CitizenJob {
     private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> CARGO.contains(stack.getItem()),
             stack -> keep(stack.getItem()));
 
-    FarmerWork(WorkOrderSource orders) {
+    private final ConstructionSites sites;
+    /** Мотыга для новых грядок (2026-12-09); без неё фермер только собирает и засевает готовые грядки. */
+    private final ToolSupply hoe = new ToolSupply(ToolSupply.Kind.HOE);
+    private long hoeRetryAt;
+
+    FarmerWork(ConstructionSites sites, WorkOrderSource orders) {
+        this.sites = sites;
         this.orders = Objects.requireNonNull(orders, "orders");
     }
 
@@ -107,6 +113,8 @@ final class FarmerWork implements CitizenJob {
             case WALK_TO_FIELD -> walkToField(level, villager);
             case WORK -> work(level, villager, village);
             case WALK_TO_CHEST -> walkToChest(level, villager, village, warehouses);
+            case TILL -> till(level, villager);
+            case TOOL -> { if (hoe.tick(level, villager, village, warehouses) != ToolSupply.Result.WALKING) next(); }
         }
     }
 
@@ -131,7 +139,15 @@ final class FarmerWork implements CitizenJob {
         }
         var plot = mayFarm ? findPlot(level, villager, village) : null;
         if (plot != null) { target = plot; timer = 0; stage = Stage.WALK_TO_FIELD; return; }
+        if (mayFarm && startTilling(level, villager, village, warehouses)) return;
         if (delivery.needed(villager, 1)) startDeposit(level, villager, village, warehouses);
+    }
+
+    /** Снимает цели и резерв похода за мотыгой; взятая мотыга остаётся у жителя. */
+    @Override
+    public void release(Villager villager) {
+        CitizenJob.super.release(villager);
+        hoe.release();
     }
 
     private void walkToField(ServerLevel level, Villager villager) {
@@ -166,6 +182,107 @@ final class FarmerWork implements CitizenJob {
         // Пока житель шёл и работал, план мог сменить заказы: культуру выбирают свежие заказы.
         wanted = orders.managed(village.id()) ? wanted(orders.orders(village.id(), Profession.FARMER), villager) : null;
         plant(level, villager, target, choose(level, villager, target, previous));
+        next();
+    }
+
+
+    // --- новые грядки ---
+
+    /**
+     * Новые грядки (2026-12-09): когда пустых грядок и зрелого урожая рядом нет, а у фермера есть семена заказанной культуры,
+     * он вспахивает мотыгой землю рядом с уже существующей грядкой, если в 4 блоках есть вода (грядка будет увлажнена).
+     * Поле растёт от ванильных полей деревни; зоны знамён «Не рубить» не трогаются. Мотыга изнашивается за каждую грядку.
+     */
+    private boolean startTilling(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+        if (wanted == null || wanted.isEmpty() || !hasWantedSeed(villager)) return false;
+        if (hoe.held(villager).isEmpty()) {
+            if (sites != null && sites.economy() != null && level.getGameTime() >= hoeRetryAt) {
+                hoeRetryAt = level.getGameTime() + 1200;
+                if (hoe.start(level, villager, village, warehouses, sites.economy().ledger(village.id()), blacklist.keySet())) {
+                    stage = Stage.TOOL;
+                    return true;
+                }
+            }
+            return false;
+        }
+        var spot = tillable(level, villager, village);
+        if (spot == null) return false;
+        target = spot;
+        timer = 0;
+        stage = Stage.TILL;
+        return true;
+    }
+
+    private boolean hasWantedSeed(Villager villager) {
+        for (var want : wanted) for (var crop : want.crops()) if (count(villager, crop.seed()) > 0) return true;
+        return false;
+    }
+
+    private static int count(Villager villager, Item item) {
+        var inventory = villager.getInventory();
+        int total = 0;
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            if (stack.is(item)) total += stack.getCount();
+        }
+        return total;
+    }
+
+    /** Ближайшая земля рядом с грядкой, с водой в 4 блоках, свободная сверху, на территории и вне зон «Не рубить». */
+    private BlockPos tillable(ServerLevel level, Villager villager, Village village) {
+        var origin = villager.blockPosition();
+        var zones = ZoneBanners.of(level, village);
+        BlockPos best = null;
+        long bestDistance = Long.MAX_VALUE;
+        var cursor = new BlockPos.MutableBlockPos();
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                int x = origin.getX() + dx, z = origin.getZ() + dz;
+                if (!CitizenController.inside(village, x, z) || level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) continue;
+                if (net.aulcolonies.village.Zone.noCut(zones, x, z)) continue;
+                for (int dy = -4; dy <= 4; dy++) {
+                    long distance = (long) dx * dx + (long) dz * dz + (long) dy * dy;
+                    if (distance >= bestDistance) continue;
+                    cursor.set(x, origin.getY() + dy, z);
+                    if (blacklist.containsKey(cursor) || !canTill(level, cursor)) continue;
+                    best = cursor.immutable();
+                    bestDistance = distance;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** {@code ground} — блок, который станет грядкой: трава или земля, сверху воздух, рядом грядка, в 4 блоках вода. */
+    private static boolean canTill(ServerLevel level, BlockPos ground) {
+        var state = level.getBlockState(ground);
+        if (!(state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT)) || !level.getBlockState(ground.above()).isAir()) return false;
+        if (ProtectedBlocks.isProtected(level, ground)) return false;
+        boolean nextToField = false;
+        for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (level.getBlockState(ground.relative(direction)).is(Blocks.FARMLAND)) nextToField = true;
+        }
+        if (!nextToField) return false;
+        for (var pos : BlockPos.betweenClosed(ground.offset(-4, 0, -4), ground.offset(4, 1, 4))) {
+            if (level.isLoaded(pos) && level.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER)) return true;
+        }
+        return false;
+    }
+
+    /** Подходит к земле и вспахивает её мотыгой: ванильная грядка; дальше обычный поиск засеет её. */
+    private void till(ServerLevel level, Villager villager) {
+        if (target == null || !canTill(level, target) || hoe.held(villager).isEmpty()) { next(); return; }
+        var above = target.above();
+        if (!CitizenJob.close(villager, above, 1.5)) {
+            if (++timer > WALK_TIMEOUT) { giveUp(level, target); return; }
+            CitizenJob.walk(villager, above, 0);
+            return;
+        }
+        CitizenJob.look(villager, target);
+        level.setBlockAndUpdate(target, Blocks.FARMLAND.defaultBlockState());
+        level.playSound(null, target, net.minecraft.sounds.SoundEvents.HOE_TILL, net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
+        villager.swing(InteractionHand.MAIN_HAND);
+        ToolSupply.wear(level, villager, hoe.held(villager));
         next();
     }
 

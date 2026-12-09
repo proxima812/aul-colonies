@@ -190,7 +190,8 @@ public final class VillageRequests {
 
     /** Кому какой инструмент нужен: каменотёсу — кирка, пастуху — ножницы, лесорубу — топор. */
     private static final Map<Profession, ToolSupply.Kind> TOOLS = Map.of(
-            Profession.QUARRYMAN, ToolSupply.Kind.PICKAXE, Profession.SHEPHERD, ToolSupply.Kind.SHEARS, Profession.LUMBERJACK, ToolSupply.Kind.AXE);
+            Profession.QUARRYMAN, ToolSupply.Kind.PICKAXE, Profession.SHEPHERD, ToolSupply.Kind.SHEARS, Profession.LUMBERJACK, ToolSupply.Kind.AXE,
+            Profession.FARMER, ToolSupply.Kind.HOE);
 
     /**
      * Инструменты (2026-12-09): норма запаса инструмента вида — по одному на работника этой профессии без инструмента, минус
