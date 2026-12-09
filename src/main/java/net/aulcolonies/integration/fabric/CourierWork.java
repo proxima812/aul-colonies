@@ -71,6 +71,8 @@ final class CourierWork implements CitizenJob {
     private long retryAt;
     private FeedTask task;
     private FeedingRule.Batch batch;
+    /** Карта поездок поселения, где записана текущая поездка ({@code null} — поездки нет). */
+    private java.util.Map<String, java.util.Set<String>> claimed;
     /** Номер следующей передачи в поездке. */
     private int next;
     private SortedMap<String, Long> wants = new TreeMap<>();
@@ -130,12 +132,24 @@ final class CourierWork implements CitizenJob {
             return;
         }
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
-        var plan = FeedingRule.plan(new FeedingRule.Input(census.get().residents(), census.get().freeBeds(), available(stock)));
+        // Несколько курьеров (R3): жители чужих поездок пропускаются, а каждая чужая поездка займёт одну свободную кровать.
+        var claims = sites.economy().feedingClaims(village.id());
+        claims.remove(task.owner());
+        claims.keySet().removeIf(owner -> !liveCourier(level, owner));
+        var taken = new java.util.HashSet<String>();
+        claims.values().forEach(taken::addAll);
+        var residents = census.get().residents().stream().filter(resident -> !taken.contains(resident.id())).toList();
+        int freeBeds = Math.max(0, census.get().freeBeds() - claims.size());
+        var plan = FeedingRule.plan(new FeedingRule.Input(residents, freeBeds, available(stock)));
         if (plan.batches().isEmpty()) {
-            waitFor(now, plan.reason(), Stage.IDLE);
+            waitFor(now, claims.isEmpty() ? plan.reason() : plan.reason() + " (других поездок курьеров: " + claims.size() + ")", Stage.IDLE);
             return;
         }
         batch = plan.batches().getFirst();
+        claimed = claims;
+        var ids = new java.util.TreeSet<String>();
+        for (var gift : batch.gifts()) ids.add(gift.resident());
+        claims.put(task.owner(), ids);
         next = 0;
         startFetch(level, villager, village, warehouses, now);
     }
@@ -381,6 +395,7 @@ final class CourierWork implements CitizenJob {
     /** Конец поездки: резерв снимается, неотданное курьер относит на склад (стадия {@code IDLE} начинает с доставки). */
     private void endBatch() {
         if (task != null) task.ledger().releaseOwner(task.owner());
+        unclaim();
         batch = null;
         next = 0;
         wants = new TreeMap<>();
@@ -405,9 +420,16 @@ final class CourierWork implements CitizenJob {
         withdrawal.clear();
         delivery.clear();
         if (task != null) task.ledger().releaseOwner(task.owner());
+        unclaim();
         batch = null;
         next = 0;
         stage = Stage.IDLE;
+    }
+
+    /** Поездка закончена или отменена: её жители свободны для других курьеров. */
+    private void unclaim() {
+        if (claimed != null && task != null) claimed.remove(task.owner());
+        claimed = null;
     }
 
     // --- инвентарь ---

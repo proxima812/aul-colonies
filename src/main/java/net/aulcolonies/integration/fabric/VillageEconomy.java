@@ -86,6 +86,11 @@ public final class VillageEconomy {
     private final VillageRequests requests = new VillageRequests();
     /** Мэры поселений (G1): решения дня и поправки приоритетов; только память сессии. */
     private final VillageGovernance governance = new VillageGovernance();
+    /**
+     * Кого сейчас кормит каждый курьер (R3): владелец резерва {@code task:feed:<UUID>} → ID жителей его поездки. Только память
+     * сессии; после рестарта поездки начинаются заново, и два курьера не берут одних и тех же жителей.
+     */
+    private final Map<VillageId, Map<String, java.util.Set<String>>> feedingClaims = new HashMap<>();
     private RecipeBook recipes = RecipeBook.EMPTY;
     private int ticks;
 
@@ -93,6 +98,11 @@ public final class VillageEconomy {
     public VillageEconomy() { this(new ReservationJournal()); }
 
     public VillageEconomy(ReservationJournal journal) { this.journal = Objects.requireNonNull(journal, "journal"); }
+
+    /** Изменяемая карта поездок курьеров поселения (R3); её читают и меняют только курьеры в серверном потоке. */
+    public Map<String, java.util.Set<String>> feedingClaims(VillageId id) {
+        return feedingClaims.computeIfAbsent(id, ignored -> new java.util.LinkedHashMap<>());
+    }
 
     public ReservationLedger ledger(VillageId id) {
         return journal.ledger(Objects.requireNonNull(id, "id").value());

@@ -175,7 +175,7 @@ public final class VillageRequests {
             if (free > 0) available.put(item, free);
         }
         var plan = FeedingRule.plan(new FeedingRule.Input(census.residents(), census.freeBeds(), available));
-        session.citizens().feedingNeeded(village.id(), !plan.batches().isEmpty());
+        session.citizens().feedingNeeded(village.id(), plan.batches().size());
         long bread = FeedingRule.breadDemand(census.residents(), census.freeBeds()) - census.courierBread()
                 - courierReserved(ledger, FeedingRule.BREAD);
         return bread > 0 ? List.of(NeedPolicy.breeding(bread, priorities)) : List.of();

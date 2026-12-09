@@ -57,7 +57,7 @@ public final class CitizenController {
     /** Поселения, которым план развития нашёл нехватку кроватей (последняя проверка); только память сессии. */
     private final Set<VillageId> housingNeeded = new HashSet<>();
     /** Поселения, где правило кормления видит, кого и чем кормить (последний пересчёт плана запросов); только память сессии. */
-    private final Set<VillageId> feedingNeeded = new HashSet<>();
+    private final Map<VillageId, Integer> feedingNeeded = new HashMap<>();
     /** Тик последнего переназначения по поселениям — защита от дёрганья ролей; только память сессии. */
     private final Map<VillageId, Long> lastReassign = new HashMap<>();
     private long tick;
@@ -109,7 +109,13 @@ public final class CitizenController {
      * свободном остатке склада. Это спрос на курьера до следующего пересчёта.
      */
     public void feedingNeeded(VillageId village, boolean needed) {
-        if (needed) feedingNeeded.add(village);
+        feedingNeeded(village, needed ? 1 : 0);
+    }
+
+    /** Число поездок кормления (R3): столько курьеров нужно поселению, но не больше квоты. */
+    public void feedingNeeded(VillageId village, int batches) {
+        if (batches < 0) throw new IllegalArgumentException("Negative feeding batches");
+        if (batches > 0) feedingNeeded.put(village, batches);
         else feedingNeeded.remove(village);
     }
 
@@ -134,7 +140,7 @@ public final class CitizenController {
         return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, worker(quotas.buildersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
                         worker(quotas.craftersPerVillage(), adults)),
-                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, worker(quotas.couriersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0), worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,
                         worker(quotas.smeltersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK) : lumberjacks,
