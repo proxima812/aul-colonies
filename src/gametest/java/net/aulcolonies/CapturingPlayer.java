@@ -60,4 +60,11 @@ final class CapturingPlayer extends ServerPlayer {
 
     @Override
     public void displayClientMessage(Component message, boolean overlay) { messages.add(message.getString()); }
+
+    /** Открытое окно запоминается строкой {@code menu: <заголовок>}; само окно открывается как обычно. */
+    @Override
+    public java.util.OptionalInt openMenu(net.minecraft.world.MenuProvider provider) {
+        if (provider != null) messages.add("menu: " + provider.getDisplayName().getString());
+        return super.openMenu(provider);
+    }
 }

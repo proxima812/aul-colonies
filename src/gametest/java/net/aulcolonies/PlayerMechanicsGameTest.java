@@ -408,6 +408,20 @@ public final class PlayerMechanicsGameTest {
                         && ruWages.stream().anyMatch(line -> line.contains("плата за работу на стройке — изумрудов: 1")), "Russian wages: " + ruWages);
                 en.addAll(enWages);
                 ru.addAll(ruWages);
+                // Окно прилавка с излишками склада: заголовок на языке клиента.
+                chest.setItem(1, new ItemStack(Items.DIAMOND, 24));
+                scene.plan();
+                english.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                russian.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                scene.useChest(english, chestPos, true);
+                english.closeContainer();
+                scene.useChest(russian, chestPos, true);
+                russian.closeContainer();
+                var enMenu = english.take();
+                var ruMenu = russian.take();
+                helper.assertTrue(enMenu.stream().anyMatch(line -> line.startsWith("menu: Warehouse \"")) && ruMenu.stream().anyMatch(line -> line.startsWith("menu: Склад «")),
+                        "Counter window titles: " + enMenu + " / " + ruMenu);
+                en.addAll(enMenu);
                 // Покупка дома вне дома деревни — отказ на языке клиента.
                 try {
                     scene.server.getCommands().getDispatcher().execute("aul house buy", english.createCommandSourceStack());
@@ -515,10 +529,12 @@ public final class PlayerMechanicsGameTest {
         var chestPos = new BlockPos(24, 1, 24);
         var chest = scene.chest(chestPos);
         chest.setItem(0, new ItemStack(Items.EMERALD, 64));
-        var buyer = scene.player();
+        // Покупатель и должник — игроки с английским клиентом: сообщения покупки и налога проверяются на языке клиента.
+        var buyer = CapturingPlayer.joined(scene.level, "Buyer", "en_us");
         var rival = scene.player();
         var outcast = scene.player();
-        var debtor = scene.player();
+        var debtor = CapturingPlayer.joined(scene.level, "Debtor", "en_us");
+        var english = new ArrayList<String>();
         var id = scene.village.id();
         var first = new BlockPos(10, 1, 10);
         var second = new BlockPos(30, 1, 10);
@@ -537,7 +553,13 @@ public final class PlayerMechanicsGameTest {
             VillageReputation.add(outcast, scene.level, scene.village, -100, "test");
             helper.assertTrue(scene.command(outcast, "aul house buy") == 0 && owner(houseTwo) == null, "An outcast cannot buy a house");
             helper.assertTrue(scene.command(rival, "aul house buy") == 0 && owner(houseOne) == null, "No emeralds on the account: no house");
+            buyer.take();
             helper.assertTrue(scene.command(buyer, "aul house buy") == 1, "The buyer pays 16 emeralds for the house with 2 beds");
+            var bought = buyer.take();
+            helper.assertTrue(bought.stream().anyMatch(line -> line.endsWith(": the house is yours for 16 emeralds. Tax is charged every 7 days.")),
+                    "English purchase message: " + bought);
+            english.addAll(bought);
+            debtor.take();
             helper.assertTrue(buyer.getStringUUID().equals(owner(houseOne)) && PlayerHousing.balance(buyer, id) == 4,
                     "Owner tag and account: " + owner(houseOne) + ", balance " + PlayerHousing.balance(buyer, id));
             PlayerHousing.adjust(rival, id, 16);
@@ -562,6 +584,13 @@ public final class PlayerMechanicsGameTest {
                     helper.assertTrue(two.getTags().stream().anyMatch(tag -> tag.startsWith("aul_colonies.building.overdue.")),
                             "A debtor with an empty account gets a warning tag: " + two.getTags());
                     helper.assertTrue(debtor.getStringUUID().equals(owner(two)), "The house stays with the debtor for now");
+                    var charged = buyer.take();
+                    var warning = debtor.take();
+                    helper.assertTrue(charged.stream().anyMatch(line -> line.endsWith(": house tax of " + tax[0] + " emeralds charged.")), "English tax message: " + charged);
+                    helper.assertTrue(warning.stream().anyMatch(line -> line.contains(": house tax is " + tax[0] + " emeralds, your balance is too low.")),
+                            "English tax warning: " + warning);
+                    english.addAll(charged);
+                    english.addAll(warning);
                     // Через день после предупреждения дом возвращается деревне (метка предупреждения — вчерашняя).
                     retag(two, ".overdue.", today - 1);
                     warned[0] = helper.getTick();
@@ -569,6 +598,12 @@ public final class PlayerMechanicsGameTest {
                 } else if (phase[0] == 2 && owner(two) == null) {
                     helper.assertTrue(two.getTags().stream().noneMatch(tag -> tag.contains(".paid.") || tag.contains(".overdue.")), "Tags cleaned: " + two.getTags());
                     helper.assertTrue(buyer.getStringUUID().equals(owner(one)), "The paying owner keeps the house");
+                    var returned = debtor.take();
+                    helper.assertTrue(returned.stream().anyMatch(line -> line.endsWith(": tax unpaid — the house returned to the village.")), "English return message: " + returned);
+                    english.addAll(returned);
+                    helper.assertTrue(english.stream().noneMatch(PlayerMechanicsGameTest::cyrillic), "No Cyrillic for the English client: " + english);
+                    buyer.leave();
+                    debtor.leave();
                     ModConstants.LOGGER.info("[AUL Colonies test] House and tax: bought for 16 of 20, tax {} charged (balance {}), warning at tick {}, house returned at tick {}",
                             tax[0], PlayerHousing.balance(buyer, id), warned[0], helper.getTick());
                     scene.pass();

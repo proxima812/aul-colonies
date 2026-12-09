@@ -1440,6 +1440,8 @@
 
 **Склад, прилавок, дом** (`PlayerMechanicsGameTest.warehouseCounterAndHouseMessagesFollowTheClientLanguage`): `The chest is now a warehouse of "Peschanka": …`, `"Peschanka": no emeralds in this chest to pay for 16 construction blocks.`, `"Peschanka": construction wages — emeralds: 1; blocks left on account: 0`, `"Peschanka": the village has nothing to buy or sell at this chest now.`, `AUL Colonies: stand inside a house built by the village.` — без кириллицы; игроку `ru_ru` — по-русски.
 
+**Окно прилавка, дом и налог.** `CapturingPlayer` запоминает и заголовок открытого окна: `menu: Warehouse "Lebyazhe"` (излишек алмазов на складе). В `houseIsBoughtWithTheAccountAndTaxIsChargedOrTheHouseReturns` покупатель и должник — игроки `en_us`: `…: the house is yours for 16 emeralds. Tax is charged every 7 days.`, `…: house tax of 2 emeralds charged.`, `…: house tax is 2 emeralds, your balance is too low. …`, `…: tax unpaid — the house returned to the village.` — без кириллицы.
+
 **Работа на стройке** (`PlayerMechanicsGameTest.constructionWorkMessagesFollowTheClientLanguage`): над хотбаром `"Lipovka": construction blocks 1; wages at the warehouse counter`, на 16-м блоке `"Lipovka": reputation +1 (help with construction) — neutral`; игроку `ru_ru` — «блоков на стройке 1; плата — у прилавка склада».
 
 **Строка дороги** (`VillageRoadsGameTest.builderPavesAPathAroundThePondWithAWearingShovel`): во время прокладки сводка содержит `Road to "<имя латиницей>" — N%` и `Дорога к «имя» — N%`, после — `Road to "…" — done` и `Дорога к «…» — готова`.
