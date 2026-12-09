@@ -101,6 +101,15 @@
 2. Восемь жителей на девяти кроватях: план развития выдаёт `BUILD` (раньше — `ENOUGH_BEDS`), `/aul village plan` показывает «нужно не меньше 2».
 3. Два жителя на трёх кроватях: по-прежнему `ENOUGH_BEDS` (`VillageDevelopmentGameTest`), полный цикл `HousingCycleGameTest` не меняется.
 
+## R2 квоты от размера поселения
+
+Код: `WorkforcePlanner.quota` и квоты по умолчанию 4/4/2/2/2/1/1/1 ([план роста](GROWTH_PLAN.md#r2-квоты-от-размера-поселения)); проверено сборкой и unit-тестами `WorkforcePlannerTest`, `ConfigLoaderTest`.
+
+1. Полный прогон Game Tests: тесты на `AulConfig.defaults()` (`BuilderGameTest`, `CourierGameTest`, `EconomyGameTest`, `EconomyAcceptanceGameTest`) теперь получают квоты больше 1. В деревнях меньше 8 взрослых поведение должно остаться прежним; если ожидания сломаются — обновить их вместе с причиной.
+2. Неуправляемая деревня из 8 взрослых: два лесоруба и два фермера (`/aul village stats`), из 4 взрослых — по одному.
+3. Управляемая деревня из 8 взрослых с заказом брёвен больше 64: два лесоруба; без заказов — ни одного.
+4. Квота 0 в `aul_colonies.json` выключает профессию при любом населении.
+
 ## Нестабильные тесты лесоруба
 
 `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` и `keepsPlayerLogHouseTouchingNaturalCrown` иногда падают: лесоруб не рубит, в одном случае житель оказался за стенами загона. Гипотезы:

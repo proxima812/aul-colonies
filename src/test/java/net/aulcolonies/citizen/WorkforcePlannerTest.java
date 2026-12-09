@@ -180,6 +180,26 @@ class WorkforcePlannerTest {
         assertThrows(IllegalArgumentException.class, () -> WorkforcePlanner.gatherers(-1));
     }
 
+    @Test void quotaGrowsWithAdultsOnePerShare() {
+        // Лесорубы: квота конфигурации 4, один на 4 взрослых (docs/GROWTH_PLAN.md, R2).
+        assertEquals(1, WorkforcePlanner.quota(4, 4, 4));
+        assertEquals(1, WorkforcePlanner.quota(4, 7, 4), "Share rounds down");
+        assertEquals(2, WorkforcePlanner.quota(4, 8, 4));
+        assertEquals(4, WorkforcePlanner.quota(4, 40, 4), "Configured quota caps a large village");
+    }
+
+    @Test void smallVillageKeepsOneWorkerButZeroQuotaDisablesTheProfession() {
+        assertEquals(1, WorkforcePlanner.quota(4, 3, 4), "Fewer adults than a share still get one worker, as before R2");
+        assertEquals(1, WorkforcePlanner.quota(2, 0, 6));
+        assertEquals(0, WorkforcePlanner.quota(0, 40, 4), "Quota 0 in the config switches the profession off");
+    }
+
+    @Test void quotaRejectsInvalidInput() {
+        assertThrows(IllegalArgumentException.class, () -> WorkforcePlanner.quota(-1, 8, 4));
+        assertThrows(IllegalArgumentException.class, () -> WorkforcePlanner.quota(4, -1, 4));
+        assertThrows(IllegalArgumentException.class, () -> WorkforcePlanner.quota(4, 8, 0));
+    }
+
     @Test void craftersFollowTheNumberOfOrdersAndVolumeSaturates() {
         assertEquals(0, WorkforcePlanner.crafters(0));
         assertEquals(3, WorkforcePlanner.crafters(3), "One crafter per claimed order");

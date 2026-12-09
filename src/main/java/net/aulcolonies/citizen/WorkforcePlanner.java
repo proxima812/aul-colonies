@@ -45,6 +45,10 @@ public final class WorkforcePlanner {
      * Начальное значение, не баланс.
      */
     public static final long ITEMS_PER_GATHERER = 64;
+    /** Взрослых на одного лесоруба или фермера в квоте от населения (R2). Начальное значение, не баланс. */
+    public static final int ADULTS_PER_GATHERER = 4;
+    /** Взрослых на одного работника остальных профессий в квоте от населения (R2). Начальное значение, не баланс. */
+    public static final int ADULTS_PER_WORKER = 6;
 
     /**
      * Житель поселения. {@code pinned} — роль назначена командой; {@code eligible} — годен к работе (взрослый, не nitwit);
@@ -141,6 +145,17 @@ public final class WorkforcePlanner {
     public static int crafters(int orders) {
         if (orders < 0) throw new IllegalArgumentException("Negative order count: " + orders);
         return orders;
+    }
+
+    /**
+     * Квота профессии с учётом населения (R2): по одному работнику на {@code adultsPerWorker} взрослых с округлением вниз,
+     * но не меньше одного и не больше квоты конфигурации. Маленькая деревня не отдаёт всех жителей одной профессии и
+     * при этом ведёт себя как до R2; квота 0 выключает профессию.
+     */
+    public static int quota(int configured, int adults, int adultsPerWorker) {
+        if (configured < 0 || adults < 0) throw new IllegalArgumentException("Negative quota or adults: " + configured + ", " + adults);
+        if (adultsPerWorker <= 0) throw new IllegalArgumentException("Adults per worker must be positive: " + adultsPerWorker);
+        return Math.min(configured, Math.max(1, adults / adultsPerWorker));
     }
 
     /** Сумма заказанных предметов с насыщением: огромные заказы не переполняют счёт спроса. */

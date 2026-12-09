@@ -59,53 +59,53 @@ class ConfigLoaderTest {
         assertFalse(AulConfig.diagnosticDefaults().simulation().keepActiveVillagesLoaded());
     }
 
-    @Test void builderQuotaDefaultsToOneIsAdditiveAndValidated() throws Exception {
-        assertEquals(1, load("{}").citizens().buildersPerVillage());
-        assertEquals(1, load("{\"citizens\":{\"lumberjacksPerVillage\":2,\"farmersPerVillage\":3}}").citizens().buildersPerVillage(),
+    @Test void builderQuotaDefaultsToTwoIsAdditiveAndValidated() throws Exception {
+        assertEquals(2, load("{}").citizens().buildersPerVillage());
+        assertEquals(2, load("{\"citizens\":{\"lumberjacksPerVillage\":2,\"farmersPerVillage\":3}}").citizens().buildersPerVillage(),
                 "Old configs without the key get the default builder quota");
         assertEquals(0, load("{\"citizens\":{\"buildersPerVillage\":0}}").citizens().buildersPerVillage());
         assertEquals(4, load("{\"citizens\":{\"buildersPerVillage\":4}}").citizens().buildersPerVillage());
         assertTrue(warnings.isEmpty());
         for (String invalid : List.of("5", "-1", "1.5", "\"2\"", "true")) {
             String content = "{\"citizens\":{\"buildersPerVillage\":" + invalid + "}}";
-            assertEquals(1, load(content).citizens().buildersPerVillage(), invalid);
+            assertEquals(2, load(content).citizens().buildersPerVillage(), invalid);
             assertEquals(content, Files.readString(directory.resolve("aul_colonies.json")), "Invalid value must not be rewritten");
         }
         assertEquals(5, warnings.size());
         assertThrows(IllegalArgumentException.class, () -> new AulConfig.Citizens(true, 20, 1, 1, 5));
         assertEquals(new AulConfig.Citizens(true, 20, 1, 1, 1), new AulConfig.Citizens(true, 20, 1, 1));
-        assertEquals(1, AulConfig.defaults().citizens().buildersPerVillage());
+        assertEquals(2, AulConfig.defaults().citizens().buildersPerVillage());
     }
 
-    @Test void crafterQuotaDefaultsToOneIsAdditiveAndValidated() throws Exception {
-        assertEquals(1, load("{}").citizens().craftersPerVillage());
-        assertEquals(1, load("{\"citizens\":{\"buildersPerVillage\":2}}").citizens().craftersPerVillage(),
+    @Test void crafterQuotaDefaultsToTwoIsAdditiveAndValidated() throws Exception {
+        assertEquals(2, load("{}").citizens().craftersPerVillage());
+        assertEquals(2, load("{\"citizens\":{\"buildersPerVillage\":2}}").citizens().craftersPerVillage(),
                 "Old configs without the key get the default crafter quota");
         assertEquals(0, load("{\"citizens\":{\"craftersPerVillage\":0}}").citizens().craftersPerVillage());
         assertEquals(4, load("{\"citizens\":{\"craftersPerVillage\":4}}").citizens().craftersPerVillage());
         assertTrue(warnings.isEmpty());
         for (String invalid : List.of("5", "-1", "\"2\"")) {
-            assertEquals(1, load("{\"citizens\":{\"craftersPerVillage\":" + invalid + "}}").citizens().craftersPerVillage(), invalid);
+            assertEquals(2, load("{\"citizens\":{\"craftersPerVillage\":" + invalid + "}}").citizens().craftersPerVillage(), invalid);
         }
         assertEquals(3, warnings.size());
         assertThrows(IllegalArgumentException.class, () -> new AulConfig.Citizens(true, 20, 1, 1, 1, 5));
         assertEquals(new AulConfig.Citizens(true, 20, 1, 1, 1, 1), new AulConfig.Citizens(true, 20, 1, 1, 1));
     }
 
-    @Test void courierQuotaDefaultsToOneIsAdditiveAndValidated() throws Exception {
-        assertEquals(1, load("{}").citizens().couriersPerVillage());
-        assertEquals(1, load("{\"citizens\":{\"craftersPerVillage\":2}}").citizens().couriersPerVillage(),
+    @Test void courierQuotaDefaultsToTwoIsAdditiveAndValidated() throws Exception {
+        assertEquals(2, load("{}").citizens().couriersPerVillage());
+        assertEquals(2, load("{\"citizens\":{\"craftersPerVillage\":2}}").citizens().couriersPerVillage(),
                 "Old configs without the key get the default courier quota");
         assertEquals(0, load("{\"citizens\":{\"couriersPerVillage\":0}}").citizens().couriersPerVillage());
         assertEquals(4, load("{\"citizens\":{\"couriersPerVillage\":4}}").citizens().couriersPerVillage());
         assertTrue(warnings.isEmpty());
         for (String invalid : List.of("5", "-1", "\"2\"")) {
-            assertEquals(1, load("{\"citizens\":{\"couriersPerVillage\":" + invalid + "}}").citizens().couriersPerVillage(), invalid);
+            assertEquals(2, load("{\"citizens\":{\"couriersPerVillage\":" + invalid + "}}").citizens().couriersPerVillage(), invalid);
         }
         assertEquals(3, warnings.size());
         assertThrows(IllegalArgumentException.class, () -> new AulConfig.Citizens(true, 20, 1, 1, 1, 1, 5));
         assertEquals(new AulConfig.Citizens(true, 20, 1, 1, 1, 1, 1), new AulConfig.Citizens(true, 20, 1, 1, 1, 1));
-        assertEquals(1, AulConfig.defaults().citizens().couriersPerVillage());
+        assertEquals(2, AulConfig.defaults().citizens().couriersPerVillage());
     }
 
     private AulConfig load(String content) throws Exception {

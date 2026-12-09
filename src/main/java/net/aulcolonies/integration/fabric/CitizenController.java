@@ -121,26 +121,34 @@ public final class CitizenController {
      * когда на доске есть заказы их профессии. В управляемом поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed})
      * лесорубы и фермеры — по объёму заказов своей профессии: без заказов спроса нет, и работник становится резервом для
      * других профессий. В неуправляемом поселении лесорубы и фермеры, как раньше, равны квотам. Одна строка — одна
-     * профессия; верх каждой — квота конфигурации.
+     * профессия; верх каждой — квота от населения (R2, {@link WorkforcePlanner#quota}): лесорубы и фермеры — один на
+     * {@link WorkforcePlanner#ADULTS_PER_GATHERER} взрослых, остальные — один на {@link WorkforcePlanner#ADULTS_PER_WORKER},
+     * но не больше квоты конфигурации. {@code adults} — жители, годные к работе.
      */
-    List<WorkforcePlanner.Demand> demand(VillageId village) {
+    List<WorkforcePlanner.Demand> demand(VillageId village, int adults) {
         var quotas = config.citizens();
         boolean managed = orders.managed(village);
         boolean builder = constructions.active(village) != null || housingNeeded.contains(village);
-        return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, quotas.buildersPerVillage()),
+        int lumberjacks = WorkforcePlanner.quota(quotas.lumberjacksPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
+        int farmers = WorkforcePlanner.quota(quotas.farmersPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
+        return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builder ? 1 : 0, worker(quotas.buildersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
-                        quotas.craftersPerVillage()),
-                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, quotas.couriersPerVillage()),
+                        worker(quotas.craftersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,
-                        quotas.smeltersPerVillage()),
-                new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK)
-                        : quotas.lumberjacksPerVillage(), quotas.lumberjacksPerVillage()),
-                new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER)
-                        : quotas.farmersPerVillage(), quotas.farmersPerVillage()),
+                        worker(quotas.smeltersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK) : lumberjacks,
+                        lumberjacks),
+                new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER) : farmers, farmers),
                 new WorkforcePlanner.Demand(Profession.QUARRYMAN, orders.orders(village, Profession.QUARRYMAN).isEmpty() ? 0 : 1,
-                        quotas.quarrymenPerVillage()),
+                        worker(quotas.quarrymenPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
-                        quotas.shepherdsPerVillage()));
+                        worker(quotas.shepherdsPerVillage(), adults)));
+    }
+
+    /** Квота профессии, кроме лесорубов и фермеров, с учётом населения. */
+    private static int worker(int configured, int adults) {
+        return WorkforcePlanner.quota(configured, adults, WorkforcePlanner.ADULTS_PER_WORKER);
     }
 
     /** Спрос лесорубов или фермеров по объёму заказов профессии на доске. */
@@ -178,7 +186,8 @@ public final class CitizenController {
             citizens.add(new WorkforcePlanner.Citizen(villager.getUUID(), role.get(), CitizenRoles.pinned(villager), !isNitwit(villager),
                     isVanillaFarmer(villager) ? Profession.FARMER : null));
         }
-        var plan = WorkforcePlanner.plan(new WorkforcePlanner.Input(citizens, demand(village.id()), tick,
+        int adults = (int) citizens.stream().filter(WorkforcePlanner.Citizen::eligible).count();
+        var plan = WorkforcePlanner.plan(new WorkforcePlanner.Input(citizens, demand(village.id(), adults), tick,
                 lastReassign.getOrDefault(village.id(), WorkforcePlanner.NEVER), WorkforcePlanner.REASSIGN_INTERVAL_TICKS));
         for (var assignment : plan.assignments()) {
             var villager = byId.get(assignment.citizen());
