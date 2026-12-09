@@ -6,6 +6,7 @@ import net.aulcolonies.economy.ItemSpec;
 import net.aulcolonies.economy.WorkOrder;
 import net.aulcolonies.economy.WorkOrderSource;
 import net.aulcolonies.village.Village;
+import net.aulcolonies.village.Zone;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -159,6 +160,7 @@ final class LumberjackWork implements CitizenJob {
         var from = villager.blockPosition();
         var accepted = new HashMap<Block, boolean[]>();
         var cursor = new BlockPos.MutableBlockPos();
+        var zones = ZoneBanners.of(level, village);
         BlockPos best = null;
         long bestDistance = Long.MAX_VALUE;
         for (long x = center.x() - reach; x <= center.x() + reach; x++) {
@@ -179,7 +181,8 @@ final class LumberjackWork implements CitizenJob {
                         boolean any = false;
                         for (boolean accept : accepts) any |= accept;
                         var base = new BlockPos((int) x, y, (int) z);
-                        if (any && !blacklist.containsKey(base) && !ProtectedBlocks.isProtected(level, base) && isTreeBase(level, base)) {
+                        if (any && !blacklist.containsKey(base) && !Zone.noCut(zones, base.getX(), base.getZ())
+                                && !ProtectedBlocks.isProtected(level, base) && isTreeBase(level, base)) {
                             best = base;
                             bestDistance = distance;
                         }
@@ -282,6 +285,8 @@ final class LumberjackWork implements CitizenJob {
         Arrays.fill(bestDistance, Long.MAX_VALUE);
         var accepted = new HashMap<Block, boolean[]>();
         var cursor = new BlockPos.MutableBlockPos();
+        // Деревья в зоне знамени «Не рубить» (P4) лесоруб не трогает.
+        var zones = ZoneBanners.of(level, village);
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 int x = origin.getX() + dx, z = origin.getZ() + dz;
@@ -297,7 +302,8 @@ final class LumberjackWork implements CitizenJob {
                     var accepts = accepted.computeIfAbsent(state.getBlock(), log -> accepts(log, species));
                     if (!closer(accepts, distance, bestDistance)) continue;
                     var base = cursor.immutable();
-                    if (blacklist.containsKey(base) || ProtectedBlocks.isProtected(level, base) || !isTreeBase(level, base)) continue;
+                    if (blacklist.containsKey(base) || Zone.noCut(zones, x, z) || ProtectedBlocks.isProtected(level, base)
+                            || !isTreeBase(level, base)) continue;
                     for (int i = 0; i < accepts.length; i++) {
                         if (accepts[i] && distance < bestDistance[i]) {
                             best[i] = base;

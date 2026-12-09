@@ -5,6 +5,7 @@ import net.aulcolonies.construction.QuarryPit;
 import net.aulcolonies.economy.ItemSpec;
 import net.aulcolonies.economy.WorkOrderSource;
 import net.aulcolonies.village.Village;
+import net.aulcolonies.village.Zone;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
@@ -328,11 +329,14 @@ final class QuarryWork implements CitizenJob {
         long outer = (long) radius + OUTER_MARGIN;
         QuarryPit best = null;
         long bestDistance = Long.MAX_VALUE;
+        // Зоны знамён игрока (P4) — не копать.
+        var zones = ZoneBanners.of(level, village);
         for (int x = (int) (center.x() - outer); x <= center.x() + outer - SIZE; x += SITE_STEP) {
             for (int z = (int) (center.z() - outer); z <= center.z() + outer - SIZE; z += SITE_STEP) {
                 long cx = x + SIZE / 2 - center.x(), cz = z + SIZE / 2 - center.z();
                 long distance = cx * cx + cz * cz;
                 if (distance < inner * inner || distance > outer * outer || distance >= bestDistance) continue;
+                if (Zone.blocksWork(zones, x - 1, z - 1, x + SIZE, z + SIZE)) continue;
                 var pit = site(level, x, z);
                 if (pit.isEmpty()) continue;
                 best = pit.get();

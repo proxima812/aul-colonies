@@ -61,7 +61,7 @@ public final class VillagePlots {
 
     private record StartKey(Structure structure, long chunk) {}
 
-    /** Запреты территории: куски структур, склады журнала, контейнеры поселений и защищённые блоки. */
+    /** Запреты территории: куски структур, склады журнала, контейнеры поселений, защищённые блоки и зоны знамён. */
     public static Survey survey(ServerLevel level, int centerX, int centerZ, int radius, WarehouseJournal journal) {
         int minX = centerX - radius - MARGIN, maxX = centerX + radius + MARGIN;
         int minZ = centerZ - radius - MARGIN, maxZ = centerZ + radius + MARGIN;
@@ -124,6 +124,11 @@ public final class VillagePlots {
                 areas.add(PlotPlanner.Area.block(PlotPlanner.Kind.CONTAINER, block.x(), block.y(), block.z()));
             }
         }
+        // Зоны игрока из именных знамён (P4): «Не рубить», «Поле» и т. п. закрыты для построек целиком.
+        for (var zone : ZoneBanners.scan(level, minX, minZ, maxX, maxZ)) {
+            areas.add(new PlotPlanner.Area(PlotPlanner.Kind.ZONE, zone.x() - zone.radius(), level.getMinY(), zone.z() - zone.radius(),
+                    zone.x() + zone.radius(), level.getMaxY(), zone.z() + zone.radius()));
+        }
         return new Survey(areas, loaded, unloaded, starts.size(), unknown.size());
     }
 
@@ -183,7 +188,7 @@ public final class VillagePlots {
     private static List<SiteCheck.Box> reserved(PlotPlanner.Plot plot, List<PlotPlanner.Area> forbidden) {
         var boxes = new ArrayList<SiteCheck.Box>();
         for (var area : forbidden) {
-            if (area.kind() == PlotPlanner.Kind.ROAD || area.maxX() < plot.x() - MARGIN || area.minX() > plot.maxX() + MARGIN
+            if (area.kind() == PlotPlanner.Kind.ROAD || area.kind() == PlotPlanner.Kind.ZONE || area.maxX() < plot.x() - MARGIN || area.minX() > plot.maxX() + MARGIN
                     || area.maxZ() < plot.z() - MARGIN || area.minZ() > plot.maxZ() + MARGIN) continue;
             boxes.add(new SiteCheck.Box(new Cell(area.minX() - plot.x(), area.minY() - plot.y(), area.minZ() - plot.z()),
                     new Cell(area.maxX() - plot.x(), area.maxY() - plot.y(), area.maxZ() - plot.z())));

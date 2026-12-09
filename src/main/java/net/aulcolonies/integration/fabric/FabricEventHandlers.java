@@ -34,6 +34,8 @@ public final class FabricEventHandlers {
         VillageBoard.register(bootstrap);
         // Строка над хотбаром при входе на территорию (P2).
         VillageGreeting.register(bootstrap);
+        // Зоны из именных знамён (P4): кэш сбрасывается при остановке сервера.
+        ZoneBanners.register();
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.

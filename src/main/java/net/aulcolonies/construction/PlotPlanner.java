@@ -39,7 +39,7 @@ public final class PlotPlanner {
     }
 
     /** Источник запрета. Для домов, дорог, складов и неизвестных структур важна только проекция XZ. */
-    public enum Kind { HOUSE, ROAD, WAREHOUSE, STRUCTURE, CONTAINER, PROTECTED }
+    public enum Kind { HOUSE, ROAD, WAREHOUSE, STRUCTURE, CONTAINER, PROTECTED, ZONE }
 
     /** Запретный объём, границы включительно. */
     public record Area(Kind kind, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
@@ -126,7 +126,7 @@ public final class PlotPlanner {
     }
 
     public enum Reason { OUTSIDE_TERRITORY, HOUSE, ROAD, WAREHOUSE, STRUCTURE, CONTAINER, PROTECTED, UNLOADED, LIQUID, SLOPE, HEIGHT,
-        NO_ROAD_ACCESS, SITE_CHECK }
+        NO_ROAD_ACCESS, SITE_CHECK, ZONE }
 
     /**
      * Выбранный участок. {@code x, y, z} — точка установки; {@code roadSteps} — шаги от клетки перед дверью до материала улицы
@@ -268,6 +268,8 @@ public final class PlotPlanner {
                     case HOUSE, WAREHOUSE, STRUCTURE -> settings.houseClearance();
                     case ROAD -> settings.roadClearance();
                     case CONTAINER, PROTECTED -> -1;
+                    // Зона игрока из именного знамени (P4): участок не должен её задевать.
+                    case ZONE -> 0;
                 };
                 if (margin >= 0 && area.intersectsXZ(x0, z0, x1, z1, margin)) { reject(Reason.valueOf(area.kind().name())); return REJECTED; }
             }
