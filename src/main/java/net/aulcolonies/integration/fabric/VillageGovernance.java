@@ -32,15 +32,20 @@ import java.util.UUID;
  * <p>Должность хранится тегом {@link #MAYOR_TAG} на самом жителе: тег сохраняется вместе с сущностью, поэтому мэр
  * переживает рестарт без новой схемы сохранения. Умер или ушёл с территории — на следующей проверке должность сразу
  * занимает другой взрослый житель. Если вернувшийся житель тоже несёт тег, остаётся один — с меньшим UUID. Решения дня
- * и их объяснения хранятся только в памяти и показываются командой {@code /aul village mayor}. Серверный поток.
+ * и их объяснения хранятся только в памяти и показываются командой {@code /aul village mayor}. Срок мэра и выборы (G3) —
+ * в {@link VillageElections}: в день выборов должность получает победитель, а при мэре-игроке — NPC-заместитель. Серверный поток.
  */
 public final class VillageGovernance {
     public static final String MAYOR_TAG = "aul_colonies.office.mayor";
     public static final long DAY_TICKS = 24_000;
     static final int CHECK_TICKS = 100;
 
-    /** Решение дня: номер игрового дня ({@code gameTime / 24000}), мэр, состояние поселения и поправки с объяснениями. */
-    public record Report(long day, long tick, UUID mayor, MayorPolicy.Input input, MayorPolicy.Decision decision) {}
+    /**
+     * Решение дня: номер игрового дня ({@code gameTime / 24000}), мэр-житель (при мэре-игроке — NPC-заместитель, который
+     * решает за него), состояние поселения, поправки с объяснениями и состояние выборов (G3; пусто, пока чанк центра не загружен).
+     */
+    public record Report(long day, long tick, UUID mayor, MayorPolicy.Input input, MayorPolicy.Decision decision,
+                         Optional<VillageElections.Data> term) {}
 
     private final Map<VillageId, Report> reports = new HashMap<>();
     private long ticks;
@@ -79,8 +84,12 @@ public final class VillageGovernance {
         Objects.requireNonNull(level, "level");
         var all = villagers(level, village);
         var candidates = all.stream().map(villager -> new MayorOffice.Candidate(villager.getUUID(), !villager.isBaby())).toList();
-        var current = all.stream().filter(villager -> villager.getTags().contains(MAYOR_TAG)).map(Entity::getUUID).sorted().findFirst();
-        var mayor = MayorOffice.appoint(village.id().value(), current, candidates);
+        var tagged = holder(all);
+        long today = level.getGameTime() / DAY_TICKS;
+        // G3: в день выборов считаются голоса; победитель-житель (или заместитель при мэре-игроке) получает тег должности.
+        var election = VillageElections.advance(level, village, today, all, tagged);
+        var mayor = MayorOffice.appoint(village.id().value(), election.preferred(), candidates);
+        VillageElections.acting(level, village, tagged, mayor);
         for (var villager : all) {
             boolean holds = mayor.isPresent() && villager.getUUID().equals(mayor.get());
             if (holds == villager.getTags().contains(MAYOR_TAG)) continue;
@@ -95,7 +104,8 @@ public final class VillageGovernance {
         var input = input(level, session, economy, village, all);
         var decision = MayorPolicy.decide(mayor.get(), input);
         long now = level.getGameTime();
-        var report = new Report(now / DAY_TICKS, now, mayor.get(), input, decision);
+        var report = new Report(now / DAY_TICKS, now, mayor.get(), input, decision,
+                VillageElections.read(level, village));
         var previous = reports.put(village.id(), report);
         if (previous == null || !previous.mayor().equals(report.mayor()) || !previous.decision().equals(decision)) {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} mayor {} ({}): {} — {}", village.id().value(), mayor.get(),
@@ -136,8 +146,13 @@ public final class VillageGovernance {
                 waitedDays);
     }
 
+    /** Житель с тегом должности (при нескольких — с меньшим UUID). */
+    static Optional<UUID> holder(List<Villager> all) {
+        return all.stream().filter(villager -> villager.getTags().contains(MAYOR_TAG)).map(Entity::getUUID).sorted().findFirst();
+    }
+
     /** Живые жители на территории вместе с детьми, по UUID. */
-    private static List<Villager> villagers(ServerLevel level, Village village) {
+    static List<Villager> villagers(ServerLevel level, Village village) {
         var center = village.center();
         int radius = village.radius();
         return level.getEntities(EntityTypeTest.forClass(Villager.class),

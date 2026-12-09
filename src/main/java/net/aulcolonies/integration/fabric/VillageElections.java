@@ -1,0 +1,368 @@
+package net.aulcolonies.integration.fabric;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.governance.Election;
+import net.aulcolonies.governance.MayorOffice;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.village.VillageLocation;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.entity.npc.villager.Villager;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+/**
+ * Выборы мэра в игре (G3): срок, расписание, голоса игроков и подсчёт ({@link Election}). Раз в игровой день
+ * {@link VillageGovernance} вызывает {@link #advance}: при наступлении дня выборов голоса жителей считаются по правилам
+ * {@link Election}, голоса и заявки игроков берутся из хранилища, победитель становится мэром.
+ *
+ * <p><b>Хранение:</b> {@link Data} лежит во вложении Fabric Data Attachment на чанке центра деревни и сохраняется вместе
+ * с чанком — без новой схемы сохранений мода, как у {@link ProtectedBlocks}. Выбрано вместо тегов на
+ * {@code minecraft:marker}: голоса и кандидаты — списки UUID с именами, а теги — плоские строки, которые пришлось бы
+ * разбирать; вложение даёт типизированный Codec, не создаёт лишнюю сущность и читается без поиска по территории. Чанк центра
+ * загружен, когда загружена территория (на неё опирается и {@link VillageGovernance}). Должность жителя-мэра по-прежнему
+ * тег {@link VillageGovernance#MAYOR_TAG} на самом жителе.
+ *
+ * <p>Победил игрок: его UUID и имя в {@link Data#mayor()}, а тег должности получает NPC-заместитель — второй по голосам
+ * житель; он принимает решения {@link net.aulcolonies.governance.MayorPolicy} за игрока (полномочия игрока — G4).
+ * Серверный поток.
+ */
+public final class VillageElections {
+    /** Состояние выборов деревни: срок, мэр-игрок, заместитель, заявки и голоса игроков следующих выборов. */
+    public record Data(int term, long startDay, int streak, Optional<Election.Player> mayor, Optional<UUID> deputy,
+                       List<Election.Player> candidates, Map<UUID, UUID> votes) {
+        static final Codec<Election.Player> PLAYER = RecordCodecBuilder.create(instance -> instance.group(
+                UUIDUtil.CODEC.fieldOf("id").forGetter(Election.Player::id),
+                Codec.STRING.fieldOf("name").forGetter(Election.Player::name),
+                Codec.INT.fieldOf("reputation").forGetter(Election.Player::reputation)).apply(instance, Election.Player::new));
+        static final Codec<Data> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.INT.fieldOf("term").forGetter(Data::term),
+                Codec.LONG.fieldOf("start_day").forGetter(Data::startDay),
+                Codec.INT.fieldOf("streak").forGetter(Data::streak),
+                PLAYER.optionalFieldOf("mayor").forGetter(Data::mayor),
+                UUIDUtil.CODEC.optionalFieldOf("deputy").forGetter(Data::deputy),
+                PLAYER.listOf().fieldOf("candidates").forGetter(Data::candidates),
+                Codec.unboundedMap(UUIDUtil.STRING_CODEC, UUIDUtil.CODEC).fieldOf("votes").forGetter(Data::votes)).apply(instance, Data::new));
+
+        public Data {
+            candidates = List.copyOf(candidates);
+            votes = Map.copyOf(votes);
+        }
+
+        static Data fresh(long day) {
+            return new Data(1, day, 1, Optional.empty(), Optional.empty(), List.of(), Map.of());
+        }
+
+        Data withCandidates(List<Election.Player> value) { return new Data(term, startDay, streak, mayor, deputy, value, votes); }
+        Data withVotes(Map<UUID, UUID> value) { return new Data(term, startDay, streak, mayor, deputy, candidates, value); }
+    }
+
+    /** Результат ежедневной проверки: состояние (пусто, если чанк центра не загружен) и житель, которого стоит оставить мэром. */
+    record Outcome(Optional<Data> data, Optional<UUID> preferred) {}
+
+    /** Бюллетень выборов: кандидаты и их имена. */
+    private record Ballot(List<Election.Contender> contenders, Map<UUID, String> names, List<Election.Player> players) {}
+
+    public static final AttachmentType<Data> TYPE = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "election"), builder -> builder.persistent(Data.CODEC));
+    static final int MAX_PLAYER_CANDIDATES = 8;
+    static final int MAX_PLAYER_VOTES = 512;
+
+    private VillageElections() {}
+
+    /** Регистрирует тип вложения до загрузки миров. */
+    public static void initialize() {}
+
+    // ---- Ежедневная проверка (из VillageGovernance) ----
+
+    /**
+     * Читает состояние выборов (создаёт при первой проверке: первый срок идёт от сегодняшнего дня), а если наступил день
+     * выборов — проводит их. Возвращает состояние и жителя, которого надо оставить мэром (победитель-житель или заместитель
+     * при мэре-игроке; иначе — прежний мэр с тегом или заместитель при вакансии).
+     */
+    static Outcome advance(ServerLevel level, Village village, long today, List<Villager> all, Optional<UUID> tagged) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return new Outcome(Optional.empty(), tagged);
+        var data = chunk.getAttached(TYPE);
+        if (data == null) {
+            data = Data.fresh(today);
+            chunk.setAttached(TYPE, data);
+        }
+        if (!Election.due(data.startDay(), today)) return new Outcome(Optional.of(data), tagged.or(data::deputy));
+        var residents = residents(all);
+        var incumbent = data.mayor().map(Election.Player::id).or(() -> tagged);
+        var ballot = ballot(level, village, data, residents, incumbent);
+        int nextTerm = data.term() + 1;
+        var result = Election.count(village.id().value(), nextTerm, residents, ballot.contenders(), data.votes());
+        Data next;
+        Optional<UUID> preferred;
+        if (result.isEmpty()) {
+            next = new Data(nextTerm, today, data.streak(), data.mayor(), data.deputy(), List.of(), Map.of());
+            preferred = tagged.or(data::deputy);
+        } else {
+            var winner = result.get().winner();
+            boolean kept = incumbent.filter(winner.candidate()::equals).isPresent();
+            var player = winner.player() ? ballot.players().stream().filter(entry -> entry.id().equals(winner.candidate())).findFirst() : Optional.<Election.Player>empty();
+            var deputy = result.get().deputy();
+            next = new Data(nextTerm, today, kept ? data.streak() + 1 : 1, player, deputy, List.of(), Map.of());
+            preferred = player.isPresent() ? deputy : Optional.of(winner.candidate());
+            announce(level, village, result.get(), ballot, nextTerm);
+            ModConstants.LOGGER.info("[AUL Colonies] Village {} election, term {}: {} wins ({} votes), deputy {}", village.id().value(), nextTerm,
+                    winner.candidate(), winner.votes(), deputy.map(UUID::toString).orElse("none"));
+        }
+        chunk.setAttached(TYPE, next);
+        return new Outcome(Optional.of(next), preferred);
+    }
+
+    /** После назначения: запоминает NPC-заместителя при мэре-игроке и сбрасывает стаж, если NPC-мэра заменили посреди срока. */
+    static void acting(ServerLevel level, Village village, Optional<UUID> previousTagged, Optional<UUID> npcMayor) {
+        var chunk = chunk(level, village);
+        var data = chunk == null ? null : chunk.getAttached(TYPE);
+        if (data == null) return;
+        var updated = data;
+        if (data.mayor().isPresent()) {
+            if (!npcMayor.equals(data.deputy())) updated = new Data(data.term(), data.startDay(), data.streak(), data.mayor(), npcMayor,
+                    data.candidates(), data.votes());
+        } else {
+            var deputy = data.deputy().filter(value -> !npcMayor.filter(value::equals).isPresent());
+            int streak = previousTagged.isPresent() && !previousTagged.equals(npcMayor) ? 1 : data.streak();
+            if (streak != data.streak() || !deputy.equals(data.deputy())) updated = new Data(data.term(), data.startDay(), streak, data.mayor(),
+                    deputy, data.candidates(), data.votes());
+        }
+        if (!updated.equals(data)) chunk.setAttached(TYPE, updated);
+    }
+
+    /** Текущее состояние выборов деревни; пусто, если чанк центра не загружен или выборов ещё не было. */
+    static Optional<Data> read(ServerLevel level, Village village) {
+        var chunk = chunk(level, village);
+        return chunk == null ? Optional.empty() : Optional.ofNullable(chunk.getAttached(TYPE));
+    }
+
+    private static LevelChunk chunk(ServerLevel level, Village village) {
+        return level.getChunkSource().getChunkNow(village.center().x() >> 4, village.center().z() >> 4);
+    }
+
+    private static List<MayorOffice.Candidate> residents(List<Villager> all) {
+        return all.stream().map(villager -> new MayorOffice.Candidate(villager.getUUID(), !villager.isBaby())).toList();
+    }
+
+    /** Кандидаты-игроки: заявившие и действующий мэр-игрок; для тех, кто на сервере, репутация и имя свежие. */
+    private static Ballot ballot(ServerLevel level, Village village, Data data, List<MayorOffice.Candidate> residents, Optional<UUID> incumbent) {
+        var players = new LinkedHashMap<UUID, Election.Player>();
+        for (var entry : Stream.concat(data.mayor().stream(), data.candidates().stream()).toList()) {
+            var online = level.getServer().getPlayerList().getPlayer(entry.id());
+            players.putIfAbsent(entry.id(), online == null ? entry
+                    : new Election.Player(entry.id(), online.getName().getString(), VillageReputation.get(online, village.id())));
+        }
+        var contenders = Election.contenders(village.id().value(), incumbent, data.streak(), residents, players.values());
+        var names = new HashMap<UUID, String>();
+        for (var contender : contenders) {
+            names.put(contender.id(), contender.player() ? players.get(contender.id()).name() : VillageBoard.citizenName(level, contender.id()));
+        }
+        return new Ballot(contenders, names, List.copyOf(players.values()));
+    }
+
+    private static String shown(ServerPlayer viewer, Ballot ballot, UUID id) {
+        var name = ballot.names().getOrDefault(id, "?");
+        var player = ballot.contenders().stream().anyMatch(contender -> contender.id().equals(id) && contender.player());
+        return player ? name : PlayerText.citizen(viewer, name);
+    }
+
+    private static void announce(ServerLevel level, Village village, Election.Result result, Ballot ballot, int term) {
+        var winner = result.winner();
+        var deputy = result.deputy();
+        for (var viewer : level.players()) {
+            if (!CitizenController.inside(village, viewer.getBlockX(), viewer.getBlockZ())) continue;
+            boolean ru = PlayerText.russian(viewer);
+            var text = new StringBuilder(PlayerText.village(viewer, village.id())).append(ru ? ": выборы мэра, срок " : ": mayor election, term ")
+                    .append(term).append(ru ? ". Победил " : ". Winner: ").append(shown(viewer, ballot, winner.candidate()))
+                    .append(winner.player() ? (ru ? " (игрок)" : " (player)") : "")
+                    .append(" — ").append(winner.votes()).append(ru ? " гол." : " votes");
+            if (winner.player() && deputy.isPresent()) {
+                text.append(ru ? "; за мэра решает заместитель " : "; the deputy acts for the mayor: ").append(shown(viewer, ballot, deputy.get()));
+            }
+            viewer.sendSystemMessage(Component.literal(text.toString()).withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    // ---- Команды игрока: /aul candidate, /aul vote [имя] ----
+
+    private record Here(ServerLevel level, Village village, LevelChunk chunk, Data data, long today) {}
+
+    /** Деревня, на территории которой стоит игрок, и её состояние выборов; при неудаче игроку уже сказано, почему. */
+    private static Here here(ServerPlayer player, ModBootstrap bootstrap) {
+        var session = bootstrap.session(player.level().getServer());
+        if (session.isEmpty() || !bootstrap.config().general().enabled() || !(player.level() instanceof ServerLevel level)) {
+            tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
+            return null;
+        }
+        var village = session.get().villages().findContaining(new VillageLocation(level.dimension().identifier().toString(),
+                player.getBlockX(), player.getBlockY(), player.getBlockZ()));
+        if (village.isEmpty() || village.get().state() != net.aulcolonies.village.VillageState.ACTIVE) {
+            tell(player, ChatFormatting.RED, "Выборы проходят на территории деревни: подойдите к ней.", "Elections are held on village territory: go to a village.");
+            return null;
+        }
+        var chunk = chunk(level, village.get());
+        if (chunk == null) {
+            tell(player, ChatFormatting.RED, "Деревня ещё не загружена: подойдите ближе к её центру.", "The village is not loaded yet: move closer to its center.");
+            return null;
+        }
+        long today = level.getGameTime() / VillageGovernance.DAY_TICKS;
+        var data = chunk.getAttached(TYPE);
+        if (data == null) {
+            data = Data.fresh(today);
+            chunk.setAttached(TYPE, data);
+        }
+        return new Here(level, village.get(), chunk, data, today);
+    }
+
+    private static void tell(ServerPlayer player, ChatFormatting color, String ru, String en) {
+        player.sendSystemMessage(Component.literal(PlayerText.t(player, ru, en)).withStyle(color));
+    }
+
+    private static Ballot ballot(Here here) {
+        var all = VillageGovernance.villagers(here.level(), here.village());
+        var incumbent = here.data().mayor().map(Election.Player::id).or(() -> VillageGovernance.holder(all));
+        return ballot(here.level(), here.village(), here.data(), residents(all), incumbent);
+    }
+
+    /** {@code /aul candidate}: заявить себя кандидатом на ближайших выборах; нужна репутация у деревни не ниже порога. */
+    public static int candidate(ServerPlayer player, ModBootstrap bootstrap) {
+        var here = here(player, bootstrap);
+        if (here == null) return 0;
+        int reputation = VillageReputation.get(player, here.village().id());
+        if (!Election.canStand(reputation)) {
+            tell(player, ChatFormatting.RED, "Чтобы баллотироваться, нужна репутация у деревни не ниже " + Election.MIN_PLAYER_REPUTATION
+                            + " (у вас " + reputation + "): помогайте деревне.",
+                    "You need at least " + Election.MIN_PLAYER_REPUTATION + " reputation with the village to stand (yours: " + reputation + "): help the village.");
+            return 0;
+        }
+        boolean mayor = here.data().mayor().filter(entry -> entry.id().equals(player.getUUID())).isPresent();
+        if (mayor || here.data().candidates().stream().anyMatch(entry -> entry.id().equals(player.getUUID()))) {
+            tell(player, ChatFormatting.YELLOW, "Вы уже в списке кандидатов.", "You are already on the candidate list.");
+            return 0;
+        }
+        if (here.data().candidates().size() >= MAX_PLAYER_CANDIDATES) {
+            tell(player, ChatFormatting.RED, "Список кандидатов-игроков заполнен (" + MAX_PLAYER_CANDIDATES + ").",
+                    "The player candidate list is full (" + MAX_PLAYER_CANDIDATES + ").");
+            return 0;
+        }
+        var list = new ArrayList<>(here.data().candidates());
+        list.add(new Election.Player(player.getUUID(), player.getName().getString(), reputation));
+        here.chunk().setAttached(TYPE, here.data().withCandidates(list));
+        long days = Election.electionDay(here.data().startDay()) - here.today();
+        player.sendSystemMessage(Component.literal(PlayerText.village(player, here.village().id()) + PlayerText.t(player,
+                ": вы кандидат на выборах мэра (через " + days + " дн.). Голосование — в последний день срока: /aul vote.",
+                ": you are a candidate in the mayor election (in " + days + " days). Voting opens on the last day of the term: /aul vote."))
+                .withStyle(ChatFormatting.GREEN));
+        return 1;
+    }
+
+    /** {@code /aul vote [имя]}: без имени — кандидаты и состояние голосования; с именем — отдать голос (один на UUID). */
+    public static int vote(ServerPlayer player, ModBootstrap bootstrap, String name) {
+        var here = here(player, bootstrap);
+        if (here == null) return 0;
+        var data = here.data();
+        var ballot = ballot(here);
+        boolean open = Election.votingOpen(data.startDay(), here.today());
+        if (name == null || name.isBlank()) {
+            list(player, here, ballot, open);
+            return 1;
+        }
+        if (!open) {
+            long days = Election.daysToVoting(data.startDay(), here.today());
+            tell(player, ChatFormatting.YELLOW, "Голосование ещё не открыто: оно идёт в последний день срока (через " + days + " дн.).",
+                    "Voting is not open yet: it runs on the last day of the term (in " + days + " days).");
+            return 0;
+        }
+        var target = match(player, ballot, name.trim());
+        if (target.isEmpty()) {
+            tell(player, ChatFormatting.RED, "Нет такого кандидата (или имя неоднозначно): /aul vote без имени покажет список.",
+                    "No such candidate (or the name is ambiguous): /aul vote without a name lists them.");
+            return 0;
+        }
+        var votes = new HashMap<>(data.votes());
+        if (!votes.containsKey(player.getUUID()) && votes.size() >= MAX_PLAYER_VOTES) {
+            tell(player, ChatFormatting.RED, "Слишком много голосов игроков для одной деревни.", "Too many player votes for one village.");
+            return 0;
+        }
+        var previous = votes.put(player.getUUID(), target.get());
+        here.chunk().setAttached(TYPE, data.withVotes(votes));
+        var shown = shown(player, ballot, target.get());
+        player.sendSystemMessage(Component.literal(PlayerText.village(player, here.village().id()) + PlayerText.t(player,
+                previous == null ? ": ваш голос за " + shown + " учтён; его можно изменить до рассвета."
+                        : ": ваш голос перенесён на " + shown + ".",
+                previous == null ? ": your vote for " + shown + " is counted; you can change it until dawn."
+                        : ": your vote moved to " + shown + ".")).withStyle(ChatFormatting.GREEN));
+        return 1;
+    }
+
+    /** Имена кандидатов для подсказок команды; пусто, если игрок не на территории деревни. */
+    public static List<String> names(ServerPlayer player, ModBootstrap bootstrap) {
+        var session = bootstrap.session(player.level().getServer());
+        if (session.isEmpty() || !(player.level() instanceof ServerLevel level)) return List.of();
+        var village = session.get().villages().findContaining(new VillageLocation(level.dimension().identifier().toString(),
+                player.getBlockX(), player.getBlockY(), player.getBlockZ()));
+        var chunk = village.map(value -> chunk(level, value)).orElse(null);
+        var data = chunk == null ? null : chunk.getAttached(TYPE);
+        if (data == null) return List.of();
+        var ballot = ballot(new Here(level, village.get(), chunk, data, level.getGameTime() / VillageGovernance.DAY_TICKS));
+        return ballot.contenders().stream().map(contender -> shown(player, ballot, contender.id())).toList();
+    }
+
+    private static Optional<UUID> match(ServerPlayer viewer, Ballot ballot, String input) {
+        var lower = input.toLowerCase(Locale.ROOT);
+        var exact = ballot.contenders().stream().filter(contender -> {
+            var raw = ballot.names().getOrDefault(contender.id(), "");
+            return raw.equalsIgnoreCase(input) || shown(viewer, ballot, contender.id()).equalsIgnoreCase(input);
+        }).toList();
+        if (exact.size() == 1) return Optional.of(exact.getFirst().id());
+        if (!exact.isEmpty()) return Optional.empty();
+        var prefix = ballot.contenders().stream().filter(contender -> ballot.names().getOrDefault(contender.id(), "").toLowerCase(Locale.ROOT).startsWith(lower)
+                || shown(viewer, ballot, contender.id()).toLowerCase(Locale.ROOT).startsWith(lower)).toList();
+        return prefix.size() == 1 ? Optional.of(prefix.getFirst().id()) : Optional.empty();
+    }
+
+    private static void list(ServerPlayer player, Here here, Ballot ballot, boolean open) {
+        var data = here.data();
+        boolean ru = PlayerText.russian(player);
+        long days = Election.electionDay(data.startDay()) - here.today();
+        player.sendSystemMessage(Component.literal(PlayerText.village(player, here.village().id()) + (ru ? ": срок мэра " : ": mayor term ") + data.term()
+                + (ru ? ", выборы " : ", election ") + (days <= 0 ? (ru ? "на рассвете" : "at dawn") : (ru ? "через " + days + " дн." : "in " + days + " days"))
+                + (open ? (ru ? ". Голосование открыто!" : ". Voting is open!") : (ru ? ". Голосование — в последний день срока."
+                : ". Voting runs on the last day of the term."))).withStyle(open ? ChatFormatting.GOLD : ChatFormatting.YELLOW));
+        var mine = data.votes().get(player.getUUID());
+        if (ballot.contenders().isEmpty()) {
+            player.sendSystemMessage(Component.literal(ru ? "Кандидатов пока нет." : "No candidates yet.").withStyle(ChatFormatting.GRAY));
+        }
+        for (var contender : ballot.contenders()) {
+            int playerVotes = (int) data.votes().values().stream().filter(contender.id()::equals).count();
+            player.sendSystemMessage(Component.literal("• " + shown(player, ballot, contender.id()) + " — "
+                    + (contender.player() ? (ru ? "игрок" : "player") : (ru ? "житель" : "resident"))
+                    + (ru ? ", оценка " : ", rating ") + contender.rating() + (ru ? ", голосов игроков " : ", player votes ") + playerVotes
+                    + (contender.id().equals(mine) ? (ru ? " ← ваш голос" : " ← your vote") : "")));
+        }
+        player.sendSystemMessage(Component.literal(ru ? "Голосовать: /aul vote <имя>. Баллотироваться: /aul candidate (репутация у деревни от "
+                + Election.MIN_PLAYER_REPUTATION + "). Один голос на игрока; голос равен голосу жителя."
+                : "Vote: /aul vote <name>. Stand: /aul candidate (reputation with the village " + Election.MIN_PLAYER_REPUTATION
+                + "+). One vote per player, worth one resident's vote.").withStyle(ChatFormatting.GRAY));
+    }
+}

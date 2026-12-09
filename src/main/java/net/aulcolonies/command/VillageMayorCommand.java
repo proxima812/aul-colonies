@@ -3,6 +3,8 @@ package net.aulcolonies.command;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.governance.Election;
+import net.aulcolonies.integration.fabric.VillageElections;
 import net.aulcolonies.village.VillageId;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -49,8 +51,16 @@ final class VillageMayorCommand {
         var value = report.get();
         var input = value.input();
         var decision = value.decision();
-        source.sendSuccess(() -> Component.literal("AUL Colonies: мэр поселения " + uuid + " — " + value.mayor() + " | характер "
+        var term = value.term();
+        var player = term.flatMap(VillageElections.Data::mayor);
+        source.sendSuccess(() -> Component.literal("AUL Colonies: мэр поселения " + uuid + " — " + (player.isPresent()
+                ? "игрок " + player.get().name() + " (" + player.get().id() + "), решает NPC-заместитель " + value.mayor() : value.mayor()) + " | характер "
                 + decision.character().name().toLowerCase(java.util.Locale.ROOT) + " | день " + value.day() + " (тик " + value.tick() + ")"), false);
+        term.ifPresent(data -> source.sendSuccess(() -> Component.literal("выборы (G3): срок " + data.term() + " с дня " + data.startDay()
+                + ", выборы в день " + Election.electionDay(data.startDay())
+                + (Election.votingOpen(data.startDay(), value.day()) ? " (голосование игроков открыто)" : "")
+                + ", стаж мэра " + data.streak() + " | заместитель " + data.deputy().map(UUID::toString).orElse("нет")
+                + " | кандидатов-игроков " + data.candidates().size() + ", голосов игроков " + data.votes().size()), false));
         source.sendSuccess(() -> Component.literal("жителей " + input.residents() + ", свободных кроватей " + input.freeBeds()
                 + ", еда " + input.food() + "/" + input.foodNorm() + ", брёвна " + input.logs() + "/" + input.logNorm()
                 + (input.constructionOpen() ? ", стройка открыта" + (input.constructionShortOfWood() ? " (не хватает брёвен)" : "") : "")

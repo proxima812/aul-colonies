@@ -2,6 +2,7 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.governance.Election;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageNames;
@@ -115,8 +116,24 @@ public final class VillageBoard {
         var mayor = bootstrap.economy(level.getServer()).flatMap(economy -> economy.governance().report(id));
         if (mayor.isPresent()) {
             var reasons = mayor.get().decision().reasons();
-            lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + PlayerText.citizen(viewer, citizenName(level, mayor.get().mayor()))
-                    + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
+            var acting = PlayerText.citizen(viewer, citizenName(level, mayor.get().mayor()));
+            var term = mayor.get().term();
+            var player = term.flatMap(VillageElections.Data::mayor);
+            if (player.isPresent()) {
+                // Мэр-игрок (G3): за него решает NPC-заместитель.
+                lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + player.get().name() + (ru ? " (игрок); за мэра решает " : " (player); acting: ") + acting
+                        + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
+            } else {
+                lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + acting + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
+            }
+            if (term.isPresent()) {
+                long days = Election.electionDay(term.get().startDay()) - mayor.get().day();
+                boolean voting = Election.votingOpen(term.get().startDay(), mayor.get().day());
+                lines.add(Component.literal(voting ? (ru ? "Идёт голосование за мэра: /aul vote" : "Mayor vote is open: /aul vote")
+                        : ru ? "Выборы мэра " + (days <= 0 ? "на рассвете" : "через " + days + " дн.") + " (/aul candidate — баллотироваться)"
+                        : "Mayor election " + (days <= 0 ? "at dawn" : "in " + days + " days") + " (/aul candidate to stand)")
+                        .withStyle(voting ? ChatFormatting.GOLD : ChatFormatting.GRAY));
+            }
         }
 
         if (requests.isEmpty()) {
