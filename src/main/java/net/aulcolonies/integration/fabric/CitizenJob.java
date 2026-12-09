@@ -40,6 +40,7 @@ interface CitizenJob {
             case SMELTER -> Optional.of(new SmelterWork(sites, orders));
             case QUARRYMAN -> Optional.of(new QuarryWork(orders));
             case SHEPHERD -> Optional.of(new ShepherdWork(orders));
+            case GUARD -> Optional.of(new GuardWork(sites));
             default -> Optional.empty();
         };
     }

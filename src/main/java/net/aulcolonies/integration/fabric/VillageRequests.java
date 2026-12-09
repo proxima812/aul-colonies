@@ -1,5 +1,6 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.FeedingRule;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.core.ModConstants;
@@ -122,6 +123,7 @@ public final class VillageRequests {
         var requests = new ArrayList<Request>(NeedPolicy.norms(report.population(), priorities));
         requests.addAll(construction(session, economy, village, priorities));
         requests.addAll(breeding(session, level, village, report, priorities));
+        requests.addAll(lighting(session, level, village, report, priorities));
         long now = level.getGameTime();
         var aged = aging(village.id()).apply(requests, now);
         // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
@@ -152,6 +154,26 @@ public final class VillageRequests {
         plans.put(village.id(), snapshot);
         stale.remove(village.id());
         return Optional.of(snapshot);
+    }
+
+    /**
+     * Освещение (стражник): пока на территории есть тёмные места, норма запаса факелов — по одному на место, не больше партии
+     * стражника. Факел изготавливает ремесленник из палки и угля или древесного угля. Стражник нужен, когда есть тёмные места
+     * и факелы на складе или в руках стражников.
+     */
+    private static List<Request> lighting(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                          PriorityTable priorities) {
+        var spots = LightingSurvey.darkSpots(level, village, GuardWork.SEARCH_LIMIT);
+        if (spots.isEmpty()) {
+            session.citizens().lightingNeeded(village.id(), false);
+            return List.of();
+        }
+        long stocked = VillageEconomy.stockById(report.stock()).getOrDefault(NeedPolicy.LIGHT_ITEM, 0L);
+        boolean carried = CitizenController.residents(level, village).stream()
+                .filter(villager -> CitizenRoles.get(villager).orElse(null) == Profession.GUARD)
+                .anyMatch(villager -> villager.getInventory().hasAnyOf(java.util.Set.of(net.minecraft.world.item.Items.TORCH)));
+        session.citizens().lightingNeeded(village.id(), stocked > 0 || carried);
+        return List.of(NeedPolicy.lighting(Math.min(GuardWork.BATCH, spots.size()), priorities));
     }
 
     /**

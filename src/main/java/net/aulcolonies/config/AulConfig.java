@@ -33,7 +33,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     public static AulConfig defaults() {
         return new AulConfig(SCHEMA_VERSION, new General(true, false),
-                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 1, 1),
+                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 1, 1, 1),
                 new Feature(true), new Feature(false), new WorldGeneration(true));
     }
 
@@ -71,7 +71,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
      */
     public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
                            int buildersPerVillage, int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage,
-                           int quarrymenPerVillage, int shepherdsPerVillage) {
+                           int quarrymenPerVillage, int shepherdsPerVillage, int guardsPerVillage) {
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick) { this(aiEnabled, maxUpdatesPerTick, 1, 1); }
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage) {
             this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, 1);
@@ -98,6 +98,13 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
             this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
                     couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, 1);
         }
+        /** Без явной квоты стражников их нет: так прежние сценарии не получают нового работника. */
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
+                        int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
+                        int shepherdsPerVillage) {
+            this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
+                    couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, 0);
+        }
         public Citizens {
             requireRange(maxUpdatesPerTick, 1, 200, "maxUpdatesPerTick");
             requireRange(lumberjacksPerVillage, 0, 16, "lumberjacksPerVillage");
@@ -108,6 +115,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
             requireRange(smeltersPerVillage, 0, 4, "smeltersPerVillage");
             requireRange(quarrymenPerVillage, 0, 4, "quarrymenPerVillage");
             requireRange(shepherdsPerVillage, 0, 4, "shepherdsPerVillage");
+            requireRange(guardsPerVillage, 0, 4, "guardsPerVillage");
         }
     }
 

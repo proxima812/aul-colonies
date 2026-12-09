@@ -34,7 +34,19 @@ public final class NeedPolicy {
      */
     public static final ItemSpec BREEDING_FOOD = ItemSpec.item("minecraft:bread");
 
+    /** Владелец нормы факелов: тёмные места территории, которые осветит стражник. */
+    public static final String LIGHT_OWNER = NeedPlanner.OWNER_PREFIX + "light";
+    public static final String LIGHT_ITEM = "minecraft:torch";
+
     private NeedPolicy() {}
+
+    /** Норма запаса факелов для освещения: {@code count} штук, приоритет категории стройки. */
+    public static Request lighting(long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Light norm must be positive");
+        return Request.stockNorm(LIGHT_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(LIGHT_ITEM), count,
+                priorities.priority(NeedKind.CONSTRUCTION));
+    }
 
     /** Потребности с приоритетами по умолчанию. */
     public static List<Need> needs(int population, ItemCatalog catalog, Collection<MaterialRequest> construction) {

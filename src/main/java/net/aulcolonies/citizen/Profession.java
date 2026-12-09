@@ -14,7 +14,8 @@ public enum Profession {
     COURIER(0xFF55FF, "Courier"),
     SMELTER(0xFF5555, "Smelter"),
     QUARRYMAN(0x5555FF, "Quarryman"),
-    SHEPHERD(0xFFFFFF, "Shepherd");
+    SHEPHERD(0xFFFFFF, "Shepherd"),
+    GUARD(0xAA0000, "Guard");
 
     private final int color;
     private final String englishName;
