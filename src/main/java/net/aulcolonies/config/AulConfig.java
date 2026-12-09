@@ -60,10 +60,11 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
     }
 
     /**
-     * Квоты — наибольшее число работников профессии в поселении. Лесорубы и фермеры назначаются до квоты всегда,
-     * строитель — только при спросе (открытая стройка или нужда в доме), но не больше {@code buildersPerVillage};
-     * ремесленник — только при заказах изготовления на доске, но не больше {@code craftersPerVillage}; курьер — только когда
-     * правило кормления видит, кого кормить, и еда есть на складе, но не больше {@code couriersPerVillage}.
+     * Квоты — наибольшее число работников профессии в поселении. Лесорубы и фермеры назначаются по объёму заказов своей
+     * профессии, а пока план запросов поселению заказов не публиковал — до квоты; строитель — только при спросе (открытая
+     * стройка или нужда в доме), но не больше {@code buildersPerVillage}; ремесленник — по одному на заказ изготовления
+     * на доске, но не больше {@code craftersPerVillage}; курьер — только когда правило кормления видит, кого кормить, и еда
+     * есть на складе, но не больше {@code couriersPerVillage}.
      */
     public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
                            int buildersPerVillage, int craftersPerVillage, int couriersPerVillage) {

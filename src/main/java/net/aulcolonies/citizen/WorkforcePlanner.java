@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.LongStream;
 
 /**
  * Планировщик рабочей силы одного поселения: по жителям, спросу и квотам возвращает детерминированный список смен
@@ -23,18 +24,27 @@ import java.util.UUID;
  *   <li>Роли сначала получают жители без роли ({@link Profession#UNASSIGNED}); при выборе кандидата житель,
  *   предпочитающий другую профессию, идёт последним, при равенстве — меньший UUID.</li>
  *   <li>Если жителей без роли не осталось, а доля профессии не набрана, переназначается не больше одного работника
- *   профессии с избытком (сверх её доли) за проход и не чаще {@link Input#reassignInterval()} тиков.</li>
- *   <li>Работник без спроса сохраняет роль: смена роли бросает текущую работу вместе с грузом в инвентаре,
- *   поэтому он остаётся резервом, который планировщик переназначит, когда его доля понадобится другой профессии.</li>
+ *   профессии с избытком (сверх её доли) за проход и не чаще {@link Input#reassignInterval()} тиков. Так в маленьком
+ *   поселении один житель по очереди закрывает работы нескольких профессий.</li>
+ *   <li>Работник без спроса сохраняет роль и остаётся резервом: планировщик переназначит его, когда его доля
+ *   понадобится другой профессии. Груз прежней роли при смене сдаёт на склад адаптер, а не новая работа.</li>
  *   <li>Профессии вне списка спроса планировщик не трогает: жители с такой ролью не получают и не теряют её
  *   автоматически, пока для профессии нет строки спроса.</li>
  * </ol>
+ *
+ * <p>Спрос по заказам работ (управляемое поселение) считают {@link #gatherers(long)} и {@link #crafters(int)}.
  */
 public final class WorkforcePlanner {
     /** Не чаще одного переназначения в поселении за этот интервал, тики. */
     public static final int REASSIGN_INTERVAL_TICKS = 1200;
     /** Значение {@link Input#lastReassign()}, если переназначений ещё не было. */
     public static final long NEVER = Long.MIN_VALUE;
+    /**
+     * Сколько заказанных предметов добычи приходится на одного лесоруба или фермера: стопка. Лесоруб сдаёт брёвна
+     * рейсами до 48 штук, стопка — один-два рейса; больший объём заказов зовёт ещё одного работника, но не больше квоты.
+     * Начальное значение, не баланс.
+     */
+    public static final long ITEMS_PER_GATHERER = 64;
 
     /**
      * Житель поселения. {@code pinned} — роль назначена командой; {@code eligible} — годен к работе (взрослый, не nitwit);
@@ -112,6 +122,34 @@ public final class WorkforcePlanner {
     }
 
     private WorkforcePlanner() {}
+
+    /**
+     * Спрос лесорубов или фермеров управляемого поселения по сумме заказанных предметов их профессии: без заказов — 0,
+     * иначе по одному работнику на каждые {@link #ITEMS_PER_GATHERER} предметов с округлением вверх. Верх задаёт квота
+     * ({@link Demand#target()}).
+     */
+    public static int gatherers(long ordered) {
+        if (ordered < 0) throw new IllegalArgumentException("Negative ordered volume: " + ordered);
+        long workers = ordered / ITEMS_PER_GATHERER + (ordered % ITEMS_PER_GATHERER == 0 ? 0 : 1);
+        return (int) Math.min(workers, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Спрос ремесленников управляемого поселения: по одному на заказ изготовления. Заказ захватывает один ремесленник,
+     * поэтому второй на том же заказе не поможет. Верх задаёт квота ({@link Demand#target()}).
+     */
+    public static int crafters(int orders) {
+        if (orders < 0) throw new IllegalArgumentException("Negative order count: " + orders);
+        return orders;
+    }
+
+    /** Сумма заказанных предметов с насыщением: огромные заказы не переполняют счёт спроса. */
+    public static long volume(LongStream counts) {
+        return counts.reduce(0, (total, count) -> {
+            if (count < 0) throw new IllegalArgumentException("Negative ordered count: " + count);
+            return count > Long.MAX_VALUE - total ? Long.MAX_VALUE : total + count;
+        });
+    }
 
     public static Result plan(Input input) {
         Objects.requireNonNull(input, "input");
