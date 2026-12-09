@@ -514,6 +514,41 @@ public final class RoleSharingGameTest {
     }
 
     /**
+     * Плавильщик (A27) тоже важнее лесоруба и фермера: в деревне из двух работников при открытых заказах брёвен и еды
+     * заказ печи на первом обходе забирает менее важный фермер, лесоруб остаётся. Печи на арене нет — плавильщик ждёт
+     * с причиной; сценарий проверяет только порядок спроса, работу плавильщика — его собственные проверки.
+     */
+    @GameTest(structure = ARENA, maxTicks = 200)
+    public void smelterOutranksGatherersInATwoWorkerVillage(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        floor(helper);
+        var lumberjack = citizen(helper, new BlockPos(20, 1, 22), Profession.LUMBERJACK);
+        var farmer = citizen(helper, new BlockPos(28, 1, 22), Profession.FARMER);
+        var colony = new Colony(helper, AulConfig.defaults(), village(helper, 8));
+        colony.publish(new WorkOrder("test/logs", Profession.LUMBERJACK, ItemSpec.tag("minecraft:logs"), 28, 200, "", "тест"),
+                new WorkOrder("test/food", Profession.FARMER, NeedPolicy.FOOD_ITEMS, 8, 300, "", "тест"),
+                new WorkOrder("test/glass", Profession.SMELTER, ItemSpec.item("minecraft:glass"), 8, 100, "minecraft:glass", "тест"));
+        var switchedAt = new AtomicInteger(-1);
+        var finished = new AtomicBoolean();
+        for (int tick = 1; tick <= 120; tick++) {
+            int current = tick;
+            helper.runAtTickTime(tick, () -> guard(helper, () -> {
+                if (finished.get()) return;
+                colony.tick(server);
+                assertRole(helper, lumberjack, Profession.LUMBERJACK, "lumberjack with open log orders at tick " + current);
+                if (switchedAt.get() < 0 && CitizenRoles.get(farmer).orElse(null) == Profession.SMELTER) switchedAt.set(current);
+            }));
+        }
+        helper.succeedWhen(() -> checked(helper, () -> {
+            helper.assertTrue(switchedAt.get() == 40 && !CitizenRoles.pinned(farmer),
+                    "Farmer -> smelter at the first scan: " + switchedAt + ", farmer " + CitizenRoles.get(farmer));
+            finished.set(true);
+            ModConstants.LOGGER.info("[AUL Colonies test] Smelter before gatherers: farmer became smelter at tick {}, stage '{}'",
+                    switchedAt.get(), colony.stage(farmer));
+        }));
+    }
+
+    /**
      * Неуправляемое поселение (план ни разу не публиковался): спрос лесорубов и фермеров — квоты конфигурации, как раньше
      * (здесь 2 и 1), ремесленник и строитель без спроса не назначаются. После первой публикации без заказов поселение
      * управляемое: имеющиеся работники остаются резервом, жителю без роли работы не находится.
