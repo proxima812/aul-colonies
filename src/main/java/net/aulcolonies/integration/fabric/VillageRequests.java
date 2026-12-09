@@ -200,7 +200,7 @@ public final class VillageRequests {
 
     /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец, переселенец. */
     private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX,
-            SettlerWork.OWNER_PREFIX);
+            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX);
 
     /**
      * Резервы жителей, которых нет среди живых загруженных (смерть, выгрузка, рестарт): снимаются, как сиротские резервы
@@ -273,6 +273,16 @@ public final class VillageRequests {
             if (shovels > 0) lacking.merge(ToolSupply.Kind.SHOVEL, shovels, Math::max);
         }
         var result = new ArrayList<Request>();
+        // Земля для ям дороги: по одной на яму, что ещё надо засыпать, минус земля в руках строителей. Её даёт каменотёс из
+        // карьера (ProducerCatalog) или игрок; пока земли нет, строитель ждёт у ямы.
+        int fills = roads.fillsLeft(level, village.id());
+        if (fills > 0) {
+            long carried = CitizenController.residents(level, village).stream()
+                    .filter(villager -> CitizenRoles.get(villager).orElse(null) == Profession.BUILDER)
+                    .mapToLong(RoadWork::dirt).sum();
+            long need = Math.min(fills, VillageRoads.DIRT_BATCH) - carried;
+            if (need > 0) result.add(NeedPolicy.roadFill(VillageRoads.DIRT, need, priorities));
+        }
         lacking.forEach((kind, count) -> {
             if ((kind == ToolSupply.Kind.AXE || kind == ToolSupply.Kind.HOE) && !spare) return;
             long stocked = stock.entrySet().stream().filter(entry -> kind.matches(entry.getKey())).mapToLong(Map.Entry::getValue).sum();

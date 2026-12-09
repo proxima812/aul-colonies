@@ -15,7 +15,8 @@ import java.util.Optional;
 public final class ProducerCatalog {
     /**
      * Лесоруб — брёвна тега {@code minecraft:logs} и саженцы, фермер — культуры и семена, которые он сажает
-     * ({@code FarmerWork}), каменотёс (A28) — булыжник, песок, гравий и глина из карьера ({@code QuarryWork}), пастух (A29) —
+     * ({@code FarmerWork}), каменотёс (A28) — булыжник, песок, гравий, глина и земля (для ям дороги) из карьера
+     * ({@code QuarryWork}), пастух (A29) —
      * белая шерсть ({@code ShepherdWork}); цветную делает ремесленник из белой и красителя.
      */
     public static final ProducerCatalog DEFAULT = new ProducerCatalog(Map.of(
@@ -24,7 +25,7 @@ public final class ProducerCatalog {
                     ItemSpec.item("minecraft:carrot"), ItemSpec.item("minecraft:potato"),
                     ItemSpec.item("minecraft:beetroot"), ItemSpec.item("minecraft:beetroot_seeds")),
             Profession.QUARRYMAN, List.of(ItemSpec.item("minecraft:cobblestone"), ItemSpec.item("minecraft:sand"),
-                    ItemSpec.item("minecraft:gravel"), ItemSpec.item("minecraft:clay_ball")),
+                    ItemSpec.item("minecraft:gravel"), ItemSpec.item("minecraft:clay_ball"), ItemSpec.item("minecraft:dirt")),
             Profession.SHEPHERD, List.of(ItemSpec.item("minecraft:white_wool"))));
 
     private final Map<Profession, List<ItemSpec>> products = new EnumMap<>(Profession.class);

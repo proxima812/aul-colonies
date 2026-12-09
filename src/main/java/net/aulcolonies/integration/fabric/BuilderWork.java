@@ -13,6 +13,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -60,7 +61,11 @@ final class BuilderWork implements CitizenJob {
     /** Сколько каждого предмета строитель оставляет себе при доставке на склад; пусто — отдать всё. */
     private Map<String, Integer> keep = Map.of();
     private final WarehouseDelivery delivery = new WarehouseDelivery(BuilderWork::isCargo,
-            stack -> keep.getOrDefault(BuildSite.itemId(stack.getItem()), 0));
+            stack -> keep.getOrDefault(BuildSite.itemId(stack.getItem()), 0)
+                    // Земля для ям дороги остаётся у строителя без стройки; со стройкой решает карта keep.
+                    + (site == null && stack.is(Items.DIRT) ? roadDirt() : 0));
+
+    private int roadDirt() { return road.keptDirt(); }
 
     BuilderWork(ConstructionSites sites) {
         this.sites = sites;

@@ -59,6 +59,14 @@ public final class NeedPolicy {
                 priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /** Норма земли для засыпки ям дороги: {@code need:road/dirt}, точный предмет, приоритет категории стройки. */
+    public static Request roadFill(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Road fill norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "road/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма материалов голема: {@code need:golem/<предмет>}, приоритет категории стройки. */
     public static Request golem(String item, long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");

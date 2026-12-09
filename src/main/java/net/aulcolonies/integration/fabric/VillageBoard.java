@@ -116,8 +116,9 @@ public final class VillageBoard {
         var roads = session.citizens().constructions().roads();
         roads.status(id).ifPresent(road -> {
             String state = switch (road.state()) {
-                case SEARCHING -> ru ? "ищется путь" : "finding a route";
-                case BUILDING -> road.percent() + "%" + (ru && !road.reason().isEmpty() ? ", пауза: " + road.reason() : "");
+                case SEARCHING -> road.repair() ? (ru ? "ищется путь для проверки" : "finding a route to check") : ru ? "ищется путь" : "finding a route";
+                case BUILDING -> (road.repair() ? (ru ? "ремонт " : "repair ") : "") + road.percent() + "%"
+                        + (ru && !road.reason().isEmpty() ? ", пауза: " + road.reason() : "");
                 case NO_PATH -> ru ? "путь не найден: " + road.reason() : "no route found";
             };
             lines.add(Component.literal((ru ? "Дорога к " : "Road to ") + PlayerText.village(viewer, road.target()) + " — " + state));
