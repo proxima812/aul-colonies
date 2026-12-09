@@ -66,13 +66,36 @@ public final class VillageBoard {
 
         var plan = bootstrap.development(level.getServer()).flatMap(development -> development.plan(id));
         var requests = bootstrap.economy(level.getServer()).flatMap(economy -> economy.requests().plan(id));
+        int residents = -1;
         if (plan.isPresent() && plan.get().input().territoryLoaded()) {
             var input = plan.get().input();
+            residents = input.residents();
             lines.add(Component.literal("Жителей " + input.residents() + ", кроватей " + input.beds() + ", свободных " + Math.max(0, input.freeBeds())));
         } else if (requests.isPresent()) {
+            residents = requests.get().population();
             lines.add(Component.literal("Жителей " + requests.get().population()));
         } else {
             lines.add(Component.literal("Жителей пока не пересчитывали"));
+        }
+        if (residents >= 0) {
+            int buildings = BuildingMarkers.of(level, village).size();
+            var tier = net.aulcolonies.village.VillageTier.of(residents, buildings);
+            lines.add(Component.literal("Уровень: " + tier.label() + " (" + net.aulcolonies.village.VillageTier.progress(residents, buildings) + ")")
+                    .withStyle(ChatFormatting.GOLD));
+        }
+        // Летопись: что жители сдали на склад за прошлый игровой день.
+        if (session.warehouses().writable()) {
+            var yesterday = session.warehouses().statistics().summary(id, level.getGameTime() - net.aulcolonies.economy.EconomyStatistics.TICKS_PER_DAY, 1);
+            var top = yesterday.items().stream().filter(line -> line.delivered() > 0)
+                    .sorted(java.util.Comparator.comparingLong(net.aulcolonies.economy.EconomyStatistics.Line::delivered).reversed()).limit(3).toList();
+            if (!top.isEmpty()) {
+                MutableComponent chronicle = Component.literal("Вчера добыто: ").withStyle(ChatFormatting.GRAY);
+                for (int index = 0; index < top.size(); index++) {
+                    if (index > 0) chronicle.append(", ");
+                    chronicle.append(item(top.get(index).item())).append(" ×" + top.get(index).delivered());
+                }
+                lines.add(chronicle);
+            }
         }
 
         var site = session.citizens().constructions().status(level, id);

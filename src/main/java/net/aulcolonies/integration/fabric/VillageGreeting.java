@@ -67,12 +67,22 @@ public final class VillageGreeting {
         var plan = bootstrap.development(server).flatMap(development -> development.plan(id))
                 .filter(last -> last.input().territoryLoaded());
         var requests = bootstrap.economy(server).flatMap(economy -> economy.requests().plan(id));
-        if (plan.isPresent()) line.append(Component.literal(" · жителей " + plan.get().input().residents()).withStyle(ChatFormatting.WHITE));
+        if (plan.isPresent()) {
+            int residents = plan.get().input().residents();
+            line.append(Component.literal(" · " + net.aulcolonies.village.VillageTier.of(residents, buildings(server, id)).label()
+                    + " · жителей " + residents).withStyle(ChatFormatting.WHITE));
+        }
         else requests.ifPresent(snapshot -> line.append(Component.literal(" · жителей " + snapshot.population()).withStyle(ChatFormatting.WHITE)));
         requests.flatMap(snapshot -> snapshot.plan().player().entrySet().stream().min(VillageBoard.WANTED_ORDER))
                 .ifPresent(top -> line.append(Component.literal(" · нужно: ").withStyle(ChatFormatting.YELLOW))
                         .append(VillageBoard.item(top.getKey()).copy().withStyle(ChatFormatting.YELLOW)));
         line.append(Component.literal(" · Shift+ПКМ по колоколу — сводка").withStyle(ChatFormatting.GRAY));
         return line;
+    }
+
+    private int buildings(MinecraftServer server, VillageId id) {
+        var village = bootstrap.session(server).flatMap(session -> session.villages().find(id));
+        var level = village.map(found -> CitizenController.level(server, found)).orElse(null);
+        return level == null ? 0 : BuildingMarkers.of(level, village.get()).size();
     }
 }
