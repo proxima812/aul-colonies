@@ -453,6 +453,23 @@ final class SmelterWork implements CitizenJob {
         return best;
     }
 
+    /** Есть ли на территории поселения хоть одна обычная печь в загруженном чанке (свободная или занятая) — A31. */
+    static boolean anyFurnace(ServerLevel level, Village village) {
+        var center = village.center();
+        int radius = village.radius();
+        for (int chunkZ = (center.z() - radius) >> 4; chunkZ <= (center.z() + radius) >> 4; chunkZ++) {
+            for (int chunkX = (center.x() - radius) >> 4; chunkX <= (center.x() + radius) >> 4; chunkX++) {
+                var chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                if (chunk == null) continue;
+                for (var entity : chunk.getBlockEntities().values()) {
+                    var pos = entity.getBlockPos();
+                    if (entity instanceof FurnaceBlockEntity && CitizenController.inside(village, pos.getX(), pos.getZ())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static FurnaceBlockEntity furnace(ServerLevel level, BlockPos pos) {
         if (!level.isLoaded(pos)) return null;
         return level.getBlockEntity(pos) instanceof FurnaceBlockEntity furnace ? furnace : null;

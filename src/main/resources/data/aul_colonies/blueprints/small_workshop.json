@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: small workshop with two furnaces and a crafting table, 5x4x5, door in the south wall",
+  "size": { "x": 5, "y": 4, "z": 5 },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "P": "minecraft:oak_planks",
+    "F": "minecraft:furnace[facing=south]",
+    "T": "minecraft:crafting_table",
+    "D": "minecraft:oak_door[facing=north,half=lower,hinge=left]",
+    "d": "minecraft:oak_door[facing=north,half=upper,hinge=left]",
+    "S": "minecraft:oak_slab[type=bottom]"
+  },
+  "layers": [
+    [
+      "LPPPL",
+      "PPPPP",
+      "PPPPP",
+      "PPPPP",
+      "LPPPL"
+    ],
+    [
+      "LPPPL",
+      "PFFTP",
+      "P...P",
+      "P...P",
+      "LPDPL"
+    ],
+    [
+      "LPPPL",
+      "P...P",
+      "P...P",
+      "P...P",
+      "LPdPL"
+    ],
+    [
+      "SSSSS",
+      "SSSSS",
+      "SSSSS",
+      "SSSSS",
+      "SSSSS"
+    ]
+  ]
+}

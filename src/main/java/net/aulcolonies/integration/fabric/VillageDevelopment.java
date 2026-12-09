@@ -40,6 +40,8 @@ import java.util.TreeMap;
 public final class VillageDevelopment {
     public static final int INTERVAL_TICKS = 1200;
     public static final String BLUEPRINT = "aul_colonies:small_cottage";
+    /** Мастерская с печами (A31): строится, когда печи нет, а плану нужна плавка. */
+    public static final String WORKSHOP = "aul_colonies:small_workshop";
 
     /** Последнее решение: игровой тик, вход правила, решение и пояснение (результат выбора участка или старта). */
     public record Plan(long gameTick, HousingRule.Input input, HousingRule.Decision decision, String detail) {}
@@ -72,9 +74,13 @@ public final class VillageDevelopment {
         var input = new HousingRule.Input(siteOpen, builder, loaded, occupants, loaded ? beds(level, village) : 0);
         var decision = HousingRule.decide(input);
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
-        session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input));
+        // Мастерская (A31): печи нет, а плану понадобилась бы плавка; строится, когда кроватей хватает.
+        boolean workshop = loaded && economy.requests().workshopNeeded(village.id());
+        session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input) || (workshop && decision == HousingRule.Decision.ENOUGH_BEDS));
         String detail = switch (decision) {
-            case BUILD -> build(server, level, session, economy, village);
+            case BUILD -> build(server, level, session, economy, village, BLUEPRINT);
+            case ENOUGH_BEDS -> !workshop ? "" : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
+                    : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
                     ? "квота строителей citizens.buildersPerVillage = 0: дом не будет начат"
                     : "строителя назначит планировщик рабочей силы; стройка начнётся на следующей проверке";
@@ -85,10 +91,11 @@ public final class VillageDevelopment {
         return plan;
     }
 
-    private static String build(MinecraftServer server, ServerLevel level, ServerSession session, VillageEconomy economy, Village village) {
+    private static String build(MinecraftServer server, ServerLevel level, ServerSession session, VillageEconomy economy, Village village,
+                                String id) {
         var library = BlueprintLibrary.load(server.getResourceManager());
-        var base = library.blueprints().get(BLUEPRINT);
-        if (base == null) return "чертёж " + BLUEPRINT + " недоступен";
+        var base = library.blueprints().get(id);
+        if (base == null) return "чертёж " + id + " недоступен";
         // Порода дерева — по запасам и деревьям поселения: в равнинной деревне без ели пол и плиты станут дубовыми.
         var wood = WoodChoice.choose(level, village, session.warehouses(), base);
         var blueprint = wood.blueprint();

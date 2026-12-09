@@ -74,6 +74,24 @@ class BlueprintParserTest {
         assertEquals(200, materials.total());
     }
 
+    /** A31: мастерская с двумя печами и верстаком; материалы — дерево и печи (печь — из булыжника у ремесленника). */
+    @Test void bundledWorkshopParsesWithTwoFurnaces() throws IOException {
+        String json;
+        try (var stream = BlueprintParserTest.class.getResourceAsStream("/data/aul_colonies/blueprints/small_workshop.json")) {
+            assertNotNull(stream, "bundled workshop must be on the classpath");
+            json = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var blueprint = BlueprintParser.parse("aul_colonies:small_workshop", json);
+        assertEquals(5, blueprint.sizeX());
+        assertEquals(4, blueprint.sizeY());
+        assertEquals(5, blueprint.sizeZ());
+        var materials = MaterialList.of(blueprint, blueprint.palette().stream().map(BlueprintParserTest::vanillaLikeTraits).toList());
+        assertEquals(2, materials.items().get("minecraft:furnace"));
+        assertEquals(1, materials.items().get("minecraft:crafting_table"));
+        assertEquals(1, materials.items().get("minecraft:oak_door"));
+        assertEquals(25, materials.items().get("minecraft:oak_slab"));
+    }
+
     static String cottage() throws IOException {
         try (var stream = BlueprintParserTest.class.getResourceAsStream("/data/aul_colonies/blueprints/small_cottage.json")) {
             assertNotNull(stream, "bundled blueprint must be on the classpath");

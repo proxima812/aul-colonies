@@ -7,6 +7,8 @@ import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.NeedPolicy;
 import net.aulcolonies.economy.PriorityTable;
 import net.aulcolonies.economy.ProducerCatalog;
+import net.aulcolonies.economy.Recipe;
+import net.aulcolonies.economy.RecipeBook;
 import net.aulcolonies.economy.Request;
 import net.aulcolonies.economy.RequestAging;
 import net.aulcolonies.economy.RequestPlanner;
@@ -63,12 +65,23 @@ public final class VillageRequests {
 
     private final Map<VillageId, Snapshot> plans = new LinkedHashMap<>();
     private final Map<VillageId, Stale> stale = new LinkedHashMap<>();
+    /** Поселения без печи, которым понадобилась бы плавка (A31): спрос на мастерскую для плана развития; только память. */
+    private final java.util.Set<VillageId> workshops = new java.util.HashSet<>();
     /** Возраст запросов по поселениям; только память сессии. */
     private final Map<VillageId, RequestAging> aging = new HashMap<>();
     private long agingPeriod = RequestAging.PERIOD_TICKS;
     private long ticks;
 
     public Optional<Snapshot> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
+
+    /** Печи на территории нет, а план использовал бы рецепты печи — нужна мастерская (последний пересчёт). */
+    public boolean workshopNeeded(VillageId village) { return workshops.contains(village); }
+
+    /** В разбивке запроса есть изготовление в печи (на любом уровне входов). */
+    private static boolean smelts(RequestPlanner.Resolution resolution) {
+        return resolution.craft().map(craft -> craft.recipe().station() == Recipe.Station.SMELTING
+                || craft.inputs().stream().anyMatch(VillageRequests::smelts)).orElse(false);
+    }
 
     /** Пусто, если последний пересчёт удался. */
     public Optional<Stale> stale(VillageId village) { return Optional.ofNullable(stale.get(village)); }
@@ -113,7 +126,10 @@ public final class VillageRequests {
         var aged = aging(village.id()).apply(requests, now);
         // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
         var unavailable = session.citizens().orders().unavailable(village.id(), now);
-        var settings = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
+        // Рецепты печи — только если на территории есть печь (A31); иначе плавка недоступна, и план её не заказывает.
+        boolean furnace = SmelterWork.anyFurnace(level, village);
+        var recipes = furnace ? economy.recipes() : RecipeBook.only(economy.recipes(), Recipe.Station.CRAFTING);
+        var settings = new RequestPlanner.Settings(recipes, ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
                 Profession.SMELTER, unavailable.keySet());
         // Груз начатых партий ремесленников — запас поселения: он уже взят со склада или изготовлен и вернётся туда.
         var transit = new TreeMap<>(CraftingWork.inTransit(report.ledger(), now));
@@ -121,6 +137,15 @@ public final class VillageRequests {
         var stock = new HashMap<>(VillageEconomy.stockById(report.stock()));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
+        // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).
+        boolean workshop = false;
+        if (!furnace) {
+            var full = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
+                    Profession.SMELTER, unavailable.keySet());
+            workshop = RequestPlanner.plan(aged.requests(), stock, report.ledger(), full).requests().stream().anyMatch(VillageRequests::smelts);
+        }
+        if (workshop) workshops.add(village.id());
+        else workshops.remove(village.id());
         session.citizens().orders().publish(village.id(), SOURCE, plan.orders());
         afterPublish(session, village, report.ledger(), plan, now);
         var snapshot = new Snapshot(now, report.population(), plan, aged.bonuses(), transit, unavailable);
