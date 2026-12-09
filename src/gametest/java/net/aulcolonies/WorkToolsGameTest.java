@@ -173,6 +173,10 @@ public final class WorkToolsGameTest {
         var chest = world.chest(new BlockPos(8, 1, 17));
         chest.setItem(0, new ItemStack(Items.STONE_PICKAXE));
         var quarryman = world.worker(Profession.QUARRYMAN, new BlockPos(11, 1, 11));
+        // ИИ — после первого обхода жителей (тик 40): в общем прогоне житель однажды ушёл с территории раньше и работником не стал
+        // (найден за пределами арены с верными тегами). Работник, раз начав работу, остаётся в учёте и вне территории.
+        quarryman.setNoAi(true);
+        helper.runAtTickTime(41, () -> quarryman.setNoAi(false));
         world.pit(new BlockPos(10, 1, 10));
         var stone = world.blocks(Blocks.STONE, 0, 47).size();
         world.session.citizens().orders().publish(world.village.id(), "test",

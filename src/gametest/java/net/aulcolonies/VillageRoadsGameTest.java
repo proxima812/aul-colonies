@@ -9,7 +9,9 @@ import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.integration.fabric.CitizenController;
 import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.VillageDevelopment;
+import net.aulcolonies.integration.fabric.VillageBoard;
 import net.aulcolonies.integration.fabric.VillageRoads;
+import net.aulcolonies.village.VillageNames;
 import net.aulcolonies.integration.fabric.ZoneBanners;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.Zone;
@@ -95,6 +97,10 @@ public final class VillageRoadsGameTest {
         var doneAt = new AtomicInteger(-1);
         var percents = new ArrayList<Integer>();
         var finished = new AtomicBoolean();
+        // Строка дороги в сводке у колокола на языке клиента: во время прокладки и после неё.
+        var english = new CapturingPlayer(level, "Ann", "en_us");
+        var russian = new CapturingPlayer(level, "Boris", "ru_ru");
+        var buildingLines = new ArrayList<String>();
         for (int tick = 1; tick <= TICKS; tick++) {
             int now = tick;
             helper.runAtTickTime(tick, () -> ColonyArena.guard(helper, () -> {
@@ -102,6 +108,10 @@ public final class VillageRoadsGameTest {
                 world.bootstrap().tick(server);
                 if (now == 2) evaluate(helper, world);
                 var status = roads.status(world.from().id()).orElse(null);
+                if (buildingLines.isEmpty() && status != null && status.state() == VillageRoads.State.BUILDING && status.percent() > 0) {
+                    buildingLines.addAll(summary(level, world, english));
+                    buildingLines.addAll(summary(level, world, russian));
+                }
                 if (plannedAt.get() < 0 && status != null && status.state() == VillageRoads.State.BUILDING) plannedAt.set(now);
                 if (status != null && status.state() == VillageRoads.State.BUILDING && (percents.isEmpty() || percents.getLast() != status.percent())) {
                     helper.assertTrue(percents.isEmpty() || percents.getLast() < status.percent(), "Progress only grows: " + percents + " → " + status);
@@ -149,6 +159,15 @@ public final class VillageRoadsGameTest {
                     "One finished road marker: " + markers.stream().map(marker -> marker.getTags()).toList());
             helper.assertTrue(roads.status(world.to().id()).isEmpty() && !roads.pending(world.to().id()), "No road back from the second village");
             helper.assertTrue(percents.size() > 2, "Progress must be visible: " + percents);
+            var name = VillageNames.village(world.to().id());
+            var latin = VillageNames.latin(name);
+            helper.assertTrue(buildingLines.stream().anyMatch(line -> line.startsWith("Road to \"" + latin + "\" — ") && line.endsWith("%"))
+                            && buildingLines.stream().anyMatch(line -> line.startsWith("Дорога к «" + name + "» — ") && line.endsWith("%")),
+                    "Summary road line while building: " + buildingLines);
+            var doneLines = summary(level, world, english);
+            doneLines.addAll(summary(level, world, russian));
+            helper.assertTrue(doneLines.contains("Road to \"" + latin + "\" — done") && doneLines.contains("Дорога к «" + name + "» — готова"),
+                    "Summary road line when done: " + doneLines);
             finished.set(true);
             ModConstants.LOGGER.info("[AUL Colonies test] Road: planned at tick {}, shovel at tick {}, first path at tick {}, done at tick {};"
                             + " {} cells, shovel damage {}, snow cut {}, progress {}", plannedAt.get(), tookAt.get(), firstPathAt.get(), doneAt.get(),
@@ -393,6 +412,8 @@ public final class VillageRoadsGameTest {
         var endAt = new AtomicInteger(-1);
         var damage = new Damage();
         var finished = new AtomicBoolean();
+        // Диагностика редкого сбоя общего прогона (дорога достроена только к тику ~3600): что было со строителем, пока дорога стояла.
+        var stalls = new ArrayList<String>();
         for (int tick = 1; tick <= 3900; tick++) {
             int now = tick;
             helper.runAtTickTime(tick, () -> ColonyArena.guard(helper, () -> {
@@ -402,6 +423,11 @@ public final class VillageRoadsGameTest {
                 var status = roads.status(world.from().id()).orElse(null);
                 if (plannedAt.get() < 0 && status != null && status.state() == VillageRoads.State.BUILDING) plannedAt.set(now);
                 if (doneAt.get() < 0) {
+                    if (now >= 600 && now % 300 == 0 && stalls.size() < 12) {
+                        stalls.add(now + ": day " + level.getDayTime() % 24000 + ", " + world.session().citizens().jobStage(world.builder().getUUID()).orElse("none")
+                                + ", " + (status == null ? "-" : status.state() + " " + status.percent() + "% " + status.reason()) + ", at "
+                                + helper.relativePos(world.builder().blockPosition()) + (world.builder().isSleeping() ? ", sleeping" : ""));
+                    }
                     if (plannedAt.get() >= 0 && status == null && roads.done(level, world.from()).contains(world.to().id())) {
                         doneAt.set(now);
                         damage.apply(helper, world);
@@ -438,7 +464,9 @@ public final class VillageRoadsGameTest {
         }
         helper.succeedWhen(() -> ColonyArena.checked(helper, () -> {
             helper.assertTrue(endAt.get() >= 0, "Repair not finished: done " + doneAt + ", started " + startedAt + ", repaired " + repairedAt + ", status "
-                    + roads.status(world.from().id()) + ", builder at " + world.builder().blockPosition());
+                    + roads.status(world.from().id()) + ", builder at " + world.builder().blockPosition() + ", day time " + helper.getLevel().getDayTime() % 24000
+                    + ", sleeping " + world.builder().isSleeping() + ", stage " + world.session().citizens().jobStage(world.builder().getUUID()).orElse("none")
+                    + ", tags " + world.builder().getTags() + ", stalls " + stalls);
             var path = positions(helper, Blocks.DIRT_PATH, ColonyArena.FLOOR);
             var expected = new HashSet<>(damage.original);
             expected.removeAll(damage.zone);
@@ -646,6 +674,11 @@ public final class VillageRoadsGameTest {
         // Житель сразу свой: обход сессии соседнего сценария иначе мог присвоить его своей деревне первым.
         CitizenRoles.setHome(builder, from.id());
         return new World(bootstrap, session, from, to, builder, chest);
+    }
+
+    private static List<String> summary(net.minecraft.server.level.ServerLevel level, World world, CapturingPlayer viewer) {
+        return new ArrayList<>(VillageBoard.lines(level, world.bootstrap(), world.session(), world.from(), viewer).stream()
+                .map(net.minecraft.network.chat.Component::getString).toList());
     }
 
     /** План развития первой деревни сразу: кроватей хватает, стройки нет — выбран сосед и начат поиск пути. */
