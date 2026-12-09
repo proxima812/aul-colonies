@@ -281,6 +281,46 @@ public final class WorkToolsGameTest {
         });
     }
 
+    /**
+     * Смена роли: каменотёс с киркой со склада накопал камня, затем стал фермером — перед новой работой он сдаёт на склад
+     * груз прежней роли вместе с киркой (инструмент не остаётся у жителя другой профессии). Кирка одна, у жителя её нет.
+     */
+    @GameTest(structure = ARENA, maxTicks = 1400)
+    public void aQuarrymanWhoChangesRoleReturnsThePickaxeToTheWarehouse(GameTestHelper helper) {
+        var world = World.create(helper, new BlockPos(17, 1, 17), 12, 1400);
+        world.quarryGround();
+        var chest = world.chest(new BlockPos(8, 1, 17));
+        chest.setItem(0, new ItemStack(Items.STONE_PICKAXE));
+        var quarryman = world.worker(Profession.QUARRYMAN, new BlockPos(11, 1, 11));
+        quarryman.setNoAi(true);
+        helper.runAtTickTime(41, () -> quarryman.setNoAi(false));
+        world.pit(new BlockPos(10, 1, 10));
+        world.session.citizens().orders().publish(world.village.id(), "test",
+                List.of(new WorkOrder("cobble", Profession.QUARRYMAN, ItemSpec.parse("minecraft:cobblestone"), 64, 300, "", "test")));
+        var switchedAt = new int[] {-1};
+        world.run(1300);
+        for (int tick = 50; tick <= 1300; tick++) {
+            int now = tick;
+            helper.runAtTickTime(tick, () -> {
+                if (switchedAt[0] < 0 && count(quarryman.getInventory(), Items.STONE_PICKAXE) == 1 && count(quarryman.getInventory(), Items.COBBLESTONE) >= 2) {
+                    CitizenRoles.set(quarryman, Profession.FARMER);
+                    switchedAt[0] = now;
+                }
+            });
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(switchedAt[0] > 0, "The quarryman took the pickaxe and dug before the switch: stage " + world.stage(quarryman));
+            helper.assertTrue(count(quarryman.getInventory(), Items.STONE_PICKAXE) == 0 && count(chest, Items.STONE_PICKAXE) == 1,
+                    "The pickaxe is back on the warehouse: chest " + count(chest, Items.STONE_PICKAXE) + ", carried " + count(quarryman.getInventory(), Items.STONE_PICKAXE)
+                            + ", stage " + world.stage(quarryman));
+            helper.assertTrue(count(quarryman.getInventory(), Items.COBBLESTONE) == 0 && count(chest, Items.COBBLESTONE) >= 2, "The dug stone is delivered too");
+            helper.assertTrue(quarryman.getTags().stream().noneMatch(tag -> tag.startsWith("aul_colonies.handover.")), "The handover is finished: " + quarryman.getTags());
+            ModConstants.LOGGER.info("[AUL Colonies test] Role change: quarryman became a farmer at tick {}, pickaxe back on the warehouse by tick {}, cobblestone {}",
+                    switchedAt[0], helper.getTick(), count(chest, Items.COBBLESTONE));
+            world.finish();
+        });
+    }
+
     // --- фермер ---
 
     /**
