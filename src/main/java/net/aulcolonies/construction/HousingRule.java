@@ -23,7 +23,10 @@ public final class HousingRule {
         ENOUGH_BEDS
     }
 
-    /** {@code residents} — взрослые жители на территории, {@code beds} — ванильные кровати с POI HOME на территории. */
+    /**
+     * {@code residents} — жители на территории вместе с детьми (ребёнок тоже занимает кровать), {@code beds} — ванильные
+     * кровати с POI HOME на территории.
+     */
     public record Input(boolean siteOpen, boolean hasBuilder, boolean territoryLoaded, int residents, int beds) {
         public Input {
             if (residents < 0 || beds < 0) throw new IllegalArgumentException("Negative count");

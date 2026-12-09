@@ -15,6 +15,13 @@
 5. `/aul build start` с ID варианта строит его; `/aul build auto` сообщает «порода: spruce → oak».
 6. Отмеченные как постройка брёвна и деревья в выгруженных чанках не делают породу доступной.
 
+## Дети в правиле жилья
+
+Код: `VillageDevelopment.occupants` — в `HousingRule.Input.residents` теперь и дети; проверено сборкой.
+
+1. Два взрослых и ребёнок на трёх кроватях: `ENOUGH_BEDS` не наступает, нужда в доме есть (раньше — свободная кровать).
+2. `HousingCycleGameTest` и `VillageDevelopmentGameTest` без детей — без изменений.
+
 ## Нестабильные тесты лесоруба
 
 `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` и `keepsPlayerLogHouseTouchingNaturalCrown` иногда падают: лесоруб не рубит, в одном случае житель оказался за стенами загона. Гипотезы:

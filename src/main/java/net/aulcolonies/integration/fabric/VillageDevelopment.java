@@ -19,6 +19,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.ChunkPos;
 
 import java.util.LinkedHashMap;
@@ -64,7 +67,9 @@ public final class VillageDevelopment {
         boolean loaded = level != null && territoryLoaded(level, village);
         var residents = level == null ? java.util.List.<net.minecraft.world.entity.npc.villager.Villager>of() : CitizenController.residents(level, village);
         boolean builder = residents.stream().anyMatch(villager -> CitizenRoles.get(villager).orElse(null) == Profession.BUILDER);
-        var input = new HousingRule.Input(siteOpen, builder, loaded, residents.size(), loaded ? beds(level, village) : 0);
+        // Кровать занимает и ребёнок: ванильное размножение сразу отдаёт ему свободную кровать.
+        int occupants = level == null ? 0 : occupants(level, village);
+        var input = new HousingRule.Input(siteOpen, builder, loaded, occupants, loaded ? beds(level, village) : 0);
         var decision = HousingRule.decide(input);
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input));
@@ -115,6 +120,15 @@ public final class VillageDevelopment {
             }
         }
         return true;
+    }
+
+    /** Живые жители на территории вместе с детьми: каждый из них занимает кровать. */
+    private static int occupants(ServerLevel level, Village village) {
+        var center = village.center();
+        int radius = village.radius();
+        return level.getEntities(EntityTypeTest.forClass(Villager.class),
+                new AABB(center.x() - radius, center.y() - 24, center.z() - radius, center.x() + radius + 1, center.y() + 24, center.z() + radius + 1),
+                villager -> villager.isAlive() && CitizenController.inside(village, villager.getBlockX(), villager.getBlockZ())).size();
     }
 
     /** Ванильные кровати (POI HOME на блоке кровати) внутри круга территории; вызывается только для загруженной территории. */
