@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class VillageMigrationGameTest {
     private static final int TICKS = 2600;
     private static final int RADIUS = 7;
+    private static final int RESTART_TICKS = 3000;
 
     /**
      * Бездомный житель в 24 блоках от центра деревни со свободными кроватями и едой: на проверке он получает тег
@@ -193,6 +194,113 @@ public final class VillageMigrationGameTest {
             bootstrap.stop(server);
             ColonyArena.release(helper);
         }));
+    }
+
+    /**
+     * Рестарт посреди пути: бездомный получил тег и прошёл часть пути, затем сессия мода перезапускается через изолированный
+     * файл сохранений, а экземпляр переселения создаётся заново (его память о переселенцах пуста). Новый экземпляр на своей
+     * первой проверке ({@code adopt}) находит жителя по тегу и доводит до деревни: тег снят на территории, дом — эта деревня,
+     * кровать занята.
+     *
+     * <p>Пока сессия «выключена» (от рестарта до проверки нового экземпляра), у жителя нет ИИ: так сценарий не зависит от
+     * случайной прогулки и проверяет, что дальше его ведёт именно новая сессия.
+     */
+    @GameTest(structure = ColonyArena.COLONY, environment = "aul_colonies_test:migration_restart", maxTicks = RESTART_TICKS + 100, skyAccess = true)
+    public void migrantKeepsGoingToTheVillageAfterARestart(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        ColonyArena.floor(helper, 64, 64, Blocks.STONE);
+        var file = SessionFile.create(helper, ColonyArena.noQuotas(), "migration-restart");
+        var bootstrap = new java.util.concurrent.atomic.AtomicReference<>(file.start());
+        var first = bootstrap.get().session(server).orElseThrow();
+        var village = ColonyArena.village(helper, 12, 32, RADIUS);
+        first.villages().register(village);
+        var beds = List.of(ColonyArena.bed(helper, 9, 28), ColonyArena.bed(helper, 12, 28), ColonyArena.bed(helper, 15, 28));
+        stockFood(helper, first, village, new BlockPos(12, ColonyArena.GROUND, 36));
+        var resident = ColonyArena.villager(helper, 9, 34, false);
+        var homeless = ColonyArena.villager(helper, 58, 32, false);
+        var migration = new java.util.concurrent.atomic.AtomicReference<>(VillageMigration.create(bootstrap.get()));
+
+        var tagged = new AtomicInteger(-1);
+        var restartedAt = new AtomicInteger(-1);
+        var restartDistance = new java.util.concurrent.atomic.AtomicReference<Double>();
+        var adoptedAt = new AtomicInteger(-1);
+        var arrived = new AtomicInteger(-1);
+        var housed = new AtomicInteger(-1);
+        var finished = new AtomicBoolean();
+        for (int tick = 1; tick <= RESTART_TICKS; tick++) {
+            int now = tick;
+            helper.runAtTickTime(tick, () -> ColonyArena.guard(helper, () -> {
+                if (finished.get()) return;
+                bootstrap.get().tick(server);
+                migration.get().tick(server);
+                var session = bootstrap.get().session(server).orElseThrow();
+                if (now == 1) prepare(server, session, bootstrap.get(), village, 1, 3);
+                if (tagged.get() < 0 && migrating(homeless, village)) {
+                    helper.assertTrue(now == VillageMigration.CHECK_TICKS / 2, "The call comes at the first check, tick " + now);
+                    tagged.set(now);
+                    homeless.setNoAi(false);
+                }
+                if (tagged.get() >= 0 && restartedAt.get() < 0 && now == tagged.get() + 150) {
+                    // Середина пути: первое ведение (тик 700) задало отрезок, житель идёт, но до территории далеко.
+                    helper.assertTrue(migrating(homeless, village) && !CitizenController.inside(village, homeless.getBlockX(), homeless.getBlockZ()),
+                            "The migrant must be on the way: " + homeless.blockPosition());
+                    restartDistance.set(distance(village, homeless));
+                    homeless.setNoAi(true);
+                    bootstrap.set(file.restart(bootstrap.get()));
+                    helper.assertTrue(file.loaded().villages().find(village.id()).isPresent()
+                            && !file.loaded().warehouses().containers().forVillage(village.id().value()).isEmpty(), "Village and storage survive the file");
+                    migration.set(VillageMigration.create(bootstrap.get()));
+                    restartedAt.set(now);
+                    return;
+                }
+                if (restartedAt.get() < 0) return;
+                if (now == restartedAt.get() + 1) prepare(server, session, bootstrap.get(), village, 1, 3);
+                if (now == restartedAt.get() + VillageMigration.CHECK_TICKS / 2) {
+                    // Первая проверка нового экземпляра: житель подхвачен по тегу и ещё стоит там, где его застал рестарт.
+                    helper.assertTrue(migrating(homeless, village) && Math.abs(distance(village, homeless) - restartDistance.get()) < 1.5
+                                    && !CitizenController.inside(village, homeless.getBlockX(), homeless.getBlockZ()),
+                            "The migrant waits for the new session: " + homeless.blockPosition() + " " + homeless.getTags());
+                    helper.assertTrue(!migrating(resident, village), "The resident stays");
+                    adoptedAt.set(now);
+                    homeless.setNoAi(false);
+                }
+                if (adoptedAt.get() < 0) {
+                    helper.assertTrue(migrating(homeless, village), "The tag must stay until the new session arrives");
+                    return;
+                }
+                if (arrived.get() < 0 && !migrating(homeless, village)) {
+                    arrived.set(now);
+                    helper.assertTrue(CitizenController.inside(village, homeless.getBlockX(), homeless.getBlockZ()),
+                            "Tag removed only inside the territory: " + homeless.blockPosition());
+                    helper.assertTrue(CitizenRoles.home(homeless).filter(village.id()::equals).isPresent(), "Home tag must be the village: " + homeless.getTags());
+                }
+                var home = homeless.getBrain().getMemory(MemoryModuleType.HOME).orElse(null);
+                if (arrived.get() >= 0 && housed.get() < 0 && home != null) {
+                    helper.assertTrue(beds.contains(home.pos()), "The migrant must sleep in a bed of the village: " + home);
+                    housed.set(now);
+                }
+            }));
+        }
+        helper.succeedWhen(() -> ColonyArena.checked(helper, () -> {
+            helper.assertTrue(housed.get() >= 0, "Migration not finished: tagged " + tagged + ", restarted " + restartedAt + ", adopted " + adoptedAt
+                    + ", arrived " + arrived + ", at " + homeless.blockPosition() + ", tags " + homeless.getTags());
+            long occupied = level.getPoiManager().getInRange(type -> type.is(PoiTypes.HOME), helper.absolutePos(new BlockPos(12, ColonyArena.GROUND, 32)),
+                    RADIUS, PoiManager.Occupancy.IS_OCCUPIED).count();
+            helper.assertTrue(occupied == 1, "Exactly one bed taken, got " + occupied);
+            finished.set(true);
+            ModConstants.LOGGER.info("[AUL Colonies test] R9 restart: tagged at tick {}, restart at tick {} ({} blocks from the centre),"
+                            + " adopted by the new session at tick {}, arrived at tick {}, bed at tick {}", tagged.get(), restartedAt.get(),
+                    String.format(java.util.Locale.ROOT, "%.1f", restartDistance.get()), adoptedAt.get(), arrived.get(), housed.get());
+            bootstrap.get().stop(server);
+            file.close();
+            ColonyArena.release(helper);
+        }));
+    }
+
+    private static double distance(Village village, Villager villager) {
+        double dx = village.center().x() + 0.5 - villager.getX(), dz = village.center().z() + 0.5 - villager.getZ();
+        return Math.sqrt(dx * dx + dz * dz);
     }
 
     /** Сундук склада с 64 хлебами (норма еды — 4 на жителя). */

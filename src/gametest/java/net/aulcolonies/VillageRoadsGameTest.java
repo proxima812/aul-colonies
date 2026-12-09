@@ -175,10 +175,107 @@ public final class VillageRoadsGameTest {
         }));
     }
 
+    /**
+     * Рестарт посреди дороги: сессия мода перезапускается через изолированный файл сохранений, когда тропа готова на 40%.
+     * Дорога живёт только в памяти сессии; новая сессия на первом плане развития выбирает того же соседа по метке без тега
+     * готовности, ищет путь заново, и курсор проходит готовое начало: процент не обнуляется. Строитель вне территории
+     * (на дороге) с лопатой в инвентаре доделывает дорогу той же лопатой; новая метка не появляется, тропа — одна полоса.
+     */
+    @GameTest(structure = ColonyArena.COLONY, maxTicks = TICKS + 100, skyAccess = true)
+    public void restartMidRoadKeepsTheDonePartAndFinishesTheRoad(GameTestHelper helper) {
+        var file = SessionFile.create(helper, AulConfig.defaults(), "road-restart");
+        var world = world(helper, true, file);
+        var level = helper.getLevel();
+        var server = level.getServer();
+        int grassBefore = count(helper, Blocks.GRASS_BLOCK);
+        var bootstrap = new java.util.concurrent.atomic.AtomicReference<>(world.bootstrap());
+
+        var restartedAt = new AtomicInteger(-1);
+        var before = new AtomicInteger(-1);
+        var cellsBefore = new AtomicInteger(-1);
+        var resumedPercent = new AtomicInteger(-1);
+        var resumedAt = new AtomicInteger(-1);
+        var doneAt = new AtomicInteger(-1);
+        var finished = new AtomicBoolean();
+        for (int tick = 1; tick <= TICKS; tick++) {
+            int now = tick;
+            helper.runAtTickTime(tick, () -> ColonyArena.guard(helper, () -> {
+                if (finished.get()) return;
+                bootstrap.get().tick(server);
+                var session = bootstrap.get().session(server).orElseThrow();
+                var roads = session.citizens().constructions().roads();
+                if (now == 2) evaluate(helper, world);
+                var status = roads.status(world.from().id()).orElse(null);
+                helper.assertTrue(markers(helper).size() <= 1, "One road marker at most: " + markers(helper).size());
+                if (restartedAt.get() < 0) {
+                    if (status == null || status.state() != VillageRoads.State.BUILDING || status.percent() < 40) return;
+                    before.set(status.percent());
+                    cellsBefore.set(positions(helper, Blocks.DIRT_PATH, ColonyArena.FLOOR).size());
+                    helper.assertTrue(world.builder().getInventory().countItem(Items.WOODEN_SHOVEL) == 1
+                            && !CitizenController.inside(world.from(), world.builder().getBlockX(), world.builder().getBlockZ()),
+                            "The builder is on the road with the shovel: " + world.builder().blockPosition());
+                    bootstrap.set(file.restart(bootstrap.get()));
+                    restartedAt.set(now);
+                    return;
+                }
+                if (now == restartedAt.get() + 1) {
+                    var next = bootstrap.get().session(server).orElseThrow();
+                    var plan = bootstrap.get().development(server).orElseThrow().evaluate(server, next, bootstrap.get().economy(server).orElseThrow(),
+                            next.villages().find(world.from().id()).orElseThrow());
+                    helper.assertTrue(plan.detail().startsWith("дорога") && next.citizens().constructions().roads().pending(world.from().id()),
+                            "The new session picks the same road: " + plan);
+                    return;
+                }
+                if (resumedPercent.get() < 0 && status != null && status.state() == VillageRoads.State.BUILDING) {
+                    helper.assertTrue(status.target().equals(world.to().id()), "Same neighbour: " + status);
+                    resumedPercent.set(status.percent());
+                }
+                if (resumedAt.get() < 0 && positions(helper, Blocks.DIRT_PATH, ColonyArena.FLOOR).size() > cellsBefore.get()) resumedAt.set(now);
+                if (doneAt.get() < 0 && status == null && roads.done(level, world.from()).contains(world.to().id())) doneAt.set(now);
+            }));
+        }
+        helper.succeedWhen(() -> ColonyArena.checked(helper, () -> {
+            var roads = bootstrap.get().session(server).orElseThrow().citizens().constructions().roads();
+            helper.assertTrue(restartedAt.get() >= 0 && doneAt.get() >= 0, "Road not finished after the restart: restart " + restartedAt
+                    + " at " + before + "%, resumed " + resumedPercent + "% at tick " + resumedAt + ", status " + roads.status(world.from().id())
+                    + ", builder at " + world.builder().blockPosition() + " " + world.builder().getTags());
+            helper.assertTrue(resumedPercent.get() >= before.get(), "The done part is kept: " + before + "% before, " + resumedPercent + "% after");
+            // Строитель на дороге вне территории: новая сессия подхватывает его обходом работников вне территории (раз в 400 тиков).
+            helper.assertTrue(resumedAt.get() - restartedAt.get() <= 700, "The builder off the territory resumes soon after the restart: next cell at tick "
+                    + resumedAt + ", restart at tick " + restartedAt);
+            var path = positions(helper, Blocks.DIRT_PATH, ColonyArena.FLOOR);
+            int cells = path.size();
+            helper.assertTrue(count(helper, Blocks.GRASS_BLOCK) + cells == grassBefore, "Path is the same grass");
+            assertConnected(helper, world, path);
+            var shovel = shovel(world);
+            helper.assertTrue(!shovel.isEmpty() && shovel.getDamageValue() == cells, "One shovel for the whole road: wear "
+                    + (shovel.isEmpty() ? "no shovel" : shovel.getDamageValue()) + ", cells " + cells);
+            var markers = markers(helper);
+            helper.assertTrue(markers.size() == 1 && markers.getFirst().getTags().contains("aul_colonies.road.done"), "The same marker is finished: "
+                    + markers.stream().map(marker -> marker.getTags()).toList());
+            finished.set(true);
+            ModConstants.LOGGER.info("[AUL Colonies test] Road restart: restart at tick {} at {}% ({} cells), new session resumed at {}%,"
+                            + " next cell at tick {}, done at tick {}; {} cells, shovel damage {}", restartedAt.get(), before.get(), cellsBefore.get(),
+                    resumedPercent.get(), resumedAt.get(), doneAt.get(), cells, shovel.getDamageValue());
+            bootstrap.get().stop(server);
+            file.close();
+            ColonyArena.release(helper);
+        }));
+    }
+
+    private static List<net.minecraft.world.entity.Marker> markers(GameTestHelper helper) {
+        return helper.getLevel().getEntities(EntityType.MARKER, helper.getBounds(), marker -> marker.getTags().contains("aul_colonies.road"));
+    }
+
     // --- окружение ---
 
     /** Арена: травяной пол, пруд, полоса снега, две деревни, у первой две кровати, сундук и закреплённый строитель. */
     private static World world(GameTestHelper helper, boolean shovel) {
+        return world(helper, shovel, null);
+    }
+
+    /** То же; {@code file != null} — сессия поверх изолированного файла сохранений (сценарий рестарта). */
+    private static World world(GameTestHelper helper, boolean shovel, SessionFile file) {
         var level = helper.getLevel();
         var server = level.getServer();
         ColonyArena.daylight(helper, TICKS);
@@ -190,8 +287,13 @@ public final class VillageRoadsGameTest {
             helper.setBlock(new BlockPos(x, ColonyArena.GROUND, z), Blocks.SNOW);
         }
         var config = AulConfig.defaults();
-        var bootstrap = new ModBootstrap(config, "1.0", "1.21.11", ignored -> new ServerSession(config));
-        bootstrap.start(server);
+        ModBootstrap bootstrap;
+        if (file != null) {
+            bootstrap = file.start();
+        } else {
+            bootstrap = new ModBootstrap(config, "1.0", "1.21.11", ignored -> new ServerSession(config));
+            bootstrap.start(server);
+        }
         var session = bootstrap.session(server).orElseThrow();
         var from = ColonyArena.village(helper, A_X, Z, RADIUS);
         var to = ColonyArena.village(helper, B_X, Z, RADIUS);
