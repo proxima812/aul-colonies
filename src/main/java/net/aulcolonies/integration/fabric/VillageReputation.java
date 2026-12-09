@@ -158,7 +158,21 @@ public final class VillageReputation {
             var storage = WarehouseContainers.forVillage(owner.get(), session.get().warehouses());
             var container = storage.open(snapshot.level(), snapshot.pair()).container();
             if (container == null) continue;
-            double value = balance(snapshot, count(container), count(player.getInventory()));
+            var chestNow = count(container);
+            var inventoryNow = count(player.getInventory());
+            double value = balance(snapshot, chestNow, inventoryNow);
+            // Изумруды — деньги игрока в деревне (P8): положенные зачисляются на счёт, взятые сначала списываются с него.
+            long emeralds = moved(snapshot, chestNow, inventoryNow, net.aulcolonies.economy.MarketPlan.EMERALD);
+            if (emeralds > 0) {
+                int account = PlayerHousing.adjust(player, snapshot.village(), (int) Math.min(Integer.MAX_VALUE, emeralds));
+                player.displayClientMessage(Component.literal("«" + VillageNames.village(snapshot.village()) + "»: на счёт зачислено "
+                        + emeralds + " изумрудов, всего " + account).withStyle(ChatFormatting.GREEN), true);
+            } else if (emeralds < 0) {
+                int covered = (int) Math.min(-emeralds, PlayerHousing.balance(player, snapshot.village()));
+                if (covered > 0) PlayerHousing.adjust(player, snapshot.village(), -covered);
+                long stolen = -emeralds - covered;
+                if (stolen > 0) value -= Reputation.value(stolen, 64);
+            }
             if (Math.abs(value) < 1e-9) continue;
             var key = new Key(player.getUUID(), snapshot.village());
             var pending = PENDING.get(key);
@@ -186,6 +200,7 @@ public final class VillageReputation {
         items.addAll(chest.keySet());
         double value = 0;
         for (var item : items) {
+            if (item.equals(net.aulcolonies.economy.MarketPlan.EMERALD)) continue;
             long chestDelta = chest.getOrDefault(item, 0L) - snapshot.chest().getOrDefault(item, 0L);
             long playerDelta = inventory.getOrDefault(item, 0L) - snapshot.inventory().getOrDefault(item, 0L);
             int stack = VillageMarket.maxStack(item);
@@ -193,6 +208,15 @@ public final class VillageReputation {
             else if (chestDelta > 0 && playerDelta < 0) value += Reputation.value(Math.min(chestDelta, -playerDelta), stack);
         }
         return value;
+    }
+
+    /** Сколько предмета игрок переложил в сундук (плюс) или взял из него (минус): только встречные изменения. */
+    private static long moved(Snapshot snapshot, Map<String, Long> chest, Map<String, Long> inventory, String item) {
+        long chestDelta = chest.getOrDefault(item, 0L) - snapshot.chest().getOrDefault(item, 0L);
+        long playerDelta = inventory.getOrDefault(item, 0L) - snapshot.inventory().getOrDefault(item, 0L);
+        if (chestDelta > 0 && playerDelta < 0) return Math.min(chestDelta, -playerDelta);
+        if (chestDelta < 0 && playerDelta > 0) return -Math.min(-chestDelta, playerDelta);
+        return 0;
     }
 
     private static Map<String, Long> count(Container container) {

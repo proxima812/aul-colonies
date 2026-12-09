@@ -95,6 +95,7 @@ public final class AulCommands {
                         .then(VillageMayorCommand.node(bootstrap)))
                 .then(BuildCommands.node(bootstrap))
                 .then(BlueprintCommands.node())
+                .then(net.aulcolonies.integration.fabric.PlayerHousing.node(bootstrap))
                 .then(Commands.literal("debug").requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("perf").executes(context -> perf(context.getSource(), bootstrap))))
                 .then(Commands.literal("citizen")

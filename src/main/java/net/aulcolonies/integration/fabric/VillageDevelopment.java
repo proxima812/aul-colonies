@@ -162,6 +162,23 @@ public final class VillageDevelopment {
                 status.state() == ConstructionSites.State.ACTIVE || status.state() == ConstructionSites.State.PAUSED).isPresent();
     }
 
+    /** Объёмы домов с хозяином-игроком (P8). */
+    private static java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> ownedBounds(ServerLevel level, Village village) {
+        var result = new java.util.ArrayList<net.minecraft.world.level.levelgen.structure.BoundingBox>();
+        var buildings = BuildingMarkers.of(level, village).stream().filter(building -> PlayerHousing.owner(building).isPresent()).toList();
+        if (buildings.isEmpty()) return result;
+        var library = BlueprintLibrary.load(level.getServer().getResourceManager());
+        for (var building : buildings) {
+            var blueprint = library.find(building.blueprint());
+            if (blueprint == null) continue;
+            var size = net.aulcolonies.construction.SiteCheck.bounds(blueprint.blueprint(), building.transform()).max();
+            var origin = building.origin();
+            result.add(new net.minecraft.world.level.levelgen.structure.BoundingBox(origin.getX(), origin.getY(), origin.getZ(),
+                    origin.getX() + size.x(), origin.getY() + size.y(), origin.getZ() + size.z()));
+        }
+        return result;
+    }
+
     private record Damaged(BuildingMarkers.Building building, net.aulcolonies.construction.ResolvedBlueprint blueprint, int missing) {}
 
     /**
@@ -175,6 +192,8 @@ public final class VillageDevelopment {
         var library = BlueprintLibrary.load(server.getResourceManager());
         var zones = ZoneBanners.of(level, village);
         for (var building : buildings) {
+            // Дом игрока (P8) деревня не чинит: это его дом.
+            if (PlayerHousing.owner(building).isPresent()) continue;
             var blueprint = library.find(building.blueprint());
             if (blueprint == null) continue;
             var origin = building.origin();
@@ -212,8 +231,12 @@ public final class VillageDevelopment {
                 villager -> villager.isAlive() && CitizenController.inside(village, villager.getBlockX(), villager.getBlockZ())).size();
     }
 
-    /** Ванильные кровати (POI HOME на блоке кровати) внутри круга территории; вызывается только для загруженной территории. */
+    /**
+     * Ванильные кровати (POI HOME на блоке кровати) внутри круга территории, кроме кроватей домов, купленных игроками (P8);
+     * вызывается только для загруженной территории.
+     */
     static int beds(ServerLevel level, Village village) {
+        var owned = ownedBounds(level, village);
         var center = village.center();
         int radius = village.radius();
         int count = 0;
@@ -223,6 +246,7 @@ public final class VillageDevelopment {
                 count += (int) level.getPoiManager().getInChunk(type -> type.is(PoiTypes.HOME), new ChunkPos(chunkX, chunkZ), PoiManager.Occupancy.ANY)
                         .map(record -> record.getPos())
                         .filter(pos -> CitizenController.inside(village, pos.getX(), pos.getZ()) && chunk.getBlockState(pos).is(BlockTags.BEDS))
+                        .filter(pos -> owned.stream().noneMatch(box -> box.isInside(pos)))
                         .count();
             }
         }
