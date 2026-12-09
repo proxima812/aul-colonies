@@ -104,6 +104,21 @@ if (persistenceProbePhase.isPresent()) {
     }
 }
 
+// Настоящий перезапуск процесса для состояния вне файла поселений (теги жителя, метки, вложения чанка и игрока); opt-in.
+def stateProbePhase = providers.gradleProperty('stateProbe')
+if (stateProbePhase.isPresent()) {
+    def phase = stateProbePhase.get()
+    if (!(phase in ['write', 'read'])) throw new GradleException('Unknown stateProbe phase')
+    loom.runs {
+        stateProbe {
+            server()
+            source sourceSets.gametest
+            runDir 'build/run/stateProbe'
+            vmArg "-Daul.stateProbe=${phase}"
+        }
+    }
+}
+
 def naturalProbePhase = providers.gradleProperty('naturalProbe')
 if (naturalProbePhase.isPresent()) {
     def phase = naturalProbePhase.get()

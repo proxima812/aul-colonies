@@ -153,6 +153,20 @@ Probe содержится только в test mod, выключен без JVM
 на первый END_SERVER_TICK. Неуспешный лог сохранён как process-write-first-attempt.log.
 Это ошибка подготовки теста; последующие настоящие перезапуски прошли.
 
+### Состояние вне файла поселений (state-probe)
+
+`./gradlew.bat -PstateProbe=<write|read> runStateProbe --warning-mode fail`, каталог `build/run/stateProbe`
+(level-name `state-world`; EULA принимает пользователь). Фаза `write` в одноразовом мире (`StateProcessProbe`
+в test mod) создаёт жителя с тегами роли, закрепления, домашней деревни и переселения, метку постройки
+`minecraft:marker` с тегами чертежа/владельца/оплаты, вложения чанка (`VillageElections.TYPE`,
+`VillageFounding.FOUNDED`) и вложения игрока (`VillageReputation.TYPE`, `PlayerWork.TYPE`; игрок входит
+через `placeNewPlayer`), сохраняет мир и останавливает процесс. Фаза `read` в новой JVM ждёт загрузки
+сущностей чанка и сверяет всё записанное; данные игрока читаются с диска, как при настоящем входе.
+Успех — маркер `AUL_STATE_PROBE_PASS <phase>` в логе.
+
+Проверено 2026-12-09: `write` → `read` в отдельных процессах — оба `PASS`. Контроль: `read` на пустом мире
+даёт `AUL_STATE_PROBE_FAILED read` (чанк/житель не найдены), то есть проба не проходит вхолостую.
+
 Источники API: [Fabric Saved Data](https://docs.fabricmc.net/1.21.11/develop/saved-data),
 [Loom run configurations](https://docs.fabricmc.net/1.21.11/develop/loom/options).
 Изученное устройство MineColonies и применённые выводы — в [RESEARCH_NOTES.md](RESEARCH_NOTES.md).

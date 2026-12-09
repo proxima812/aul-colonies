@@ -6,7 +6,7 @@
   "environment": "*",
   "license": "MIT",
   "entrypoints": {
-    "main": ["net.aulcolonies.PersistenceProcessProbe", "net.aulcolonies.NaturalVillageProbe", "net.aulcolonies.WarehouseProcessProbe", "net.aulcolonies.WarehouseJournalProcessProbe", "net.aulcolonies.OldWorldWarehouseProbe", "net.aulcolonies.RoleTagProcessProbe", "net.aulcolonies.WarehouseNeighborhoodProbe", "net.aulcolonies.ReservationProcessProbe", "net.aulcolonies.VillagePlotProbe"],
+    "main": ["net.aulcolonies.PersistenceProcessProbe", "net.aulcolonies.NaturalVillageProbe", "net.aulcolonies.WarehouseProcessProbe", "net.aulcolonies.WarehouseJournalProcessProbe", "net.aulcolonies.OldWorldWarehouseProbe", "net.aulcolonies.RoleTagProcessProbe", "net.aulcolonies.WarehouseNeighborhoodProbe", "net.aulcolonies.ReservationProcessProbe", "net.aulcolonies.VillagePlotProbe", "net.aulcolonies.StateProcessProbe"],
     "fabric-gametest": [
       "net.aulcolonies.FoundationGameTest",
       "net.aulcolonies.GameTestIsolationGameTest",
