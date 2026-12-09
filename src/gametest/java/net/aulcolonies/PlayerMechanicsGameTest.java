@@ -166,6 +166,50 @@ public final class PlayerMechanicsGameTest {
         });
     }
 
+    /**
+     * Репутация у прилавка (P6): партия алмазов за изумруд у нейтрального игрока — 8 (восьмая часть стопки), у друга
+     * (репутация ≥ 20) — 12, у почётного гостя (≥ 50) — 16; изгою (≤ −50) деревня ничего не продаёт, но нужное у него
+     * покупает.
+     */
+    @GameTest(structure = ARENA, environment = REALM, maxTicks = 100)
+    public void counterSellsBiggerBatchesToFriendsAndNothingToOutcasts(GameTestHelper helper) {
+        var scene = new Scene(helper, 100);
+        var chestPos = new BlockPos(24, 1, 24);
+        var chest = scene.chest(chestPos);
+        chest.setItem(0, new ItemStack(Items.EMERALD, 3));
+        chest.setItem(1, new ItemStack(Items.DIAMOND, 24));
+        var neutral = scene.player();
+        var friend = scene.player();
+        var honored = scene.player();
+        var outcast = scene.player();
+        scene.at(5, () -> {
+            scene.needs("minecraft:glass", 64);
+            scene.plan();
+            VillageReputation.add(friend, scene.level, scene.village, 25, "test");
+            VillageReputation.add(honored, scene.level, scene.village, 60, "test");
+            VillageReputation.add(outcast, scene.level, scene.village, -60, "test");
+            var batches = new java.util.LinkedHashMap<String, Integer>();
+            for (var entry : List.of(Map.entry("neutral", neutral), Map.entry("friend", friend), Map.entry("honored", honored), Map.entry("outcast", outcast))) {
+                var player = entry.getValue();
+                scene.useChest(player, chestPos, true);
+                var offers = scene.menu(player).getOffers();
+                int diamonds = -1;
+                boolean buysGlass = false;
+                for (var offer : offers) {
+                    if (offer.getResult().is(Items.DIAMOND)) diamonds = offer.getResult().getCount();
+                    if (offer.getCostA().is(Items.GLASS)) buysGlass = true;
+                }
+                helper.assertTrue(buysGlass, "The village buys needed glass from every player, " + entry.getKey() + ": " + describe(offers));
+                batches.put(entry.getKey(), diamonds);
+                player.closeContainer();
+            }
+            helper.assertTrue(batches.equals(Map.of("neutral", 8, "friend", 12, "honored", 16, "outcast", -1)),
+                    "Diamond batches per emerald by reputation (−1 — no offer): " + batches);
+            ModConstants.LOGGER.info("[AUL Colonies test] Reputation at the counter: diamonds per emerald {}", batches);
+            scene.pass();
+        });
+    }
+
     /** Пока окно открыто, предложения идут за сундуком: изумруды унесли — покупка стекла пропала в том же тике. */
     @GameTest(structure = ARENA, environment = REALM, maxTicks = 100)
     public void counterOffersAreRecalculatedWhenTheChestEmpties(GameTestHelper helper) {
