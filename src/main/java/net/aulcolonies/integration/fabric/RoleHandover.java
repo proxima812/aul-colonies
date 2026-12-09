@@ -23,8 +23,9 @@ import java.util.stream.Collectors;
  *
  * <p>Груз прежней роли ({@link #isCargo(Profession, ItemStack)}) — всё, что ванильный житель не подбирает сам
  * (тег {@code #villager_picks_up}: хлеб, пшеница, морковь, картофель, свёкла и семена), а у бывшего фермера ещё груз его
- * работы ({@link FarmerWork#CARGO}). Сдаётся и то, что прежняя работа оставляла себе (саженцы лесоруба, семена
- * фермера): новой роли оно не нужно. Своя еда жителя остаётся у него.
+ * работы ({@link FarmerWork#CARGO}), у бывшего курьера — еда размножения ({@link CourierWork#isFood}): её взяли со склада
+ * для кормления, а своей еды у курьера нет — его работа сама сдаёт любую такую еду. Сдаётся и то, что прежняя работа
+ * оставляла себе (саженцы лесоруба, семена фермера): новой роли оно не нужно. Своя еда жителя остаётся у него.
  *
  * <p>Незавершённая сдача отмечена тегом сущности {@code aul_colonies.handover.<роль>}. Тег сохраняется вместе с жителем,
  * поэтому выгрузка чанка и рестарт сервера сдачу не отменяют: контроллер продолжает её при следующем обходе. Склад полон
@@ -69,14 +70,15 @@ final class RoleHandover implements CitizenJob {
     }
 
     /**
-     * Груз роли {@code role}: всё, что житель не подбирает сам, а у фермера ещё урожай и семена. Одна строка — одна роль
-     * с грузом из {@code #villager_picks_up}; новая такая роль добавляет свою строку.
+     * Груз роли {@code role}: всё, что житель не подбирает сам, а у фермера ещё урожай и семена, у курьера — еда
+     * размножения. Одна строка — одна роль с грузом из {@code #villager_picks_up}; новая такая роль добавляет свою строку.
      */
     static boolean isCargo(Profession role, ItemStack stack) {
         if (stack.isEmpty() || role == Profession.UNASSIGNED) return false;
         if (!stack.is(ItemTags.VILLAGER_PICKS_UP)) return true;
         return switch (role) {
             case FARMER -> FarmerWork.CARGO.contains(stack.getItem());
+            case COURIER -> CourierWork.isFood(stack);
             default -> false;
         };
     }

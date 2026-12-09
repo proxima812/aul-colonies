@@ -333,6 +333,75 @@ public final class RoleSharingGameTest {
     }
 
     /**
+     * Бывший курьер сдаёт еду размножения. Курьер без спроса (кормить некого) несёт хлеб и морковь, взятые для поездки,
+     * и пшеницу — свою еду. Заказ досок: на первом обходе планировщик переводит его в ремесленники; в памяти контроллера
+     * курьер ещё не работал (как после рестарта), поэтому сдачу отмечает сам обход. Хлеб и морковь ванильный житель
+     * подбирает сам ({@code #villager_picks_up}), но у курьера это груз: они уходят на склад до изготовления и записаны
+     * в статистику на курьера. Пшеница — не еда размножения — остаётся у жителя.
+     */
+    @GameTest(structure = ARENA, maxTicks = 400)
+    public void formerCourierHandsBreedingFoodBackBeforeTheNewWork(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        if (level.getDayTime() % 24000 > 11500 - 400 - 300) level.setDayTime(1000);
+        floor(helper);
+        var chest = chest(helper);
+        chest.setItem(0, new ItemStack(Items.OAK_LOG, 1));
+        var worker = citizen(helper, WORKER, Profession.COURIER);
+        var inventory = worker.getInventory();
+        inventory.setItem(0, new ItemStack(Items.BREAD, 6));
+        inventory.setItem(1, new ItemStack(Items.CARROT, 2));
+        inventory.setItem(2, new ItemStack(Items.WHEAT, 3));
+        var player = new SimpleContainer(1);
+        var colony = new Colony(helper, AulConfig.defaults(), village(helper, 8));
+        colony.publish(planks(4));
+        var before = totals(helper, chest, List.of(worker), player);
+
+        var switchedAt = new AtomicInteger(-1);
+        var handoverStage = new AtomicReference<String>();
+        var handedAt = new AtomicInteger(-1);
+        var withdrawnAt = new AtomicInteger(-1);
+        var finished = new AtomicBoolean();
+        for (int tick = 1; tick <= 350; tick++) {
+            int current = tick;
+            helper.runAtTickTime(tick, () -> guard(helper, () -> {
+                if (finished.get()) return;
+                colony.tick(server);
+                if (switchedAt.get() < 0 && CitizenRoles.get(worker).orElse(null) == Profession.CRAFTER) switchedAt.set(current);
+                var stage = colony.stage(worker);
+                if (handoverStage.get() == null && stage.startsWith("HANDOVER")) handoverStage.set(stage);
+                if (handedAt.get() < 0 && count(chest, Items.BREAD) == 6 && count(chest, Items.CARROT) == 2) handedAt.set(current);
+                if (withdrawnAt.get() < 0 && count(chest, Items.OAK_LOG) == 0) withdrawnAt.set(current);
+            }));
+        }
+
+        helper.succeedWhen(() -> checked(helper, () -> {
+            var stage = colony.stage(worker);
+            helper.assertTrue(count(chest, Items.OAK_PLANKS) == 4 && stage.equals("IDLE"),
+                    "Not finished: stage " + stage + ", chest " + contents(chest) + ", carried " + contents(inventory));
+            helper.assertTrue(switchedAt.get() == 40 && !CitizenRoles.pinned(worker),
+                    "The courier without demand takes the crafting order at the first scan: " + switchedAt);
+            helper.assertTrue("HANDOVER courier".equals(handoverStage.get()) && handedAt.get() > switchedAt.get()
+                            && withdrawnAt.get() > handedAt.get(),
+                    "Courier food reaches the warehouse before crafting: stage " + handoverStage + ", handed at " + handedAt
+                            + ", log taken at " + withdrawnAt);
+            helper.assertTrue(contents(inventory).equals(Map.of("minecraft:wheat", 3L)), "Only own wheat stays: " + contents(inventory));
+            helper.assertTrue(worker.getTags().stream().noneMatch(tag -> tag.startsWith("aul_colonies.handover.")), "Tag removed: " + worker.getTags());
+            assertRole(helper, worker, Profession.CRAFTER, "crafter");
+            helper.assertTrue(colony.economy.ledger(colony.village.id()).reservations().isEmpty(), "Reservations released");
+            var delivered = statistics(colony.session, colony.village.id(), true);
+            var withdrawn = statistics(colony.session, colony.village.id(), false);
+            helper.assertTrue(delivered.equals(Map.of("courier minecraft:bread", 6L, "courier minecraft:carrot", 2L,
+                            "crafter minecraft:oak_planks", 4L)) && withdrawn.equals(Map.of("crafter minecraft:oak_log", 1L)),
+                    "Handover is counted for the courier: delivered " + delivered + ", withdrawn " + withdrawn);
+            assertBalanced(helper, before, totals(helper, chest, List.of(worker), player), Map.of(), Map.of());
+            finished.set(true);
+            ModConstants.LOGGER.info("[AUL Colonies test] Courier handover: reassigned at tick {}, '{}', food handed at tick {},"
+                    + " log withdrawn at tick {}, statistics {}", switchedAt.get(), handoverStage.get(), handedAt.get(), withdrawnAt.get(), delivered);
+        }));
+    }
+
+    /**
      * Закреплённая командой роль не меняется: у закреплённого лесоруба нет заказов, но заказ досок забирает менее важный
      * незакреплённый фермер (тоже без заказов). Фермер сначала сдаёт семена, затем делает доски.
      */
@@ -394,6 +463,53 @@ public final class RoleSharingGameTest {
             finished.set(true);
             ModConstants.LOGGER.info("[AUL Colonies test] Pinned lumberjack kept its role; farmer reassigned to crafter at tick {}", switchedAt.get());
             bootstrap.stop(server);
+        }));
+    }
+
+    /**
+     * Порядок спроса: курьер важнее лесоруба и фермера. В деревне из двух работников открыты заказы брёвен и еды, а план
+     * запросов сообщает, что есть кого и чем кормить: на первом обходе менее важный фермер становится курьером, лесоруб
+     * остаётся. Кормить больше некого — курьер становится резервом и возвращается к фермерству только через интервал
+     * защиты от частой смены. Будь курьер последним в списке спроса, в такой деревне его не назначили бы никогда: заказы
+     * добычи по нормам запаса открыты почти всегда. Сигнал кормления подаётся напрямую, как заказы в соседних сценариях;
+     * сам сигнал от плана запросов проверяет {@code CourierGameTest}.
+     */
+    @GameTest(structure = ARENA, maxTicks = 1400)
+    public void courierOutranksGatherersInATwoWorkerVillage(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        floor(helper);
+        var lumberjack = citizen(helper, new BlockPos(20, 1, 22), Profession.LUMBERJACK);
+        var farmer = citizen(helper, new BlockPos(28, 1, 22), Profession.FARMER);
+        var colony = new Colony(helper, AulConfig.defaults(), village(helper, 8));
+        var id = colony.village.id();
+        colony.publish(new WorkOrder("test/logs", Profession.LUMBERJACK, ItemSpec.tag("minecraft:logs"), 28, 200, "", "тест"),
+                new WorkOrder("test/food", Profession.FARMER, NeedPolicy.FOOD_ITEMS, 8, 300, "", "тест"));
+        colony.session.citizens().feedingNeeded(id, true);
+        final int fed = 100;
+        var switches = new ArrayList<Switch>();
+        var role = new AtomicReference<>(Profession.FARMER);
+        var finished = new AtomicBoolean();
+        for (int tick = 1; tick <= 1300; tick++) {
+            int current = tick;
+            helper.runAtTickTime(tick, () -> guard(helper, () -> {
+                if (finished.get()) return;
+                if (current == fed) colony.session.citizens().feedingNeeded(id, false);
+                colony.tick(server);
+                assertRole(helper, lumberjack, Profession.LUMBERJACK, "lumberjack with open log orders at tick " + current);
+                var now = CitizenRoles.get(farmer).orElse(Profession.UNASSIGNED);
+                if (now != role.get()) {
+                    switches.add(new Switch(current, role.get(), now));
+                    role.set(now);
+                }
+            }));
+        }
+        helper.succeedWhen(() -> checked(helper, () -> {
+            helper.assertTrue(switches.equals(List.of(new Switch(40, Profession.FARMER, Profession.COURIER),
+                            new Switch(40 + WorkforcePlanner.REASSIGN_INTERVAL_TICKS, Profession.COURIER, Profession.FARMER))),
+                    "Farmer -> courier at the first scan, back after the interval: " + switches);
+            helper.assertTrue(!CitizenRoles.pinned(farmer) && !CitizenRoles.pinned(lumberjack), "Roles come from the planner");
+            finished.set(true);
+            ModConstants.LOGGER.info("[AUL Colonies test] Courier before gatherers: switches {}, feeding signal off at tick {}", switches, fed);
         }));
     }
 
