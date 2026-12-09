@@ -673,6 +673,10 @@ public final class VillageRoadsGameTest {
         CitizenRoles.setPinned(builder, true);
         // Житель сразу свой: обход сессии соседнего сценария иначе мог присвоить его своей деревне первым.
         CitizenRoles.setHome(builder, from.id());
+        // ИИ — после первого обхода жителей (тик 40): территория радиусом 6, и в общем прогоне строитель однажды ушёл с неё раньше
+        // и работником не стал (найден в полусотне блоков от арены). Работник, раз начав работу, остаётся в учёте.
+        builder.setNoAi(true);
+        helper.runAtTickTime(41, () -> builder.setNoAi(false));
         return new World(bootstrap, session, from, to, builder, chest);
     }
 
