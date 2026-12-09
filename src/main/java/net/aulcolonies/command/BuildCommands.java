@@ -12,6 +12,7 @@ import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.integration.fabric.ConstructionSites;
 import net.aulcolonies.integration.fabric.VillagePlots;
+import net.aulcolonies.integration.fabric.WoodChoice;
 import net.aulcolonies.village.VillageId;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -89,7 +90,8 @@ final class BuildCommands {
         if (level == null) { source.sendFailure(Component.literal("AUL Colonies: измерение поселения недоступно.")); return 0; }
         var id = IdentifierArgument.getId(context, "blueprint").toString();
         var library = BlueprintLibrary.load(source.getServer().getResourceManager());
-        var blueprint = library.blueprints().get(id);
+        // Точный чертёж или его вариант с подстановкой пород (ID вида <чертёж>.wood.spruce.oak).
+        var blueprint = library.find(id);
         if (blueprint == null) {
             var error = library.errors().get(id);
             source.sendFailure(Component.literal("AUL Colonies: чертёж " + id + (error == null ? " не найден." : " отклонён: " + error)));
@@ -115,12 +117,15 @@ final class BuildCommands {
         var level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(center.dimension())));
         if (level == null) { source.sendFailure(Component.literal("AUL Colonies: измерение поселения недоступно.")); return 0; }
         var library = BlueprintLibrary.load(source.getServer().getResourceManager());
-        var blueprint = library.blueprints().get(id);
-        if (blueprint == null) {
+        var base = library.find(id);
+        if (base == null) {
             var error = library.errors().get(id);
             source.sendFailure(Component.literal("AUL Colonies: чертёж " + id + (error == null ? " не найден." : " отклонён: " + error)));
             return 0;
         }
+        // Как план развития: породы, которых у поселения нет, заменяются самой доступной.
+        var wood = WoodChoice.choose(level, village.get(), session.warehouses(), base);
+        var blueprint = wood.blueprint();
         var open = session.citizens().constructions().status(level, village.get().id()).filter(status ->
                 status.state() == ConstructionSites.State.ACTIVE || status.state() == ConstructionSites.State.PAUSED);
         if (open.isPresent()) {
@@ -140,7 +145,8 @@ final class BuildCommands {
         var started = session.citizens().constructions().start(level, village.get(), blueprint, new BlockPos(plot.x(), plot.y(), plot.z()),
                 plot.transform(), economy.get(), session.warehouses());
         String where = "участок " + plot.x() + " " + plot.y() + " " + plot.z() + ", поворот " + plot.transform().turns() * 90
-                + (plot.transform().mirror() ? " с отражением" : "") + (plot.roadSteps() >= 0 ? ", улица в " + plot.roadSteps() + " бл." : ", без прохода к улице");
+                + (plot.transform().mirror() ? " с отражением" : "") + (plot.roadSteps() >= 0 ? ", улица в " + plot.roadSteps() + " бл." : ", без прохода к улице")
+                + (wood.mapping().isEmpty() ? "" : ", порода: " + wood.describe());
         if (!started.started()) { source.sendFailure(Component.literal("AUL Colonies: " + where + ": " + started.message() + ".")); return 0; }
         source.sendSuccess(() -> Component.literal("AUL Colonies: " + where + "; " + started.message() + "."), true);
         return Command.SINGLE_SUCCESS;
