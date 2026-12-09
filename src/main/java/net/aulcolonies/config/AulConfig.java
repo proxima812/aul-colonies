@@ -63,10 +63,11 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
      * Квоты — наибольшее число работников профессии в поселении. Лесорубы и фермеры назначаются до квоты всегда,
      * строитель — только при спросе (открытая стройка или нужда в доме), но не больше {@code buildersPerVillage};
      * ремесленник — только при заказах изготовления на доске, но не больше {@code craftersPerVillage}; курьер — только когда
-     * правило кормления видит, кого кормить, и еда есть на складе, но не больше {@code couriersPerVillage}.
+     * правило кормления видит, кого кормить, и еда есть на складе, но не больше {@code couriersPerVillage}; плавильщик —
+     * только при заказах печи на доске, но не больше {@code smeltersPerVillage}.
      */
     public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
-                           int buildersPerVillage, int craftersPerVillage, int couriersPerVillage) {
+                           int buildersPerVillage, int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage) {
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick) { this(aiEnabled, maxUpdatesPerTick, 1, 1); }
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage) {
             this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, 1);
@@ -78,6 +79,11 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
                         int craftersPerVillage) {
             this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage, 1);
         }
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
+                        int craftersPerVillage, int couriersPerVillage) {
+            this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
+                    couriersPerVillage, 1);
+        }
         public Citizens {
             requireRange(maxUpdatesPerTick, 1, 200, "maxUpdatesPerTick");
             requireRange(lumberjacksPerVillage, 0, 16, "lumberjacksPerVillage");
@@ -85,6 +91,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
             requireRange(buildersPerVillage, 0, 4, "buildersPerVillage");
             requireRange(craftersPerVillage, 0, 4, "craftersPerVillage");
             requireRange(couriersPerVillage, 0, 4, "couriersPerVillage");
+            requireRange(smeltersPerVillage, 0, 4, "smeltersPerVillage");
         }
     }
 

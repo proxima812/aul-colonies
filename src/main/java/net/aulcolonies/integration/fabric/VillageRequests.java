@@ -111,7 +111,8 @@ public final class VillageRequests {
         var aged = aging(village.id()).apply(requests, now);
         var settings = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING);
         // Груз начатых партий ремесленников — запас поселения: он уже взят со склада или изготовлен и вернётся туда.
-        var transit = CraftingWork.inTransit(report.ledger(), now);
+        var transit = new TreeMap<>(CraftingWork.inTransit(report.ledger(), now));
+        SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> transit.merge(item, count, Long::sum));
         var stock = new HashMap<>(VillageEconomy.stockById(report.stock()));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);

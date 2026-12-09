@@ -128,7 +128,10 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, citizens.lumberjacksPerVillage(), citizens.lumberjacksPerVillage()),
                 new WorkforcePlanner.Demand(Profession.FARMER, citizens.farmersPerVillage(), citizens.farmersPerVillage()),
                 new WorkforcePlanner.Demand(Profession.CRAFTER, crafting ? 1 : 0, citizens.craftersPerVillage()),
-                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, citizens.couriersPerVillage()));
+                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, citizens.couriersPerVillage()),
+                // Плавильщик (A27) — когда на доске есть заказы печи поселения.
+                new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,
+                        citizens.smeltersPerVillage()));
     }
 
     public void tick(MinecraftServer server) {
