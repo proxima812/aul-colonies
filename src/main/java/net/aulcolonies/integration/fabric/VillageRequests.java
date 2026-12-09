@@ -150,6 +150,10 @@ public final class VillageRequests {
         if (workshop) workshops.add(village.id());
         else workshops.remove(village.id());
         session.citizens().orders().publish(village.id(), SOURCE, plan.orders());
+        // Торговля с соседями (P9): излишек этой деревни нужен соседней, у которой есть изумруды.
+        if (session.config().citizens().merchantsPerVillage() > 0) {
+            session.citizens().tradeNeeded(village.id(), VillageTrade.find(level, session, economy, village).isPresent());
+        }
         afterPublish(session, village, report.ledger(), plan, now);
         var snapshot = new Snapshot(now, report.population(), plan, aged.bonuses(), transit, unavailable);
         plans.put(village.id(), snapshot);

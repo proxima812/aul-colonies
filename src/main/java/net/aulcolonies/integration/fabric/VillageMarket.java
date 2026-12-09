@@ -133,17 +133,7 @@ public final class VillageMarket implements Merchant {
         var ids = new java.util.HashSet<>(wanted.keySet());
         ids.add(MarketPlan.EMERALD);
         var room = room(container, ids);
-        var surplus = new TreeMap<String, Long>();
-        if (snapshot.isPresent()) {
-            var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, session.get().warehouses()));
-            var allocated = new HashMap<String, Long>();
-            for (var resolution : snapshot.get().plan().requests()) allocate(resolution, allocated);
-            var ledger = economy.get().ledger(village.id());
-            stock.forEach((item, count) -> {
-                long free = count - ledger.reserved(item) - allocated.getOrDefault(item, 0L);
-                if (free > 0) surplus.put(item, free);
-            });
-        }
+        var surplus = surplus(level, economy.get(), session.get().warehouses(), village);
         for (var offer : MarketPlan.plan(wanted, surplus, chest, room, VillageMarket::maxStack, sellMultiplier)) {
             var item = item(offer.item());
             if (item == null) continue;
@@ -154,6 +144,26 @@ public final class VillageMarket implements Merchant {
             offers.add(merchantOffer);
             plan.put(merchantOffer, offer);
         }
+    }
+
+    /**
+     * Излишки поселения: фактический остаток складов минус все резервы и всё, что выделил последний план запросов. Пусто, пока
+     * плана нет. Их продаёт прилавок и везёт соседям торговец.
+     */
+    static java.util.SortedMap<String, Long> surplus(ServerLevel level, VillageEconomy economy, net.aulcolonies.warehouse.WarehouseJournal warehouses,
+                                                   Village village) {
+        var surplus = new TreeMap<String, Long>();
+        var snapshot = economy.requests().plan(village.id());
+        if (snapshot.isEmpty() || !warehouses.writable()) return surplus;
+        var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
+        var allocated = new HashMap<String, Long>();
+        for (var resolution : snapshot.get().plan().requests()) allocate(resolution, allocated);
+        var ledger = economy.ledger(village.id());
+        stock.forEach((item, count) -> {
+            long free = count - ledger.reserved(item) - allocated.getOrDefault(item, 0L);
+            if (free > 0) surplus.put(item, free);
+        });
+        return surplus;
     }
 
     private static void allocate(RequestPlanner.Resolution resolution, Map<String, Long> allocated) {

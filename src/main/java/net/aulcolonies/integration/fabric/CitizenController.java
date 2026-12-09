@@ -60,6 +60,8 @@ public final class CitizenController {
     private final Map<VillageId, Integer> feedingNeeded = new HashMap<>();
     /** Есть тёмные места и факелы для них (план запросов, освещение): спрос на стражника. */
     private final Set<VillageId> lightingNeeded = new HashSet<>();
+    /** Есть сделка с соседней деревней (P9): спрос на торговца. */
+    private final Set<VillageId> tradeNeeded = new HashSet<>();
     /** Тик последнего переназначения по поселениям — защита от дёрганья ролей; только память сессии. */
     private final Map<VillageId, Long> lastReassign = new HashMap<>();
     private long tick;
@@ -114,6 +116,12 @@ public final class CitizenController {
         feedingNeeded(village, needed ? 1 : 0);
     }
 
+    /** План запросов сообщает, есть ли сделка с соседней деревней — нужен ли торговец (P9). */
+    public void tradeNeeded(VillageId village, boolean needed) {
+        if (needed) tradeNeeded.add(village);
+        else tradeNeeded.remove(village);
+    }
+
     /** План запросов сообщает, нужен ли стражник: тёмные места на территории и факелы на складе или в руках. */
     public void lightingNeeded(VillageId village, boolean needed) {
         if (needed) lightingNeeded.add(village);
@@ -152,6 +160,7 @@ public final class CitizenController {
                         worker(quotas.craftersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0), worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,
                         worker(quotas.smeltersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK) : lumberjacks,

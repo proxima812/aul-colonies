@@ -41,6 +41,7 @@ interface CitizenJob {
             case QUARRYMAN -> Optional.of(new QuarryWork(sites, orders));
             case SHEPHERD -> Optional.of(new ShepherdWork(sites, orders));
             case GUARD -> Optional.of(new GuardWork(sites));
+            case MERCHANT -> Optional.of(new MerchantWork(sites));
             default -> Optional.empty();
         };
     }
