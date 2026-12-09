@@ -2,6 +2,8 @@
 
 ## Фактический статус
 
+2026-12-09, Windows. После волны 4 ([журнал](IMPLEMENTATION_LOG.md)): `build`, 248 unit-тестов и 111 обязательных серверных Game Tests (`All 111 required tests passed` на `main` после слияния A23 и A24). Новые сценарии волны: курьер и кормление (`CourierGameTest`), фермер по заказам (`FarmerOrdersGameTest`), старение и груз ремесленника (`RequestAgingGameTest`), совмещение ролей (`RoleSharingGameTest`), сквозная приёмка дома из изготовленных материалов (`EconomyAcceptanceGameTest`), страж изоляции (`GameTestIsolationGameTest`). Известны нестабильные `LumberjackGameTest.harvestsAndDeliversWithoutPlayer` и `keepsPlayerLogHouseTouchingNaturalCrown` (повтор проходит). С 2026-12-09 код волны 5 проверяется сборкой и unit-тестами, игровые проверки отложены в [план проверок](TEST_PLAN.md).
+
 2026-12-08, Windows. После волны 3 (экономика запросов, [журнал](IMPLEMENTATION_LOG.md)) и подключения её частей: `build`, 214 unit-тестов и 85 обязательных серверных Game Tests. Клиентские Game Tests после волны не запускались. Новые сценарии: план запросов с пустой, тестовой и ванильной книгой рецептов (`RequestPlanGameTest`), полный цикл жилья без команд (`HousingCycleGameTest`), ремесленник по настоящим рецептам (`CraftingGameTest`, `RecipeBookGameTest`), лесоруб по заказам (`LumberjackOrdersGameTest`), приоритеты и статистика через рестарт (`PriorityStatisticsGameTest`).
 
 2026-12-05, Windows. 52 unit-теста и 19 обязательных серверных Game Tests. Проверено, что 48 доставленных брёвен появляются в учёте своей пары, а посторонний сундук внутри склада остаётся пустым. Отдельный запуск подтвердил 12 пар и семь контрольных палок в естественной деревне. [Игровой отчёт](VILLAGE_CORE_RUNTIME_REPORT.md).
