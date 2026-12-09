@@ -16,3 +16,17 @@
 - Не копировать исходники и ресурсы сторонних модов, включая прежний Smart Aul.
 - Архитектурные предложения и ещё не реализованные функции явно отделять от работающего кода.
 - Для правок только документации достаточно проверки ссылок, согласованности требований и `git diff --check`.
+
+## Agent skills
+
+### Issue tracker
+
+Задачи — срезы (`### R2 …`) в планах `docs/<AREA>_PLAN.md` со строками `Status:` и `Blocked by:`. См. `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Стандартные пять ролей (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) как значения `Status:`. См. `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` в корне, ADR в `docs/adr/`, реестр `docs/DECISIONS.md`. См. `docs/agents/domain.md`.
