@@ -131,7 +131,10 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.contains(village) ? 1 : 0, citizens.couriersPerVillage()),
                 // Плавильщик (A27) — когда на доске есть заказы печи поселения.
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,
-                        citizens.smeltersPerVillage()));
+                        citizens.smeltersPerVillage()),
+                // Каменотёс (A28) — когда на доске есть заказы карьера: булыжник, песок, гравий, глина.
+                new WorkforcePlanner.Demand(Profession.QUARRYMAN, orders.orders(village, Profession.QUARRYMAN).isEmpty() ? 0 : 1,
+                        citizens.quarrymenPerVillage()));
     }
 
     public void tick(MinecraftServer server) {

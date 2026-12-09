@@ -14,14 +14,16 @@ import java.util.Optional;
  */
 public final class ProducerCatalog {
     /**
-     * Работающие профессии волны 3: лесоруб — брёвна тега {@code minecraft:logs} и саженцы, фермер — культуры и семена,
-     * которые он сажает ({@code FarmerWork}).
+     * Лесоруб — брёвна тега {@code minecraft:logs} и саженцы, фермер — культуры и семена, которые он сажает
+     * ({@code FarmerWork}), каменотёс (A28) — булыжник, песок, гравий и глина из карьера ({@code QuarryWork}).
      */
     public static final ProducerCatalog DEFAULT = new ProducerCatalog(Map.of(
             Profession.LUMBERJACK, List.of(ItemSpec.tag("minecraft:logs"), ItemSpec.tag("minecraft:saplings")),
             Profession.FARMER, List.of(ItemSpec.item("minecraft:wheat"), ItemSpec.item("minecraft:wheat_seeds"),
                     ItemSpec.item("minecraft:carrot"), ItemSpec.item("minecraft:potato"),
-                    ItemSpec.item("minecraft:beetroot"), ItemSpec.item("minecraft:beetroot_seeds"))));
+                    ItemSpec.item("minecraft:beetroot"), ItemSpec.item("minecraft:beetroot_seeds")),
+            Profession.QUARRYMAN, List.of(ItemSpec.item("minecraft:cobblestone"), ItemSpec.item("minecraft:sand"),
+                    ItemSpec.item("minecraft:gravel"), ItemSpec.item("minecraft:clay_ball"))));
 
     private final Map<Profession, List<ItemSpec>> products = new EnumMap<>(Profession.class);
 
