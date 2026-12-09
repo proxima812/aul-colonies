@@ -39,6 +39,14 @@
 
 Неточность в наших документах исправлена: рост населения MineColonies раньше приписывался `CitizenManager` ([PROFESSIONS_PLAN.md](PROFESSIONS_PLAN.md#изученные-решения-minecolonies)).
 
+## Груз в пути — 2026-12-09
+
+Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`: [RequestState.java](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/api/colony/requestsystem/request/RequestState.java) — состояния `CREATED`, `REPORTED`, `ASSIGNING`, `ASSIGNED`, `IN_PROGRESS`, `RESOLVED`, `FOLLOWUP_IN_PROGRESS`, `COMPLETED`, `OVERRULED`, `CANCELLED`, `RECEIVED`, `FINALIZING`, `FAILED`.
+
+Как это устроено: запрос — долгоживущий объект. Пока он `IN_PROGRESS`, исполнитель держит его за собой, и где сейчас предметы — на складе, в руках курьера или у ремесленника — запрос не пересчитывается. Повторного заказа «потерявшихся» предметов не бывает, потому что нужду не пересчитывают по складу.
+
+Что сделали иначе (A25): наш план пересчитывает нужду по фактическим остаткам раз в 100 тиков, поэтому предметы в пути надо добавить к остаткам явно — груз ремесленника считается запасом. А чтобы пересчитанный посреди партии заказ не повторял уже сделанное, вместо состояния запроса у заявления есть номер публикации, с которой оно действует, и ремесленник засчитывает ему только сделанное после неё. Код MineColonies (GPL-3.0) не копировался.
+
 ## Старение запросов — 2026-12-09
 
 Изучен MineColonies `version/main`, коммит `d31c34dce1a7d7397db862f407ac0ac6681cc99d`:
