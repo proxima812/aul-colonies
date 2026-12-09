@@ -127,10 +127,7 @@ final class FarmerWork implements CitizenJob {
             growing = all.isEmpty() ? new HashMap<>() : growing(level, villager, village);
             wanted = wanted(all, villager);
             idle = idle(all, villager);
-            // Семян для открытых заказов нет: план на время отдаст эти культуры игроку (A30).
-            if (idle != null && idle.startsWith("нет семян")) {
-                for (var want : wanted) orders.unavailable(village.id(), want.order().item(), "нет семян", now);
-            }
+            // Фермер не сообщает «не добыть» (A30): без заказов совмещение ролей увело бы его с поля, а семена даёт сбор урожая.
         }
         var plot = mayFarm ? findPlot(level, villager, village) : null;
         if (plot != null) { target = plot; timer = 0; stage = Stage.WALK_TO_FIELD; return; }
