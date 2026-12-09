@@ -96,20 +96,21 @@ final class SettlerWork implements CitizenJob {
     @Override
     public void tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
         var economy = sites.economy();
-        var session = net.aulcolonies.AulColoniesMod.bootstrap().session(level.getServer());
-        if (economy == null || session.isEmpty()) { reason = "экономика сессии не подключена"; return; }
+        // Реестр своей сессии, а не глобального мода: в изолированной сессии (Game Tests) нового поселения в реестре мода нет.
+        var villages = sites.villages();
+        if (economy == null || villages == null) { reason = "экономика сессии не подключена"; return; }
         long now = level.getGameTime();
         if (stage != Stage.RETURN) {
-            var found = target(villager).flatMap(session.get().villages()::find).orElse(null);
+            var found = target(villager).flatMap(villages::find).orElse(null);
             if (found == null || found.state() == VillageState.ABANDONED || now - found.createdAtGameTick() > GIVE_UP_TICKS) {
-                abandon(level, villager, found, session.get().villages());
+                abandon(level, villager, found, villages);
                 return;
             }
             target = found.id();
         }
         if (CitizenJob.offDuty(level, villager)) return;
         blacklist.values().removeIf(until -> until < now);
-        var destination = target == null ? null : session.get().villages().find(target).orElse(null);
+        var destination = target == null ? null : villages.find(target).orElse(null);
         switch (stage) {
             case WAIT -> { if (now >= retryAt) stage = Stage.IDLE; }
             case IDLE -> idle(level, villager, village, warehouses, economy, now);
