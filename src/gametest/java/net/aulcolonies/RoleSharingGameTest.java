@@ -207,9 +207,13 @@ public final class RoleSharingGameTest {
                             && saplingsAt.get() >= handoverAt.get() && craftAt.get() > saplingsAt.get(),
                     "Lumberjack cargo must reach the warehouse before crafting: handover " + handoverStage + " at " + handoverAt
                             + ", saplings at " + saplingsAt + ", crafting at " + craftAt);
-            // Заказы закрыты: остался только заказ еды, которую в этой деревне некому вырастить.
+            // Заказы закрыты: остался только заказ еды, которую в этой деревне некому вырастить. Яблоки из опавшей листвы дуба
+            // (случайный дроп) лесоруб сдаёт на склад, и они уменьшают заказ еды: 12 минус яблоки на складе.
+            long apples = count(chest, Items.APPLE);
+            var food = board.orders(id, Profession.FARMER);
             helper.assertTrue(board.orders(id, Profession.LUMBERJACK).isEmpty() && board.orders(id, Profession.CRAFTER).isEmpty()
-                    && foodOrder(board.orders(id, Profession.FARMER)), "Only the food order remains: " + board.orders(id));
+                    && food.size() == 1 && food.getFirst().item().equals(NeedPolicy.FOOD_ITEMS) && food.getFirst().count() == 12 - apples,
+                    "Only the food order remains (" + apples + " apples on the stock): " + board.orders(id));
             helper.assertTrue(economy.ledger(id).reservations().isEmpty(), "Reservations released: " + economy.ledger(id).reservations());
             helper.assertTrue(count(chest, Items.OAK_PLANKS) == 16 && count(chest, Items.OAK_LOG) == 1 && count(chest, Items.SPRUCE_LOG) == 5
                     && count(chest, Items.BIRCH_LOG) == 23, "Chest: " + contents(chest));
