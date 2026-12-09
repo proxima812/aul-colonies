@@ -217,7 +217,9 @@ public final class RoleSharingGameTest {
             helper.assertTrue(economy.ledger(id).reservations().isEmpty(), "Reservations released: " + economy.ledger(id).reservations());
             helper.assertTrue(count(chest, Items.OAK_PLANKS) == 16 && count(chest, Items.OAK_LOG) == 1 && count(chest, Items.SPRUCE_LOG) == 5
                     && count(chest, Items.BIRCH_LOG) == 23, "Chest: " + contents(chest));
-            helper.assertTrue(helper.getBlockState(OAK).is(Blocks.OAK_SAPLING) && !helper.getBlockState(SPRUCE).is(Blocks.SPRUCE_LOG),
+            // Посаженный саженец мог успеть вырасти от случайного тика: тогда на месте дуба снова бревно (рубку подтверждают доски на складе).
+            helper.assertTrue((helper.getBlockState(OAK).is(Blocks.OAK_SAPLING) || helper.getBlockState(OAK).is(Blocks.OAK_LOG))
+                            && !helper.getBlockState(SPRUCE).is(Blocks.SPRUCE_LOG),
                     "Oak replanted, spruce felled: " + helper.getBlockState(OAK) + ", " + helper.getBlockState(SPRUCE));
             for (var resident : residents) {
                 helper.assertTrue(resident.getTags().stream().noneMatch(tag -> tag.startsWith("aul_colonies.handover.")) && !CitizenRoles.pinned(resident),

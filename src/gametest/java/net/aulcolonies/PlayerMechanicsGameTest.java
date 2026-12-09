@@ -430,6 +430,40 @@ public final class PlayerMechanicsGameTest {
         });
     }
 
+    /**
+     * Работа на стройке на языке клиента: строка над хотбаром после блока чертежа и сообщение о репутации на 16-м блоке —
+     * игроку {@code en_us} без кириллицы, игроку {@code ru_ru} по-русски.
+     */
+    @GameTest(structure = ARENA, environment = REALM, maxTicks = 100)
+    public void constructionWorkMessagesFollowTheClientLanguage(GameTestHelper helper) {
+        var scene = new Scene(helper, 100);
+        scene.chest(SITE_CHEST);
+        var english = CapturingPlayer.joined(scene.level, "Ann", "en_us");
+        var russian = CapturingPlayer.joined(scene.level, "Boris", "ru_ru");
+        scene.at(5, () -> {
+            try {
+                stand(scene, english, new BlockPos(24, 1, 30));
+                stand(scene, russian, new BlockPos(24, 1, 30));
+                scene.openSite();
+                var cells = cobbleCells();
+                english.take();
+                russian.take();
+                for (int i = 0; i < 16; i++) scene.placeCobble(english, cells.get(i));
+                for (int i = 16; i < 20; i++) scene.placeCobble(russian, cells.get(i));
+                var en = english.take();
+                var ru = russian.take();
+                helper.assertTrue(en.stream().anyMatch(line -> line.endsWith(": construction blocks 1; wages at the warehouse counter")) && en.size() >= 16
+                        && en.stream().noneMatch(PlayerMechanicsGameTest::cyrillic), "English construction messages: " + en);
+                helper.assertTrue(ru.stream().anyMatch(line -> line.endsWith(": блоков на стройке 1; плата — у прилавка склада")), "Russian construction messages: " + ru);
+                ModConstants.LOGGER.info("[AUL Colonies test] Construction work messages: first '{}', 16th '{}'", en.getFirst(), en.getLast());
+            } finally {
+                english.leave();
+                russian.leave();
+            }
+            scene.pass();
+        });
+    }
+
     private static boolean cyrillic(String text) {
         return text.chars().anyMatch(c -> Character.UnicodeBlock.of(c) == Character.UnicodeBlock.CYRILLIC);
     }
