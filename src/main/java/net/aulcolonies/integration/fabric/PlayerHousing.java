@@ -160,6 +160,23 @@ public final class PlayerHousing {
 
     static long day(long gameTime) { return gameTime / 24000; }
 
+    /** Испорченный тег метки не должен ронять тик сервера: такие значения пропускаются. */
+    private static java.util.UUID uuid(String value) {
+        try {
+            return java.util.UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static long number(String value, long fallback) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
     /** Налог с домов онлайн-игроков в загруженных деревнях: раз в {@link #TAX_DAYS} дней; долг больше дня — дом уходит деревне. */
     private static void taxes(ModBootstrap bootstrap, MinecraftServer server) {
         var session = bootstrap.session(server);
@@ -172,10 +189,12 @@ public final class PlayerHousing {
             for (var building : BuildingMarkers.of(level, village)) {
                 var owner = owner(building);
                 if (owner.isEmpty()) continue;
-                var player = server.getPlayerList().getPlayer(java.util.UUID.fromString(owner.get()));
+                var ownerId = uuid(owner.get());
+                var player = ownerId == null ? null : server.getPlayerList().getPlayer(ownerId);
                 if (player == null) continue;
                 var marker = building.marker();
-                long paid = marker.getTags().stream().filter(tag -> tag.startsWith(PAID)).mapToLong(tag -> Long.parseLong(tag.substring(PAID.length()))).max().orElse(today);
+                long paid = marker.getTags().stream().filter(tag -> tag.startsWith(PAID)).mapToLong(tag -> number(tag.substring(PAID.length()), today))
+                        .max().orElse(today);
                 if (today - paid < TAX_DAYS) continue;
                 if (residents < 0) residents = CitizenController.residents(level, village).size();
                 var library = BlueprintLibrary.load(server.getResourceManager());
