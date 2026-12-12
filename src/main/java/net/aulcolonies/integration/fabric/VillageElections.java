@@ -428,26 +428,37 @@ public final class VillageElections {
     /**
      * Отмечает присутствие мэра-игрока: если он сейчас на сервере, днём последнего присутствия становится сегодняшний; если
      * дня ещё нет (мир до G10), отсчёт начинается сегодня. Вернувшийся после отсутствия мэр снова распоряжается сам — игроки
-     * на территории получают сообщение. Вызывается каждые {@link VillageGovernance#CHECK_TICKS} тиков для деревень с
-     * загруженной территорией и из {@code /aul mayor}; чанк центра не загружен — ничего не меняется. В городе — для мэров-игроков
-     * всех участков (G13).
+     * на территории получают сообщение. Вызывается из {@code /aul mayor}; чанк центра не загружен — ничего не меняется. В
+     * городе — для мэров-игроков всех участков (G13).
      */
     public static void presence(ServerLevel level, Village village) {
-        var chunk = chunk(level, village);
-        if (chunk == null) return;
-        for (var seat : seats(level, village)) presence(level, village, chunk, seat);
+        presence(level, village, id -> -1L);
     }
 
-    private static void presence(ServerLevel level, Village village, LevelChunk chunk, Seat seat) {
+    /**
+     * {@link #presence(ServerLevel, Village)} с днём, когда игрок последний раз был на сервере ({@code lastOnline}, −1 —
+     * не был с запуска сервера): присутствие — «появлялся на сервере», а не «был на территории», поэтому мэр, заходивший
+     * только вдали от деревни, не становится отсутствующим. Вызывается каждые {@link VillageGovernance#CHECK_TICKS} тиков
+     * для деревень с загруженным центром.
+     */
+    static void presence(ServerLevel level, Village village, java.util.function.ToLongFunction<UUID> lastOnline) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return;
+        for (var seat : seats(level, village)) presence(level, village, chunk, seat, lastOnline);
+    }
+
+    private static void presence(ServerLevel level, Village village, LevelChunk chunk, Seat seat, java.util.function.ToLongFunction<UUID> lastOnline) {
         var data = get(chunk, seat);
         if (data == null || data.mayor().isEmpty()) return;
         long today = level.getGameTime() / VillageGovernance.DAY_TICKS;
         var mayor = data.mayor().get();
         boolean online = level.getServer().getPlayerList().getPlayer(mayor.id()) != null;
-        if (!online && data.seen().isPresent()) return;
-        if (data.seen().filter(day -> day == today).isPresent()) return;
+        long last = online ? today : Math.min(today, lastOnline.applyAsLong(mayor.id()));
+        if (last < 0 && data.seen().isPresent()) return;
+        long day = last < 0 ? today : last;
+        if (data.seen().filter(seen -> seen >= day).isPresent()) return;
         boolean returned = online && data.absent(today);
-        set(chunk, seat, data.withSeen(Optional.of(today)));
+        set(chunk, seat, data.withSeen(Optional.of(day)));
         if (!returned) return;
         ModConstants.LOGGER.info("[AUL Colonies] Village {}: player mayor {} is back after {} days, the deputy no longer acts",
                 logged(village, seat), mayor.id(), data.absentDays(today));
