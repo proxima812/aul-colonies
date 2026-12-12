@@ -118,6 +118,8 @@ public final class VillageMigration {
             if (other.id().equals(village.id()) || other.state() != VillageState.ACTIVE || !other.center().dimension().equals(dimension)) continue;
             long dx = other.center().x() - village.center().x(), dz = other.center().z() - village.center().z();
             if (dx * dx + dz * dz > (long) DONOR_REACH * DONOR_REACH) continue;
+            // G17: между враждующими фракциями жители не переселяются.
+            if (!net.aulcolonies.governance.Diplomacy.migrates(VillageStates.read(level.getServer()).status(other.id().value(), village.id().value()))) continue;
             var plan = development.plan(other.id()).filter(last -> last.input().territoryLoaded());
             if (plan.isEmpty()) continue;
             var residents = CitizenController.residents(level, other);

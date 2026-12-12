@@ -2,6 +2,7 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.MarketPlan;
+import net.aulcolonies.governance.Diplomacy;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageState;
 import net.minecraft.server.level.ServerLevel;
@@ -13,6 +14,8 @@ import java.util.Optional;
  * активная, в том же измерении, центр не дальше {@link #REACH} блоков. Цена — как у прилавка, когда деревня покупает у
  * игрока (четверть стопки за изумруд), и платится изумрудами из склада покупателя; без изумрудов у покупателя сделки нет.
  * Заказы перевозки раиса (G15) идут раньше сделок: поселение государства в любой дали того же измерения, без оплаты.
+ * Отношения фракций (G17) меняют цену ({@link Diplomacy#price}): союз — на четверть дешевле, напряжённость — в полтора раза
+ * дороже, вражда — сделки нет.
  */
 final class VillageTrade {
     static final int REACH = 160;
@@ -46,6 +49,9 @@ final class VillageTrade {
             long treasury = VillageEconomy.stockById(WarehouseStock.read(level, buyer, session.warehouses())).getOrDefault(MarketPlan.EMERALD, 0L)
                     - economy.ledger(buyer.id()).reserved(MarketPlan.EMERALD);
             if (treasury <= 0) continue;
+            // G17: вражда — сделок нет; союз дешевле, напряжённость дороже (Diplomacy.price).
+            var status = VillageStates.read(level.getServer()).status(seller.id().value(), buyer.id().value());
+            if (!Diplomacy.trades(status)) continue;
             for (var wanted : plan.get().plan().player().entrySet()) {
                 var item = wanted.getKey();
                 if (item.startsWith("#") || item.startsWith("@") || item.equals(MarketPlan.EMERALD)) continue;
@@ -53,10 +59,10 @@ final class VillageTrade {
                 if (available <= 0) continue;
                 int batch = MarketPlan.buyBatch(VillageMarket.maxStack(item));
                 long count = Math.min(Math.min(available, wanted.getValue()), MAX_LOAD);
-                int price = (int) Math.max(1, count / batch);
+                int price = Diplomacy.price(count, batch, status);
                 if (price > treasury) {
                     price = (int) treasury;
-                    count = Math.min(count, (long) price * batch);
+                    while (count > 0 && Diplomacy.price(count, batch, status) > price) count--;
                 }
                 if (count <= 0) continue;
                 if (best == null || count > best.count()) best = new Deal(buyer, item, (int) count, price);

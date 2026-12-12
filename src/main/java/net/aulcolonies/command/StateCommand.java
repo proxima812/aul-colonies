@@ -4,6 +4,8 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.governance.Relation;
+import net.aulcolonies.integration.fabric.VillageDiplomacy;
 import net.aulcolonies.integration.fabric.VillageFactions;
 import net.aulcolonies.integration.fabric.VillageGovernance;
 import net.aulcolonies.integration.fabric.VillageStates;
@@ -25,6 +27,10 @@ import java.util.UUID;
  *
  * <p>Фракции (G16): {@code /aul faction} — фракция деревни, где стоит игрок; {@code /aul faction name [имя]} — имя фракции от
  * раиса-игрока государства, мэра-игрока одиночной деревни или оператора (без имени — имя по столице или деревне).
+ *
+ * <p>Дипломатия (G17): {@code /aul faction relations} — отношения фракции с оценкой, событиями и объяснением;
+ * {@code /aul faction ally|peace|hostile <деревня>} — союз, мир (или разрыв союза) и вражда с фракцией названного поселения
+ * от главы-игрока; оператор ставит статус без согласия сторон.
  */
 final class StateCommand {
     private StateCommand() {}
@@ -55,7 +61,25 @@ final class StateCommand {
                         .then(Commands.argument("name", StringArgumentType.greedyString())
                                 .executes(context -> VillageFactions.rename(context.getSource().getPlayerOrException(), bootstrap,
                                         StringArgumentType.getString(context, "name"),
-                                        context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)))));
+                                        context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)))))
+                .then(Commands.literal("relations")
+                        .executes(context -> VillageDiplomacy.relations(context.getSource().getPlayerOrException(), bootstrap)))
+                .then(diplomacy(bootstrap, "ally", Relation.Status.ALLIANCE))
+                .then(diplomacy(bootstrap, "peace", Relation.Status.PEACE))
+                .then(diplomacy(bootstrap, "hostile", Relation.Status.HOSTILITY));
+    }
+
+    /** G17: {@code /aul faction ally|peace|hostile [деревня]} — решение главы-игрока или оператора. */
+    private static LiteralArgumentBuilder<CommandSourceStack> diplomacy(ModBootstrap bootstrap, String name, Relation.Status wanted) {
+        return Commands.literal(name)
+                .executes(context -> VillageDiplomacy.declare(context.getSource().getPlayerOrException(), bootstrap, null, wanted,
+                        context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)))
+                .then(Commands.argument("village", StringArgumentType.greedyString())
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                VillageDiplomacy.targets(context.getSource().getPlayerOrException(), bootstrap), builder))
+                        .executes(context -> VillageDiplomacy.declare(context.getSource().getPlayerOrException(), bootstrap,
+                                StringArgumentType.getString(context, "village"), wanted,
+                                context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))));
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> operator(ModBootstrap bootstrap) {
