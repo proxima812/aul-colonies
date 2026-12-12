@@ -7,6 +7,7 @@ import net.aulcolonies.construction.HousingRule;
 import net.aulcolonies.construction.PlotPlanner;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
+import net.aulcolonies.governance.Council;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageState;
@@ -110,6 +111,15 @@ public final class VillageDevelopment {
         var repair = loaded && decision == HousingRule.Decision.ENOUGH_BEDS ? damaged(server, level, economy, village) : null;
         boolean available = loaded && decision == HousingRule.Decision.ENOUGH_BEDS && repair == null && open.isEmpty();
         boolean warehouse = available && needsWarehouse(level, session, village);
+        // G14: в городе склад, мастерскую и лесопилку выбирает совет мэров участков; у деревни — порядок плана, как раньше.
+        // Совет собирается, только когда проект действительно начинается: жилья хватает, ремонта и открытой стройки нет.
+        var council = available ? council(economy, village, warehouse, workshop, sawmill) : Optional.<Council.Result>empty();
+        if (council.isPresent()) {
+            var chosen = council.get().project();
+            warehouse = chosen == Council.Project.WAREHOUSE;
+            workshop = chosen == Council.Project.WORKSHOP;
+            sawmill = chosen == Council.Project.SAWMILL;
+        }
         boolean road = available && !warehouse && !workshop && !sawmill
                 && constructions.roads().update(level, session, village);
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
@@ -143,10 +153,28 @@ public final class VillageDevelopment {
                     : "строителя назначит планировщик рабочей силы; стройка начнётся на следующей проверке";
             default -> "";
         };
+        if (council.isPresent()) detail = Council.describe(council.get()) + (detail.isEmpty() ? "" : "; " + detail);
         if (!quarry.isEmpty()) detail = detail.isEmpty() ? quarry : detail + "; " + quarry;
         var plan = new Plan(level == null ? 0 : level.getGameTime(), input, decision, detail);
         plans.put(village.id(), plan);
         return plan;
+    }
+
+    /**
+     * Совет мэров города (G14): голосуют мэры участков из последнего решения дня ({@link VillageGovernance.Report#districts}).
+     * Пусто у деревни (участков нет — проект по порядку плана, как до G14) и когда выбирать не из чего.
+     */
+    private static Optional<Council.Result> council(VillageEconomy economy, Village village, boolean warehouse, boolean workshop,
+                                                    boolean sawmill) {
+        var districts = economy.governance().report(village.id()).map(VillageGovernance.Report::districts).orElse(java.util.List.of());
+        if (districts.isEmpty()) return Optional.empty();
+        var candidates = new java.util.ArrayList<Council.Project>();
+        if (warehouse) candidates.add(Council.Project.WAREHOUSE);
+        if (workshop) candidates.add(Council.Project.WORKSHOP);
+        if (sawmill) candidates.add(Council.Project.SAWMILL);
+        var members = districts.stream().filter(entry -> entry.mayor().isPresent())
+                .map(entry -> new Council.Member(entry.seat().district(), entry.seat().bell(), entry.mayor().get())).toList();
+        return Council.decide(candidates, members);
     }
 
     /** Новый карьер (R10), если он нужен; пояснение для {@code /aul village plan} или пустая строка. */
