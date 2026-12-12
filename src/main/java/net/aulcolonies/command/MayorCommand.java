@@ -27,8 +27,8 @@ import java.util.Locale;
 import java.util.stream.Collectors;
 
 /**
- * Полномочия игрока-мэра (G4): {@code /aul mayor}, {@code /aul mayor priority [категория значение|reset]} и
- * {@code /aul mayor plan}. Команда доступна всем без прав оператора, но работает только для игрока, избранного мэром деревни
+ * Полномочия игрока-мэра (G4): {@code /aul mayor}, {@code /aul mayor priority [категория значение|reset]},
+ * {@code /aul mayor plan} и приём и исключение игроков {@code /aul mayor members ...} (G11, {@link MembersCommand}). Команда доступна всем без прав оператора, но работает только для игрока, избранного мэром деревни
  * ({@link OfficePowers}), и только на территории этой деревни: чужой деревней управлять нельзя. Приоритеты хранятся в тех же
  * {@code VillagePriorities}, что и у {@code /aul village priority}: переопределения мэра-игрока имеют силу переопределений
  * игрока, а поправки NPC-заместителя ({@code MayorPolicy}) по-прежнему добавляются сверху. Сообщения на языке игрока.
@@ -48,7 +48,12 @@ final class MayorCommand {
         return Commands.literal("mayor")
                 .executes(context -> status(context.getSource(), bootstrap))
                 .then(priority)
-                .then(Commands.literal("plan").executes(context -> plan(context.getSource(), bootstrap)));
+                .then(Commands.literal("plan").executes(context -> plan(context.getSource(), bootstrap)))
+                .then(MembersCommand.node("/aul mayor members", false, (source, village) -> {
+                    var office = office(source, bootstrap, OfficePowers.Power.MEMBERS);
+                    return office == null ? null : new MembersCommand.Target(office.session(), office.level(), office.village(),
+                            java.util.Optional.of(office.player().getUUID()), "Mayor " + office.player().getUUID());
+                }));
     }
 
     /** Деревня под ногами игрока, в которой он мэр; при отказе игроку уже сказано, почему. */
@@ -102,6 +107,8 @@ final class MayorCommand {
                         + "> — set; /aul mayor priority reset — reset");
         tell(player, ChatFormatting.WHITE, "• /aul mayor plan — последнее решение плана развития",
                 "• /aul mayor plan — the latest development plan decision");
+        tell(player, ChatFormatting.WHITE, "• /aul mayor members — члены и заявки; mode open|application — режим вступления; accept|reject <игрок> — заявка; exclude <игрок> — исключить",
+                "• /aul mayor members — members and applications; mode open|application — admission mode; accept|reject <player> — an application; exclude <player> — expel");
         tell(player, ChatFormatting.GRAY, "Ваши приоритеты — как у оператора; поправки заместителя-жителя добавляются сверху.",
                 "Your priorities work like an operator's; the resident deputy's adjustments are added on top.");
         return Command.SINGLE_SUCCESS;

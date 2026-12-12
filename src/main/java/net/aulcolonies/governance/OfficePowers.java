@@ -17,7 +17,9 @@ public final class OfficePowers {
         /** Смотреть, менять и сбрасывать приоритеты категорий (те же правила и хранение, что у оператора). */
         PRIORITIES,
         /** Смотреть последнее решение плана развития. */
-        PLAN
+        PLAN,
+        /** Режим вступления, приём и отклонение заявок, исключение членов (G11). */
+        MEMBERS
     }
 
     private static final Set<Power> MAYOR = EnumSet.allOf(Power.class);
