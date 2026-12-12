@@ -543,10 +543,7 @@ final class CombatWork implements CitizenJob {
 
     /** Сущность внутри территории или не дальше {@code extra} блоков за её краем. */
     private static boolean within(Village village, LivingEntity entity, int extra) {
-        long dx = (long) village.center().x() - entity.getBlockX();
-        long dz = (long) village.center().z() - entity.getBlockZ();
-        long radius = (long) village.radius() + extra;
-        return dx * dx + dz * dz <= radius * radius;
+        return VillageProtection.within(village, entity.getBlockX(), entity.getBlockZ(), extra);
     }
 
     /**

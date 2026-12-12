@@ -25,6 +25,18 @@ import java.util.Optional;
 public final class VillageProtection {
     private VillageProtection() {}
 
+    /**
+     * Точка ({@code x}, {@code z}) внутри горизонтального круга территории {@code village} или не дальше {@code extra} блоков
+     * за его краем (то же правило круга, что у {@code VillageManager.findContaining}). Состояние деревни не проверяется —
+     * это геометрия для работ жителей, боя и лошадей; охрану ACTIVE-деревни даёт {@link #guardingVillage}.
+     */
+    public static boolean within(Village village, int x, int z, int extra) {
+        long dx = (long) village.center().x() - x;
+        long dz = (long) village.center().z() - z;
+        long radius = (long) village.radius() + extra;
+        return dx * dx + dz * dz <= radius * radius;
+    }
+
     /** Деревня, чья загруженная территория содержит позицию; пусто, если мод выключен или сессии нет. */
     public static Optional<Village> guardingVillage(ServerLevel level, BlockPos pos) {
         var session = session(level);
