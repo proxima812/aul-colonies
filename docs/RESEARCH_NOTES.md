@@ -441,6 +441,12 @@ R10 (2026-12-12). В MineColonies каменотёс ([EntityAIQuarrier](https:/
 
 В локальном байткоде 1.21.11 `Villager` после обновления торговли есть регенерация I на 200 тиков. Не заменяем действующий эффект. В [EntityAIWorkHealer](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkHealer.java) выбор пациента учитывает здоровье и расположение. В собственной реализации ограничили помощь территорией и фактическим наличием золотого яблока. Моделируем лечебный эффект без поглощения урона.
 
+### Алхимик (M6, 2026-12-12)
+
+Изучены [EntityAIWorkAlchemist](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/crafting/EntityAIWorkAlchemist.java) и [BuildingAlchemist](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingAlchemist.java) ветки `version/main` (коммит не сверялся). В MineColonies стойки регистрируются из блоков здания, а число одновременно используемых стоек растёт с навыком. Рабочий закладывает бутылки в клетки 0–2, затем ингредиент — только при топливе и без идущей варки. Огненный порошок запрашивается отдельно и докладывается в клетку топлива. Готовность: время варки вышло, ингредиент израсходован, в бутылочных клетках есть результат. Рецепты идут через общую систему рецептов колонии; бутылки рабочий сам не набирает.
+
+Взято как идея: закладка «бутылки → ингредиент», готовность по пустой клетке ингредиента, порошок только в пустую клетку топлива, отказ от сломанной стойки. Отличия AUL Colonies: стойка — любая на территории (и ставится со склада у печи мастерской), рецепты проверяются по `PotionBrewing` сервера, бутылки алхимик наполняет у источника воды, а время варки не читается из стойки (поле закрыто) — его заменяют сверка зелий в бутылках и срок этапа. Ускорения варки навыком нет. Код не переносился.
+
 ### Животновод
 
 В [EntityAIWorkChickenHerder](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/production/herders/EntityAIWorkChickenHerder.java) специализация кур отделена от общего поведения животновода. Для трёх видов AUL Colonies использует единую задачу с выбором корма по типу сущности. Склад и движение остаются общими с другими профессиями.

@@ -145,7 +145,8 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
-| Healer | helps injured adult villagers | golden apples from storage |
+| Healer | helps injured adult villagers | golden apples or healing potions from storage |
+| Alchemist | brews healing, strength, fire resistance and regeneration potions on a brewing stand and stores them | a brewing stand in the village or in storage (it gets placed next to a workshop furnace), a water source near the stand; glass bottles, nether wart, blaze powder and ingredients — the village asks for what is missing |
 | Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
 | Scout | walks the surroundings up to 224 blocks from the centre and records forest, sand, stone, water and flat ground; the best sites for a new settlement appear in the bell summary | a village of 6 or more villagers; walks only where the terrain is already loaded |
 | Unassigned | a villager with no work yet | — |

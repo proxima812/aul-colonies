@@ -96,6 +96,17 @@ public final class NeedPolicy {
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /**
+     * Норма входа варки зелий (M6): {@code need:alchemy/<предмет>}, точный предмет, приоритет категории стройки. Адский
+     * нарост и стержень ифрита не изготавливаются — их план запросов просит у игрока.
+     */
+    public static Request alchemy(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Alchemy norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "alchemy/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма запаса факелов для освещения: {@code count} штук, приоритет категории стройки. */
     public static Request lighting(long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");

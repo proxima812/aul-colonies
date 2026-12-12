@@ -153,6 +153,11 @@ public final class VillageRequests {
         requests.addAll(tools(level, village, report, priorities, unavailable,
                 !economy.construction(village.id()).isEmpty() || !session.citizens().housed(village.id()),
                 session.citizens().constructions().roads()));
+        // Алхимия (M6): зелья склада по виду, нормы входов варки (нехватку покажет план запросов) и спрос на алхимика.
+        var potions = AlchemistWork.potions(level, village, session.warehouses());
+        var alchemy = AlchemistWork.survey(level, village, VillageEconomy.stockById(report.stock()), potions, report.ledger());
+        session.citizens().alchemistNeeded(village.id(), alchemy.workable());
+        alchemy.norms().forEach((item, count) -> requests.add(NeedPolicy.alchemy(item, count, priorities)));
         var aged = aging(village.id()).apply(requests, now);
         // Рецепты печи — только если на территории есть печь (A31); иначе плавка недоступна, и план её не заказывает.
         int furnaces = SmelterWork.furnaceCount(level, village);
@@ -172,7 +177,8 @@ public final class VillageRequests {
         var stock = new HashMap<>(VillageEconomy.stockById(report.stock()));
         session.citizens().mineNeeded(village.id(), MinerWork.find(level, village) != null);
         long apples = stock.getOrDefault("minecraft:golden_apple", 0L);
-        session.citizens().healerNeeded(village.id(), HealerWork.needed(residents, apples));
+        long healing = potions.getOrDefault(HealerWork.HEALING_POTION, 0L);
+        session.citizens().healerNeeded(village.id(), HealerWork.needed(residents, apples, healing));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).
@@ -259,7 +265,7 @@ public final class VillageRequests {
 
     /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец, переселенец, колокол. */
     private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX,
-            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX, BellWork.OWNER_PREFIX, JobSupply.OWNER);
+            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX, BellWork.OWNER_PREFIX, JobSupply.OWNER, AlchemistWork.OWNER_PREFIX);
 
     /**
      * Резервы жителей, которых нет среди живых загруженных (смерть, выгрузка, рестарт): снимаются, как сиротские резервы
