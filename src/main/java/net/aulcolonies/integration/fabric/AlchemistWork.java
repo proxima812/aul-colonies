@@ -43,11 +43,13 @@ import java.util.function.Predicate;
  * ({@link #TARGET}), для которого на складе есть входы, и свободную стойку на территории → зарезервировать входы
  * {@code task:brew:<UUID>} → забрать со склада ({@link WarehouseWithdrawal}) → набрать воды в три пустые бутылки у
  * источника воды рядом со стойкой → заложить бутылки, адский нарост и огненный порошок (топливо, если клетка топлива
- * пуста) → дождаться ванильной варки неуклюжего зелья → заложить ингредиент эффекта → дождаться зелья → забрать
- * результат и сдать на склад ({@link WarehouseDelivery}).
+ * пуста) → дождаться ванильной варки неуклюжего зелья → заложить ингредиент эффекта → дождаться зелья → (для зелий
+ * из нескольких шагов — следующий ингредиент и снова ожидание) → забрать результат и сдать на склад
+ * ({@link WarehouseDelivery}).
  *
  * <p>Рецепты — ванильные: каждое зелье {@link #BREWS} проверяется по {@link PotionBrewing} сервера (вода + адский нарост
- * → неуклюжее, неуклюжее + ингредиент → зелье); рецепт, которого на сервере нет, пропускается. Стойка — обычная
+ * → неуклюжее, затем ингредиенты по шагам; взрывное зелье для мага (M7) — последним шагом порох, вред — из лечения
+ * приготовленным паучьим глазом); рецепт, которого на сервере нет, пропускается. Стойка — обычная
  * {@code minecraft:brewing_stand} на территории в загруженном чанке, бутылочные клетки и клетка ингредиента которой пусты;
  * в клетке топлива может лежать огненный порошок. Нет стойки на территории, а на складе есть — алхимик ставит её рядом с
  * печью мастерской. Работает днём; стойка варит и ночью. Захват стойки и груз живут только в памяти. Серверный поток.
@@ -62,6 +64,8 @@ final class AlchemistWork implements CitizenJob {
     static final String BOTTLE = "minecraft:glass_bottle";
     static final String WART = "minecraft:nether_wart";
     static final String POWDER = "minecraft:blaze_powder";
+    /** Приставка учёта взрывных зелий ({@link #potions}): {@code splash:minecraft:healing}. */
+    static final String SPLASH = "splash:";
     private static final int SEARCH_TICKS = 100;
     private static final int RETRY_TICKS = 100;
     private static final int CHECK_TICKS = 20;
@@ -74,17 +78,52 @@ final class AlchemistWork implements CitizenJob {
     private static final int WATER_REACH = 12;
     private static final int WATER_HEIGHT = 4;
 
-    /** Зелье: ключ для сообщений и норм, зелье игры и ингредиент эффекта, добавляемый к неуклюжему зелью. */
-    record Brew(String key, Holder<Potion> potion, Item ingredient) {
-        String ingredientId() { return itemId(ingredient); }
+    /**
+     * Зелье: ключ для сообщений и норм, зелье игры, ингредиенты, добавляемые по шагам к неуклюжему зелью, и бутылка
+     * результата ({@code minecraft:potion} или взрывная {@code minecraft:splash_potion}).
+     */
+    record Brew(String key, Holder<Potion> potion, List<Item> ingredients, Item bottle) {
+        Brew(String key, Holder<Potion> potion, Item ingredient) { this(key, potion, List.of(ingredient), Items.POTION); }
+
+        /** Взрывное зелье (M7): шаги обычного зелья, затем порох. */
+        static Brew splash(String key, Holder<Potion> potion, Item... steps) {
+            var ingredients = new ArrayList<>(List.of(steps));
+            ingredients.add(Items.GUNPOWDER);
+            return new Brew(key, potion, List.copyOf(ingredients), Items.SPLASH_POTION);
+        }
+
+        /** Ключ учёта зелий склада ({@link #potions}). */
+        String stockKey() { return (bottle == Items.SPLASH_POTION ? SPLASH : "") + potionId(potion); }
+
+        /** Ингредиенты шагов по ID с числом. */
+        SortedMap<String, Long> inputs() {
+            var result = new TreeMap<String, Long>();
+            for (var item : ingredients) result.merge(itemId(item), 1L, Long::sum);
+            return result;
+        }
+
+        long uses(Item item) { return ingredients.stream().filter(item::equals).count(); }
+
+        /** Ожидаемые бутылки после шага: {@code 0} — неуклюжее зелье, {@code i + 1} — после ингредиента {@code i}. */
+        ItemStack expected(PotionBrewing brewing, int steps) {
+            var stack = brewing.mix(new ItemStack(Items.NETHER_WART), PotionContents.createItemStack(Items.POTION, Potions.WATER));
+            for (int i = 0; i < steps; i++) stack = brewing.mix(new ItemStack(ingredients.get(i)), stack);
+            return stack;
+        }
     }
 
-    /** Зелья алхимика в порядке важности: лечение первым — его использует лекарь. */
+    /**
+     * Зелья алхимика в порядке важности: лечение первым — его использует лекарь; взрывные для мага (M7) — после обычных,
+     * чтобы порох и паучий глаз не задерживали их.
+     */
     static final List<Brew> BREWS = List.of(
             new Brew("healing", Potions.HEALING, Items.GLISTERING_MELON_SLICE),
             new Brew("strength", Potions.STRENGTH, Items.BLAZE_POWDER),
             new Brew("fire_resistance", Potions.FIRE_RESISTANCE, Items.MAGMA_CREAM),
-            new Brew("regeneration", Potions.REGENERATION, Items.GHAST_TEAR));
+            new Brew("regeneration", Potions.REGENERATION, Items.GHAST_TEAR),
+            Brew.splash("splash_healing", Potions.HEALING, Items.GLISTERING_MELON_SLICE),
+            Brew.splash("splash_harming", Potions.HARMING, Items.GLISTERING_MELON_SLICE, Items.FERMENTED_SPIDER_EYE),
+            Brew.splash("splash_strength", Potions.STRENGTH, Items.BLAZE_POWDER));
 
     private enum Stage { IDLE, PLACE, FETCH, WATER, LOAD, BASE, EFFECT, BREW, UNLOAD, DEPOSIT, WAIT }
 
@@ -105,6 +144,8 @@ final class AlchemistWork implements CitizenJob {
         final boolean fuel;
         BlockPos water;
         long deadline;
+        /** Шаг варки: индекс ингредиента {@link Brew#ingredients}, который закладывается или варится сейчас. */
+        int step;
 
         Load(Brew brew, BlockPos stand, Task task, boolean fuel) {
             this.brew = brew;
@@ -118,7 +159,7 @@ final class AlchemistWork implements CitizenJob {
             var result = new TreeMap<String, Long>();
             if (water < BOTTLES) result.put(BOTTLE, BOTTLES - water);
             result.put(WART, 1L);
-            result.merge(brew.ingredientId(), 1L, Long::sum);
+            brew.inputs().forEach((item, count) -> result.merge(item, count, Long::sum));
             if (fuel) result.merge(POWDER, 1L, Long::sum);
             return result;
         }
@@ -429,7 +470,7 @@ final class AlchemistWork implements CitizenJob {
             if (isWater(inventory.getItem(slot))) bottles.add(inventory.removeItem(slot, 1));
         }
         boolean fuelReady = !stand.getItem(4).isEmpty() || inventory.countItem(Items.BLAZE_POWDER)
-                > (load.brew.ingredient() == Items.BLAZE_POWDER ? 1 : 0);
+                > load.brew.uses(Items.BLAZE_POWDER);
         if (wart.isEmpty() || bottles.size() < BOTTLES || !fuelReady) {
             putBack(villager, wart);
             bottles.forEach(bottle -> putBack(villager, bottle));
@@ -443,6 +484,7 @@ final class AlchemistWork implements CitizenJob {
         stand.setChanged();
         villager.swing(InteractionHand.MAIN_HAND);
         stage = Stage.BASE;
+        load.step = 0;
         load.deadline = now + BREW_TIMEOUT;
         checkAt = now + CHECK_TICKS;
         CitizenJob.super.release(villager);
@@ -459,9 +501,16 @@ final class AlchemistWork implements CitizenJob {
             waitFor(now, "варочную стойку сломали посреди варки", Stage.IDLE);
             return;
         }
-        var target = stage == Stage.BASE ? Potions.AWKWARD : load.brew.potion();
+        var target = load.brew.expected(level.potionBrewing(), stage == Stage.BASE ? 0 : load.step + 1);
         if (stand.getItem(3).isEmpty() && brewed(stand, target)) {
-            stage = stage == Stage.BASE ? Stage.EFFECT : Stage.UNLOAD;
+            if (stage == Stage.BASE) {
+                stage = Stage.EFFECT;
+            } else if (load.step + 1 < load.brew.ingredients().size()) {
+                load.step++;
+                stage = Stage.EFFECT;
+            } else {
+                stage = Stage.UNLOAD;
+            }
             walk.start(level);
             return;
         }
@@ -481,15 +530,16 @@ final class AlchemistWork implements CitizenJob {
             return;
         }
         if (!near(level, villager, now)) return;
-        if (!stand.getItem(3).isEmpty() || !brewed(stand, Potions.AWKWARD)) {
+        if (!stand.getItem(3).isEmpty() || !brewed(stand, load.brew.expected(level.potionBrewing(), load.step))) {
             reason = "содержимое варочной стойки изменили";
             stage = Stage.UNLOAD;
             return;
         }
-        var ingredient = villager.getInventory().removeItemType(load.brew.ingredient(), 1);
+        var item = load.brew.ingredients().get(load.step);
+        var ingredient = villager.getInventory().removeItemType(item, 1);
         if (ingredient.isEmpty()) {
             // Алхимик уже у стойки: выгрузка начнётся на следующем тике без похода.
-            reason = "ингредиент " + load.brew.ingredientId() + " пропал из инвентаря";
+            reason = "ингредиент " + itemId(item) + " пропал из инвентаря";
             stage = Stage.UNLOAD;
             return;
         }
@@ -532,10 +582,13 @@ final class AlchemistWork implements CitizenJob {
         return false;
     }
 
-    private static boolean brewed(BrewingStandBlockEntity stand, Holder<Potion> potion) {
+    /** Во всех бутылочных клетках — бутылка того же вида (обычная или взрывная) с тем же зельем, что {@code expected}. */
+    private static boolean brewed(BrewingStandBlockEntity stand, ItemStack expected) {
+        var want = expected.get(DataComponents.POTION_CONTENTS);
+        if (want == null || want.potion().isEmpty()) return false;
         for (int slot = 0; slot < BOTTLES; slot++) {
             var contents = stand.getItem(slot).get(DataComponents.POTION_CONTENTS);
-            if (!stand.getItem(slot).is(Items.POTION) || contents == null || !contents.is(potion)) return false;
+            if (!stand.getItem(slot).is(expected.getItem()) || contents == null || !contents.is(want.potion().get())) return false;
         }
         return true;
     }
@@ -630,10 +683,13 @@ final class AlchemistWork implements CitizenJob {
         norms.put(BOTTLE, (long) BOTTLES);
         norms.put(WART, 1L);
         norms.put(POWDER, 1L);
-        for (var brew : wanted) norms.merge(brew.ingredientId(), 1L, (a, b) -> brew.ingredient() == Items.BLAZE_POWDER ? a + b : Math.max(a, b));
+        // Норма ингредиента — наибольшая потребность одной варки; огненному порошку прибавляется топливо.
+        for (var brew : wanted) {
+            brew.inputs().forEach((item, count) -> norms.merge(item, count + (item.equals(POWDER) ? 1 : 0), Math::max));
+        }
         boolean workable = stands.isEmpty() ? standSpot(level, village) != null : wanted.stream().anyMatch(brew -> {
             var need = new TreeMap<String, Long>(Map.of(BOTTLE, (long) BOTTLES, WART, 1L));
-            need.merge(brew.ingredientId(), 1L, Long::sum);
+            brew.inputs().forEach((item, count) -> need.merge(item, count, Long::sum));
             if (!fueled) need.merge(POWDER, 1L, Long::sum);
             return need.entrySet().stream().allMatch(e -> stock.getOrDefault(e.getKey(), 0L) - ledger.reserved(e.getKey()) >= e.getValue());
         });
@@ -645,22 +701,24 @@ final class AlchemistWork implements CitizenJob {
         var brewing = level.potionBrewing();
         var result = new ArrayList<Brew>();
         for (var brew : BREWS) {
-            if (potions.getOrDefault(potionId(brew.potion()), 0L) < TARGET && brewable(brewing, brew)) result.add(brew);
+            if (potions.getOrDefault(brew.stockKey(), 0L) < TARGET && brewable(brewing, brew)) result.add(brew);
         }
         return result;
     }
 
-    /** Рецепт сервера: вода + адский нарост → неуклюжее, неуклюжее + ингредиент → зелье. */
+    /** Рецепт сервера: вода + адский нарост → неуклюжее, затем ингредиенты по шагам → зелье в нужной бутылке. */
     static boolean brewable(PotionBrewing brewing, Brew brew) {
-        var water = PotionContents.createItemStack(Items.POTION, Potions.WATER);
-        var awkward = brewing.mix(new ItemStack(Items.NETHER_WART), water);
-        var base = awkward.get(DataComponents.POTION_CONTENTS);
+        var base = brew.expected(brewing, 0).get(DataComponents.POTION_CONTENTS);
         if (base == null || !base.is(Potions.AWKWARD)) return false;
-        var result = brewing.mix(new ItemStack(brew.ingredient()), awkward).get(DataComponents.POTION_CONTENTS);
-        return result != null && result.is(brew.potion());
+        var stack = brew.expected(brewing, brew.ingredients().size());
+        var result = stack.get(DataComponents.POTION_CONTENTS);
+        return stack.is(brew.bottle()) && result != null && result.is(brew.potion());
     }
 
-    /** Обычные зелья в доступных контейнерах склада по ID зелья ({@code minecraft:healing}). */
+    /**
+     * Зелья в доступных контейнерах склада по ID зелья: обычные — {@code minecraft:healing}, взрывные (M7) —
+     * {@code splash:minecraft:healing}.
+     */
     static Map<String, Long> potions(ServerLevel level, Village village, WarehouseJournal journal) {
         var result = new HashMap<String, Long>();
         if (!journal.writable()) return result;
@@ -685,23 +743,24 @@ final class AlchemistWork implements CitizenJob {
     }
 
     private static Optional<String> potionId(ItemStack stack) {
-        if (!stack.is(Items.POTION)) return Optional.empty();
+        boolean splash = stack.is(Items.SPLASH_POTION);
+        if (!stack.is(Items.POTION) && !splash) return Optional.empty();
         var contents = stack.get(DataComponents.POTION_CONTENTS);
         if (contents == null || !contents.customEffects().isEmpty()) return Optional.empty();
-        return contents.potion().map(AlchemistWork::potionId);
+        return contents.potion().map(potion -> (splash ? SPLASH : "") + potionId(potion));
     }
 
-    private static String potionId(Holder<Potion> potion) {
+    static String potionId(Holder<Potion> potion) {
         return potion.unwrapKey().map(key -> key.identifier().toString()).orElse("");
     }
 
     private static boolean isWater(ItemStack stack) { return isPotion(stack, Potions.WATER); }
 
-    /** Алхимический груз: бутылки, зелья, нарост, порошок, ингредиенты эффектов и стойка. */
+    /** Алхимический груз: бутылки, зелья (и взрывные), нарост, порошок, ингредиенты шагов и стойка. */
     private static boolean handled(ItemStack stack) {
-        if (stack.is(Items.POTION) || stack.is(Items.GLASS_BOTTLE) || stack.is(Items.NETHER_WART) || stack.is(Items.BLAZE_POWDER)
+        if (stack.is(Items.POTION) || stack.is(Items.SPLASH_POTION) || stack.is(Items.GLASS_BOTTLE) || stack.is(Items.NETHER_WART) || stack.is(Items.BLAZE_POWDER)
                 || stack.is(Items.BREWING_STAND)) return true;
-        for (var brew : BREWS) if (stack.is(brew.ingredient())) return true;
+        for (var brew : BREWS) if (brew.ingredients().contains(stack.getItem())) return true;
         return false;
     }
 

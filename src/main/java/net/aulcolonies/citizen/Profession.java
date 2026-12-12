@@ -30,7 +30,9 @@ public enum Profession {
     /** Воин (M3): бой ближнего боя на территории; основа боевых ролей (лучник, маг, всадник). */
     WARRIOR(0xC0C0C0, "Warrior"),
     /** Лучник (M5): стреляет из лука стрелами со склада по врагам на территории. */
-    ARCHER(0x6B8E23, "Archer");
+    ARCHER(0x6B8E23, "Archer"),
+    /** Маг-колдун (M7): в бою бросает взрывные зелья со склада — вред во врагов, лечение и силу в своих бойцов. */
+    MAGE(0x3F51B5, "Mage");
 
     private final int color;
     private final String englishName;
