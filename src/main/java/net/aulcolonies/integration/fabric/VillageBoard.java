@@ -87,6 +87,17 @@ public final class VillageBoard {
             lines.add(Component.literal((ru ? "Уровень: " : "Tier: ") + tier.label(ru) + " (" + net.aulcolonies.village.VillageTier.progress(residents, buildings, ru) + ")")
                     .withStyle(ChatFormatting.GOLD));
         }
+        // G12: город и его участки (у деревни строки нет — поведение прежнее).
+        VillageDistricts.census(level, village).ifPresent(census -> {
+            var line = new StringBuilder(ru ? "Город, участков " + census.data().districts().size() + ": "
+                    : "City, " + census.data().districts().size() + " districts: ");
+            for (var district : census.data().districts()) {
+                if (district.index() > 1) line.append(", ");
+                line.append("№").append(district.index()).append(" — ").append(census.adults()[district.index() - 1])
+                        .append(ru ? " взр." : " adults");
+            }
+            lines.add(Component.literal(line.toString()).withStyle(ChatFormatting.GOLD));
+        });
         // Летопись: что жители сдали на склад за прошлый игровой день. В первый день мира вчерашнего дня нет.
         if (session.warehouses().writable()) chronicle(session.warehouses().statistics(), id, level.getGameTime(), ru).ifPresent(lines::add);
 

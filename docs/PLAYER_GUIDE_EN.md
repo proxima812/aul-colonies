@@ -18,6 +18,7 @@ Sneak + right-click a bell inside a village territory to see its summary. Any pl
 The summary shows:
 - the village name, its villagers and beds;
 - the village level and what is needed for the next one: hamlet → village (6 villagers and 1 mod house) → large village (12 villagers and 3 houses) → town (25 villagers and 6 houses). The level does not unlock anything yet;
+- for a settlement with 30 or more adult villagers, its districts: "City, 2 districts: №1 — 17 adults, №2 — 15 adults". The settlement is split into districts of 15–25 villagers by clusters of beds and buildings; the split is recalculated only when a growth threshold is crossed and does not affect the mayor or elections yet;
 - yesterday's deliveries: the three largest deliveries to the warehouse;
 - the current construction with progress or the reason it is paused;
 - the road to a neighbouring village with its progress (or "repair" while a finished road is re-checked), and roads already finished;
@@ -94,7 +95,7 @@ When a village has an open construction site (it is shown in the summary), you c
 - Your earnings accumulate with you. Pay them out at the market: sneak + right-click an empty hand on a warehouse chest. 16 blocks = 1 emerald, taken from that chest. If the chest has no emeralds, the debt remains.
 - Every 16 blocks give +1 reputation.
 
-**Village membership and orders.** Stand on a village's territory and join it: `/aul village join` (outcasts are refused; you can belong to one village at a time; leave with `/aul village leave`, which works anywhere your village's center is loaded).
+**Village membership and orders.** Stand on a village's territory and join it: `/aul village join` (outcasts are refused; you can belong to one village at a time; leave with `/aul village leave`, which works anywhere your village's center is loaded). If the player mayor switched the village to "by application", `join` files an application: the mayor accepts or rejects it, and an accepted application lets you join with your next `join` (an application lasts 7 game days). A player expelled by the mayor or an operator may rejoin only by application for 7 days.
 
 - `/aul village order` — your contribution and the order the village needs right now (from the same board villagers take work from).
 - `/aul village order take` — take the order (up to 64 items). While it is yours, other players cannot take it.
@@ -142,12 +143,12 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Shepherd | shears sheep for wool orders | shears; without them it does not shear |
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
-| Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner | a pickaxe capable of mining iron ore and torches |
+| Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples from storage |
 | Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
 | Unassigned | a villager with no work yet | — |
 
-To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging.
+To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging. Without a banner, an assigned miner digs its own spiral staircase down on flat ground between the village core and its edge.
 
 A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 
@@ -163,7 +164,7 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 - **Candidates:** the current mayor, up to three adult villagers with the best rating, and players who declared themselves with `/aul candidate`. You can declare at any time during the term if you have been a village member for at least 1 game day ([section 6](#6-construction-work-and-pay)) and your reputation with the village is 20 or higher ("friend of the village", [section 5](#5-reputation)).
 - **Player voting** is open for one game day — the last day of the term, until dawn. Village members on its territory can vote: `/aul vote` without a name lists the candidates, `/aul vote <name>` casts a vote; voting again changes your vote. One vote per player, worth one villager's vote.
 - **If a player wins**, they become the village mayor: the bell summary and `/aul village mayor` show their name. They set the village priorities themselves (see below), and the daily adjustments on top are still made by an NPC deputy, the villager who came second in the vote.
-- **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision. Electing a new mayor takes the powers away at once. A player mayor who leaves the village hands the office to the NPC deputy.
+- **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision; `/aul mayor members` — village members, applications and recently expelled players; `/aul mayor members mode open|application` — open admission or by application; `/aul mayor members accept|reject <player>` — accept or reject an application (a player who is online joins at once); `/aul mayor members exclude <player>` — expel a member (like leaving: their order, vote and candidacy are withdrawn). Electing a new mayor takes the powers away at once. A player mayor who leaves the village hands the office to the NPC deputy.
 - **Recall.** Once per game day the mayor's approval is measured: the share of adult villagers with at least 2 of 3 indicators in order — enough food in the warehouse, a bed of their own, and an order queue that is not piling up with no player request waiting longer than 3 days. If approval stays below 30% for three days in a row, the mayor (villager or player) is recalled: voting opens the same day and an early election is held at the next dawn under the usual rules. A recalled mayor may win again, but without the tenure bonus. `/aul village mayor` shows the reason for the recall.
 - **If the player mayor is away.** If the elected player has not been on the server for more than 3 in-game days, the resident deputy becomes the acting mayor: it decides for the village, and the priorities the player set stay in force. The bell summary and `/aul village mayor` show the acting mayor and how many days the mayor has been away. When the player comes back to the server, they govern the village again (`/aul mayor`), and players on the territory get a message. Presence is noted while the village territory is loaded or when the mayor uses `/aul mayor`.
 - Players on the village territory get the election result in chat; the bell summary shows when the election is (including an early one) and whether voting is open.
@@ -188,7 +189,7 @@ For players:
 - `/aul house buy` and `/aul house info` — house and account (see [section 7](#7-account-house-and-tax));
 - `/aul village join` and `/aul village leave` — join and leave a village; `/aul village order [take|deliver|drop]` — village orders (see [section 6](#6-construction-work-and-pay));
 - `/aul vote [name]` and `/aul candidate` — mayor elections (see [section 10](#10-mayor-elections));
-- `/aul mayor [priority|plan]` — the powers of an elected player mayor on their own village's territory.
+- `/aul mayor [priority|plan|members]` — the powers of an elected player mayor on their own village's territory (members — admitting and expelling players).
 
 The other `/aul` commands are for server administrators.
 

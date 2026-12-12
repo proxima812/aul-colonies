@@ -1,6 +1,7 @@
 package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.construction.MinePlanner;
 import net.aulcolonies.construction.QuarryPit;
 import net.aulcolonies.economy.ItemSpec;
 import net.aulcolonies.economy.WorkOrderSource;
@@ -333,6 +334,12 @@ final class QuarryWork implements CitizenJob {
         return Optional.empty();
     }
 
+    /** Начатый карьер поселения (из памяти или по метке) без выбора нового места: запрет для входа шахты (J1). */
+    static Optional<QuarryPit> current(ServerLevel level, Village village) {
+        var pit = SITES.get(village.id());
+        return pit != null ? Optional.of(pit) : marked(level, village);
+    }
+
     private static void mark(ServerLevel level, Village village, QuarryPit pit) {
         var marker = net.minecraft.world.entity.EntityType.MARKER.create(level, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
         if (marker == null) return;
@@ -352,7 +359,7 @@ final class QuarryWork implements CitizenJob {
     /**
      * Место карьера: квадрат {@link #SIZE}×{@link #SIZE} в кольце от {@link #INNER} радиуса до радиуса плюс
      * {@link #OUTER_MARGIN}, все колонки загружены, верх — природная земля, перепад верха не больше блока, жидкостей нет
-     * на верхних двух уровнях и вокруг, нет открытых строек. Из подходящих — ближайший к центру, при равенстве — по
+     * на верхних двух уровнях и вокруг, нет открытых строек и лестницы шахтёра. Из подходящих — ближайший к центру, при равенстве — по
      * координатам.
      */
     static Optional<QuarryPit> select(ServerLevel level, Village village) {
@@ -364,12 +371,16 @@ final class QuarryWork implements CitizenJob {
         long bestDistance = Long.MAX_VALUE;
         // Зоны знамён игрока (P4) — не копать.
         var zones = ZoneBanners.of(level, village);
+        // Лестница шахтёра (J1) с отступом в блок: карьер её не подрезает.
+        var mine = MinerWork.marked(level, village).orElse(null);
         for (int x = (int) (center.x() - outer); x <= center.x() + outer - SIZE; x += SITE_STEP) {
             for (int z = (int) (center.z() - outer); z <= center.z() + outer - SIZE; z += SITE_STEP) {
                 long cx = x + SIZE / 2 - center.x(), cz = z + SIZE / 2 - center.z();
                 long distance = cx * cx + cz * cz;
                 if (distance < inner * inner || distance > outer * outer || distance >= bestDistance) continue;
                 if (Zone.blocksWork(zones, x - 1, z - 1, x + SIZE, z + SIZE)) continue;
+                if (mine != null && mine.x() <= x + SIZE && mine.x() + MinePlanner.SIZE >= x
+                        && mine.z() <= z + SIZE && mine.z() + MinePlanner.SIZE >= z) continue;
                 var pit = site(level, x, z);
                 if (pit.isEmpty()) continue;
                 best = pit.get();
@@ -401,8 +412,11 @@ final class QuarryWork implements CitizenJob {
         return Optional.of(new QuarryPit(x, z, max, SIZE, DEPTH));
     }
 
-    /** Природный блок, который можно снять: из списка земли и камня или руда; без block entity, не постройка, разрушимый. */
-    private static boolean natural(ServerLevel level, BlockPos pos, BlockState state) {
+    /**
+     * Природный блок, который можно снять: из списка земли и камня или руда; без block entity, не постройка, разрушимый.
+     * Тем же правилом шахтёр копает лестницу ({@link MinerWork}).
+     */
+    static boolean natural(ServerLevel level, BlockPos pos, BlockState state) {
         if (state.hasBlockEntity() || state.getDestroySpeed(level, pos) < 0 || ProtectedBlocks.isProtected(level, pos)) return false;
         if (GROUND.contains(state.getBlock())) return true;
         if (state.is(BlockTags.COAL_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COPPER_ORES)) return true;

@@ -277,20 +277,25 @@ public final class VillageDevelopment {
      * вызывается только для загруженной территории.
      */
     static int beds(ServerLevel level, Village village) {
+        return bedPositions(level, village).size();
+    }
+
+    /** Позиции тех же кроватей, что считает {@link #beds}, по чанкам и порядку POI; для деления города на участки (G12). */
+    static java.util.List<net.minecraft.core.BlockPos> bedPositions(ServerLevel level, Village village) {
         var owned = ownedBounds(level, village);
         var center = village.center();
         int radius = village.radius();
-        int count = 0;
+        var result = new java.util.ArrayList<net.minecraft.core.BlockPos>();
         for (int chunkZ = (center.z() - radius) >> 4; chunkZ <= (center.z() + radius) >> 4; chunkZ++) {
             for (int chunkX = (center.x() - radius) >> 4; chunkX <= (center.x() + radius) >> 4; chunkX++) {
                 var chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
-                count += (int) level.getPoiManager().getInChunk(type -> type.is(PoiTypes.HOME), new ChunkPos(chunkX, chunkZ), PoiManager.Occupancy.ANY)
+                level.getPoiManager().getInChunk(type -> type.is(PoiTypes.HOME), new ChunkPos(chunkX, chunkZ), PoiManager.Occupancy.ANY)
                         .map(record -> record.getPos())
                         .filter(pos -> CitizenController.inside(village, pos.getX(), pos.getZ()) && chunk.getBlockState(pos).is(BlockTags.BEDS))
                         .filter(pos -> owned.stream().noneMatch(box -> box.isInside(pos)))
-                        .count();
+                        .forEach(result::add);
             }
         }
-        return count;
+        return result;
     }
 }

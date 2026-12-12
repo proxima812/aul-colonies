@@ -105,6 +105,8 @@ public final class AulCommands {
                         .then(gamemaster(VillagePlanCommand.node(bootstrap)))
                         .then(gamemaster(VillageRequestsCommand.node(bootstrap)))
                         .then(gamemaster(VillageMayorCommand.node(bootstrap)))
+                        .then(gamemaster(MembersCommand.node("/aul village members", true, (source, id) -> members(source, bootstrap, id))))
+                        .then(gamemaster(VillageDistrictsCommand.node(bootstrap)))
                         // Членство и заказ игрока (G2) — без прав оператора.
                         .then(Commands.literal("join").executes(context -> VillageMembers.join(context.getSource().getPlayerOrException(), bootstrap)))
                         .then(Commands.literal("leave").executes(context -> VillageMembers.leave(context.getSource().getPlayerOrException(), bootstrap)))
@@ -161,12 +163,35 @@ public final class AulCommands {
         return count;
     }
 
+    /** Деревня для {@code /aul village members} (G11): по UUID или та, где стоит источник (иначе ближайшая). */
+    private static MembersCommand.Target members(CommandSourceStack source, ModBootstrap bootstrap, UUID id) {
+        var session = bootstrap.session(source.getServer());
+        if (session.isEmpty()) {
+            source.sendFailure(Component.literal("AUL Colonies: серверная сессия ещё не запущена."));
+            return null;
+        }
+        var village = id == null ? VillagePlotCommand.locate(source, session.get()) : session.get().villages().find(new VillageId(id));
+        if (village.isEmpty()) {
+            source.sendFailure(Component.literal(id == null ? "AUL Colonies: в этом измерении нет зарегистрированных поселений."
+                    : "AUL Colonies: неизвестное поселение."));
+            return null;
+        }
+        var level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(village.get().center().dimension())));
+        if (level == null) {
+            source.sendFailure(Component.literal("AUL Colonies: измерение поселения недоступно."));
+            return null;
+        }
+        var player = java.util.Optional.ofNullable(source.getPlayer()).map(value -> value.getUUID());
+        return new MembersCommand.Target(session.get(), level, village.get(), player,
+                "Operator " + player.map(UUID::toString).orElse(source.getTextName()));
+    }
+
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal("AUL Colonies: /aul help, /aul version; "
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan] — полномочия избранного игрока-мэра на территории своей деревни. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village districts [UUID], /aul village members [mode open|application|accept|reject|exclude <игрок>] [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan|members] — полномочия избранного игрока-мэра на территории своей деревни (members — режим вступления, заявки и исключение). Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 

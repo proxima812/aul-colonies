@@ -90,6 +90,8 @@ public final class VillageGovernance {
         var candidates = all.stream().map(villager -> new MayorOffice.Candidate(villager.getUUID(), !villager.isBaby())).toList();
         var tagged = holder(all);
         long today = level.getGameTime() / DAY_TICKS;
+        // G12: деление города на участки — только на порогах роста; на управление пока не влияет.
+        VillageDistricts.update(level, village, all, today);
         var input = input(level, session, economy, village, all);
         VillageElections.presence(level, village);
         // G3: в день выборов считаются голоса; победитель-житель (или заместитель при мэре-игроке) получает тег должности.
