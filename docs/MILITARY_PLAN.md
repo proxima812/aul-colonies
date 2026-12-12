@@ -35,7 +35,7 @@ Blocked by: M1
 
 ### M3 воин: бой жителя
 
-Status: done
+Status: done (dca9138)
 
 Работающий код (2026-12-12), проверен только сборкой (`gradlew build`); игровые проверки — в [плане проверок](TEST_PLAN.md#m3-воин-отложено). Исследование ванильного мозга и MineColonies — в [RESEARCH_NOTES.md](RESEARCH_NOTES.md#бой-жителей-m3-2026-12-12).
 
