@@ -9,6 +9,7 @@ import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.NeedKind;
 import net.aulcolonies.economy.PriorityTable;
+import net.aulcolonies.governance.Election;
 import net.aulcolonies.governance.OfficePowers;
 import net.aulcolonies.integration.fabric.PlayerText;
 import net.aulcolonies.integration.fabric.VillageDevelopment;
@@ -82,10 +83,22 @@ final class MayorCommand {
             return null;
         }
         if (!OfficePowers.allows(VillageElections.playerMayor(level, village.get()), player.getUUID(), power)) {
+            // G13: мэр участка города без колокола — должность есть, но полномочия на весь город у мэра участка с колоколом.
+            var district = VillageElections.districtMayor(level, village.get(), player.getUUID());
+            if (district.isPresent()) {
+                tell(player, ChatFormatting.YELLOW, "Вы мэр участка №" + district.getAsInt() + " города " + PlayerText.village(player, village.get().id())
+                                + ". Приоритеты и члены пока общие для города: ими распоряжается мэр участка с колоколом (до совета мэров).",
+                        "You are the mayor of district #" + district.getAsInt() + " of " + PlayerText.village(player, village.get().id())
+                                + ". Priorities and members are shared by the city for now: the mayor of the bell district manages them (until the mayors' council).");
+                VillageElections.presence(level, village.get());
+                return null;
+            }
             tell(player, ChatFormatting.RED, "Вы не мэр деревни " + PlayerText.village(player, village.get().id()) + ": управлять ею нельзя. Мэра выбирают игроки и жители: /aul vote.",
                     "You are not the mayor of " + PlayerText.village(player, village.get().id()) + ": you cannot govern it. Players and residents elect the mayor: /aul vote.");
             return null;
         }
+        // G10: мэр на сервере — отмечаем присутствие; после отсутствия полномочия возвращаются, и. о. больше не действует.
+        VillageElections.presence(level, village.get());
         return new Office(player, session.get(), level, village.get());
     }
 
@@ -111,6 +124,8 @@ final class MayorCommand {
                 "• /aul mayor members — members and applications; mode open|application — admission mode; accept|reject <player> — an application; exclude <player> — expel");
         tell(player, ChatFormatting.GRAY, "Ваши приоритеты — как у оператора; поправки заместителя-жителя добавляются сверху.",
                 "Your priorities work like an operator's; the resident deputy's adjustments are added on top.");
+        tell(player, ChatFormatting.GRAY, "Если вас нет на сервере больше " + Election.ABSENCE_DAYS + " игровых дней, заместитель — и. о. мэра с вашими приоритетами; вернётесь — управляете снова.",
+                "If you are away from the server for more than " + Election.ABSENCE_DAYS + " in-game days, the deputy is acting mayor with your priorities; come back to govern again.");
         return Command.SINGLE_SUCCESS;
     }
 

@@ -19,7 +19,9 @@ import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,7 +37,11 @@ import java.util.UUID;
  * переживает рестарт без новой схемы сохранения. Умер или ушёл с территории — на следующей проверке должность сразу
  * занимает другой взрослый житель. Если вернувшийся житель тоже несёт тег, остаётся один — с меньшим UUID. Решения дня
  * и их объяснения хранятся только в памяти и показываются командой {@code /aul village mayor}. Срок мэра и выборы (G3) —
- * в {@link VillageElections}: в день выборов должность получает победитель, а при мэре-игроке — NPC-заместитель. Серверный поток.
+ * в {@link VillageElections}: в день выборов должность получает победитель, а при мэре-игроке — NPC-заместитель.
+ *
+ * <p>В городе (G12–G13) должность и выборы — в каждом участке: тег несёт мэр-житель каждого участка (или NPC-заместитель мэра-игрока
+ * участка). Решения дня ({@link MayorPolicy}) по-прежнему одни на поселение — их принимает мэр участка с колоколом, приоритеты общие
+ * до совета мэров (G14). Серверный поток.
  */
 public final class VillageGovernance {
     public static final String MAYOR_TAG = "aul_colonies.office.mayor";
@@ -44,10 +50,18 @@ public final class VillageGovernance {
 
     /**
      * Решение дня: номер игрового дня ({@code gameTime / 24000}), мэр-житель (при мэре-игроке — NPC-заместитель, который
-     * решает за него), состояние поселения, поправки с объяснениями и состояние выборов (G3; пусто, пока чанк центра не загружен).
+     * решает за него; в городе — мэр участка с колоколом), состояние поселения, поправки с объяснениями, состояние выборов (G3;
+     * в городе — участка с колоколом; пусто, пока чанк центра не загружен) и мэры участков города (G13; у деревни — пусто).
      */
     public record Report(long day, long tick, UUID mayor, MayorPolicy.Input input, MayorPolicy.Decision decision,
-                         Optional<VillageElections.Data> term) {}
+                         Optional<VillageElections.Data> term, List<DistrictMayor> districts) {
+        public Report {
+            districts = List.copyOf(districts);
+        }
+    }
+
+    /** Мэр-житель участка города (G13; при мэре-игроке участка — его NPC-заместитель); пусто, если взрослых в участке нет. */
+    public record DistrictMayor(VillageElections.Seat seat, Optional<UUID> mayor) {}
 
     private final Map<VillageId, Report> reports = new HashMap<>();
     private long ticks;
@@ -71,6 +85,8 @@ public final class VillageGovernance {
             }
             var level = CitizenController.level(server, village);
             if (level == null || !VillageDevelopment.territoryLoaded(level, village)) continue;
+            // G10: присутствие мэра-игрока отмечается при каждой проверке, а не раз в день, — вернувшийся мэр сразу снова мэр.
+            VillageElections.presence(level, village);
             var previous = reports.get(village.id());
             if (previous != null && previous.day() == level.getGameTime() / DAY_TICKS) continue;
             try {
@@ -85,19 +101,46 @@ public final class VillageGovernance {
     public Optional<Report> evaluate(ServerLevel level, ServerSession session, VillageEconomy economy, Village village) {
         Objects.requireNonNull(level, "level");
         var all = villagers(level, village);
-        var candidates = all.stream().map(villager -> new MayorOffice.Candidate(villager.getUUID(), !villager.isBaby())).toList();
-        var tagged = holder(all);
         long today = level.getGameTime() / DAY_TICKS;
-        // G12: деление города на участки — только на порогах роста; на управление пока не влияет.
+        // G12: деление города на участки — только на порогах роста.
+        var before = VillageDistricts.read(level, village);
         VillageDistricts.update(level, village, all, today);
+        var division = VillageDistricts.read(level, village);
+        // G13: новое деление — выборы участков без колокола начинаются заново; участок с колоколом продолжает выборы деревни.
+        VillageElections.redivided(level, village, division);
         var input = input(level, session, economy, village, all);
-        // G3: в день выборов считаются голоса; победитель-житель (или заместитель при мэре-игроке) получает тег должности.
-        // G9: в остальные дни — замер одобрения мэра; низкое одобрение три дня подряд назначает досрочные выборы.
-        var election = VillageElections.advance(level, village, today, all, tagged, survey(economy, village, all, input));
-        var mayor = MayorOffice.appoint(village.id().value(), election.preferred(), candidates);
-        VillageElections.acting(level, village, tagged, mayor);
+        VillageElections.presence(level, village);
+        var survey = survey(economy, village, all, input);
+        var seats = division.map(data -> VillageElections.seats(data, village)).orElse(List.of(VillageElections.Seat.VILLAGE));
+        var mayors = new ArrayList<DistrictMayor>();
+        for (var seat : seats) {
+            var residents = division.isEmpty() ? all : all.stream()
+                    .filter(villager -> VillageDistricts.district(level, division.get(), villager) == seat.district()).toList();
+            var tagged = holder(residents);
+            if (division.isEmpty() && before.isPresent()) {
+                // Город снова деревня: должность остаётся у мэра участка с колоколом, а не у мэра с меньшим UUID.
+                int bell = VillageDistricts.bell(before.get(), village);
+                tagged = holder(all.stream().filter(villager -> VillageDistricts.district(level, before.get(), villager) == bell).toList())
+                        .or(() -> holder(all));
+            }
+            var candidates = residents.stream().map(villager -> new MayorOffice.Candidate(villager.getUUID(), !villager.isBaby())).toList();
+            // G3: в день выборов считаются голоса; победитель-житель (или заместитель при мэре-игроке) получает тег должности.
+            // G9: в остальные дни — замер одобрения мэра; низкое одобрение три дня подряд назначает досрочные выборы.
+            // G10: мэра-игрока нет дольше 3 дней — заместитель с тегом должности действует как и. о. с приоритетами игрока.
+            // G13: в городе — так в каждом участке, среди его жителей и с его показателями одобрения.
+            var election = VillageElections.advance(level, village, seat, today, residents, tagged,
+                    seat.city() ? district(survey, residents) : survey);
+            var mayor = MayorOffice.appoint(village.id().value(), election.preferred(), candidates);
+            VillageElections.acting(level, village, seat, tagged, mayor);
+            mayors.add(new DistrictMayor(seat, mayor));
+        }
+        var holders = new HashSet<UUID>();
+        for (var entry : mayors) entry.mayor().ifPresent(holders::add);
+        // Решения дня одни на поселение: их принимает мэр участка с колоколом (без взрослых там — мэр первого участка с ними).
+        var mayor = mayors.stream().filter(entry -> entry.seat().bell()).flatMap(entry -> entry.mayor().stream()).findFirst()
+                .or(() -> mayors.stream().flatMap(entry -> entry.mayor().stream()).findFirst());
         for (var villager : all) {
-            boolean holds = mayor.isPresent() && villager.getUUID().equals(mayor.get());
+            boolean holds = holders.contains(villager.getUUID());
             if (holds == villager.getTags().contains(MAYOR_TAG)) continue;
             if (holds) villager.addTag(MAYOR_TAG);
             else villager.removeTag(MAYOR_TAG);
@@ -110,7 +153,7 @@ public final class VillageGovernance {
         var decision = MayorPolicy.decide(mayor.get(), input);
         long now = level.getGameTime();
         var report = new Report(now / DAY_TICKS, now, mayor.get(), input, decision,
-                VillageElections.read(level, village));
+                VillageElections.read(level, village), division.isEmpty() ? List.of() : mayors);
         var previous = reports.put(village.id(), report);
         if (previous == null || !previous.mayor().equals(report.mayor()) || !previous.decision().equals(decision)) {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} mayor {} ({}): {} — {}", village.id().value(), mayor.get(),
@@ -166,6 +209,18 @@ public final class VillageGovernance {
         int orders = economy.requests().plan(village.id()).map(snapshot -> snapshot.plan().orders().size()).orElse(0);
         return new Approval.Survey(adults, housed, input.food() >= input.foodNorm(),
                 Approval.queueInNorm(orders, adults, input.oldestPlayerRequestDays()));
+    }
+
+    /** Показатели одобрения участка города (G13): свои взрослые и кровати, еда и очередь заказов — общие для поселения. */
+    private static Approval.Survey district(Approval.Survey city, List<Villager> residents) {
+        int adults = 0;
+        int housed = 0;
+        for (var villager : residents) {
+            if (villager.isBaby()) continue;
+            adults++;
+            if (villager.getBrain().hasMemoryValue(MemoryModuleType.HOME)) housed++;
+        }
+        return new Approval.Survey(adults, housed, city.food(), city.queue());
     }
 
     /** Житель с тегом должности (при нескольких — с меньшим UUID). */
