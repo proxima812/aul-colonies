@@ -69,12 +69,14 @@ Each village has its own reputation with you, from −100 to 100.
 **How it grows:**
 - selling the village what it needs: +2 per trade;
 - killing a hostile mob in the territory: +1;
-- gifting the warehouse — items put into the chest beyond what you took: +1 per emerald of value at market prices.
+- gifting the warehouse — items put into the chest beyond what you took: +1 per emerald of value at market prices;
+- delivering for a village order ([section 6](#6-construction-work-and-pay)): +1 per emerald of value delivered (a quarter stack is one emerald, counted cumulatively per order) and +3 for a completed order.
 
 **How it drops:**
 - hitting a villager or an iron golem in the territory: −10. The first hit per in-game day is forgiven with a warning;
 - killing a villager: −50; killing a golem: −30;
-- theft from a warehouse: −2 per emerald of value.
+- theft from a warehouse: −2 per emerald of value;
+- time without contribution: for 3 game days after the last gain your reputation holds, then it moves 1 point towards zero each day — both positive and negative. Any gain (a delivery, a trade, a gift, construction help, defence) restarts the count; a loss does not stop it. It decays while you are offline too.
 
 **Theft.** When you close a warehouse chest, the game compares what disappeared from the chest and what appeared in your inventory. You get a warning and 30 seconds to return what you took, or an item of equal value. If you do not, it counts as theft. Village workers and other players who changed the same chest at the same time are not counted.
 
@@ -97,7 +99,7 @@ When a village has an open construction site (it is shown in the summary), you c
 - `/aul village order` — your contribution and the order the village needs right now (from the same board villagers take work from).
 - `/aul village order take` — take the order (up to 64 items). While it is yours, other players cannot take it.
 - `/aul village order deliver` — stand within 6 blocks of a village warehouse chest: matching items (no names, enchantments or wear) move from your inventory into storage. The village takes no more than is left on the order and than it still needs: if villagers got there first, the rest stays with you.
-- A completed order gives +3 reputation; deliveries show up in the village statistics as player contribution.
+- A delivery gives +1 reputation per emerald of value, a completed order another +3; deliveries show up in the village statistics as player contribution. `/aul village order` also shows your current reputation.
 - `/aul village order drop` — give up. Without deliveries the order is released after 2 game days; leaving the village releases it too.
 
 ## 7. Account, house and tax
@@ -162,7 +164,8 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 - **Player voting** is open for one game day — the last day of the term, until dawn. Village members on its territory can vote: `/aul vote` without a name lists the candidates, `/aul vote <name>` casts a vote; voting again changes your vote. One vote per player, worth one villager's vote.
 - **If a player wins**, they become the village mayor: the bell summary and `/aul village mayor` show their name. They set the village priorities themselves (see below), and the daily adjustments on top are still made by an NPC deputy, the villager who came second in the vote.
 - **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision. Electing a new mayor takes the powers away at once. A player mayor who leaves the village hands the office to the NPC deputy.
-- Players on the village territory get the election result in chat; the bell summary shows when the election is and whether voting is open.
+- **Recall.** Once per game day the mayor's approval is measured: the share of adult villagers with at least 2 of 3 indicators in order — enough food in the warehouse, a bed of their own, and an order queue that is not piling up with no player request waiting longer than 3 days. If approval stays below 30% for three days in a row, the mayor (villager or player) is recalled: voting opens the same day and an early election is held at the next dawn under the usual rules. A recalled mayor may win again, but without the tenure bonus. `/aul village mayor` shows the reason for the recall.
+- Players on the village territory get the election result in chat; the bell summary shows when the election is (including an early one) and whether voting is open.
 
 ## 11. Roads
 
