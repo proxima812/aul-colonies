@@ -71,7 +71,14 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
      */
     public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
                            int buildersPerVillage, int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage,
-                           int quarrymenPerVillage, int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage) {
+                           int quarrymenPerVillage, int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage,
+                           int childGrowthMultiplier) {
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
+                        int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
+                        int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage) {
+            this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
+                    couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, guardsPerVillage, merchantsPerVillage, 1);
+        }
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick) { this(aiEnabled, maxUpdatesPerTick, 1, 1); }
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage) {
             this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, 1);
@@ -113,6 +120,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
                     couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, guardsPerVillage, 0);
         }
         public Citizens {
+            requireRange(childGrowthMultiplier, 1, 16, "childGrowthMultiplier");
             requireRange(maxUpdatesPerTick, 1, 200, "maxUpdatesPerTick");
             requireRange(lumberjacksPerVillage, 0, 16, "lumberjacksPerVillage");
             requireRange(farmersPerVillage, 0, 16, "farmersPerVillage");

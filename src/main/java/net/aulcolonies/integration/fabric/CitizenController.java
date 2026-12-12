@@ -218,10 +218,18 @@ public final class CitizenController {
             }
         }
         if (tick % SCAN_INTERVAL_TICKS != 0) return;
+        int extraTicks = (config.citizens().childGrowthMultiplier() - 1) * SCAN_INTERVAL_TICKS;
+        Set<UUID> grown = extraTicks > 0 ? new HashSet<>() : Set.of();
         for (var village : villages.villages()) {
             if (village.state() != VillageState.ACTIVE) continue;
             var level = level(server, village);
             if (level == null || !centerLoaded(level, village)) continue;
+            if (extraTicks > 0) {
+                // На пересечении территорий ребёнок получает прибавку только один раз за обход.
+                for (var child : territory(level, village, v -> v.getAge() < 0 && level.isPositionEntityTicking(v.blockPosition()))) {
+                    if (grown.add(child.getUUID())) child.setAge(Math.min(0, child.getAge() + extraTicks));
+                }
+            }
             scan(level, village);
         }
     }
@@ -375,12 +383,12 @@ public final class CitizenController {
      * ({@link CitizenRoles#belongs}). Житель другой деревни, проходящий через территорию, сюда не попадает.
      */
     public static List<Villager> residents(ServerLevel level, Village village) {
-        return territory(level, village, villager -> CitizenRoles.belongs(villager, village.id()));
+        return territory(level, village, villager -> !villager.isBaby() && CitizenRoles.belongs(villager, village.id()));
     }
 
     /** Все взрослые живые жители внутри территории, чьи бы они ни были. */
     private static List<Villager> inTerritory(ServerLevel level, Village village) {
-        return territory(level, village, villager -> true);
+        return territory(level, village, villager -> !villager.isBaby());
     }
 
     private static List<Villager> territory(ServerLevel level, Village village, java.util.function.Predicate<Villager> filter) {
@@ -389,7 +397,7 @@ public final class CitizenController {
         var result = new ArrayList<Villager>();
         level.getEntities(EntityTypeTest.forClass(Villager.class),
                 new AABB(center.x() - radius, center.y() - 24, center.z() - radius, center.x() + radius + 1, center.y() + 24, center.z() + radius + 1),
-                villager -> villager.isAlive() && !villager.isBaby() && inside(village, villager.getBlockX(), villager.getBlockZ())
+                villager -> villager.isAlive() && inside(village, villager.getBlockX(), villager.getBlockZ())
                         && filter.test(villager),
                 result, MAX_RESIDENTS);
         return result;
