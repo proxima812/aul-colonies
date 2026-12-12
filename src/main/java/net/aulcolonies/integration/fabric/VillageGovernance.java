@@ -68,6 +68,13 @@ public final class VillageGovernance {
 
     public Optional<Report> report(VillageId village) { return Optional.ofNullable(reports.get(village)); }
 
+    /** Поправки приоритетов мэра: {@code food +100, wood -50} или «нет» — {@code /aul village mayor} и книга планов (B4). */
+    public static String adjustments(MayorPolicy.Decision decision, boolean ru) {
+        if (decision.adjustments().isEmpty()) return ru ? "нет" : "none";
+        return String.join(", ", decision.adjustments().entrySet().stream().map(entry -> entry.getKey().name().toLowerCase(java.util.Locale.ROOT)
+                + " " + (entry.getValue() > 0 ? "+" : "") + entry.getValue()).toList());
+    }
+
     /** Приоритеты поселения с поправками мэра; без решения мэра — как есть. */
     public PriorityTable apply(VillageId village, PriorityTable table) {
         var report = reports.get(village);
@@ -158,6 +165,15 @@ public final class VillageGovernance {
         if (previous == null || !previous.mayor().equals(report.mayor()) || !previous.decision().equals(decision)) {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} mayor {} ({}): {} — {}", village.id().value(), mayor.get(),
                     decision.character(), decision.adjustments(), String.join("; ", decision.reasons()));
+        }
+        // G15: государство — показатели поселения, выборы раиса советом мэров, неделя раиса; тег «[Раис]» у раиса-жителя.
+        var rais = VillageStates.daily(level, session, economy, village, report, all);
+        for (var villager : all) {
+            boolean holds = rais.map(villager.getUUID()::equals).orElse(false);
+            if (holds == villager.getTags().contains(VillageStates.RAIS_TAG)) continue;
+            if (holds) villager.addTag(VillageStates.RAIS_TAG);
+            else villager.removeTag(VillageStates.RAIS_TAG);
+            CitizenController.updateDisplay(level, villager);
         }
         return Optional.of(report);
     }

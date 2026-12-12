@@ -94,13 +94,15 @@ final class VillageMayorCommand {
         var residence = TownHall.residence(source.getServer(), village.get());
         source.sendSuccess(() -> Component.literal("резиденция мэра (B3): " + residence.map(place -> (place.hall() ? "ратуша, место сбора "
                 : "колокол ") + place.pos().getX() + " " + place.pos().getY() + " " + place.pos().getZ()).orElse("нет — ни ратуши, ни колокола у центра (или чанки не загружены)")), false);
+        net.aulcolonies.integration.fabric.VillageAssembly.today(source.getServer(), village.get()).ifPresent(meeting -> source.sendSuccess(() ->
+                Component.literal("сход жителей (B5): день " + meeting.day() + ", время суток " + meeting.startOfDay() + "–" + meeting.endOfDay()
+                        + (residence.isPresent() ? (residence.get().hall() ? " в ратуше" : " у колокола") : " — некуда собираться")
+                        + "; не начинается ночью, при рейде и в выгруженной деревне"), false));
         source.sendSuccess(() -> Component.literal("жителей " + input.residents() + ", свободных кроватей " + input.freeBeds()
                 + ", еда " + input.food() + "/" + input.foodNorm() + ", брёвна " + input.logs() + "/" + input.logNorm()
                 + (input.constructionOpen() ? ", стройка открыта" + (input.constructionShortOfWood() ? " (не хватает брёвен)" : "") : "")
                 + (input.oldestPlayerRequestDays() > 0 ? ", запрос к игроку ждёт " + input.oldestPlayerRequestDays() + " дн." : "")), false);
-        String adjustments = decision.adjustments().isEmpty() ? "нет"
-                : decision.adjustments().entrySet().stream().map(entry -> entry.getKey().name().toLowerCase(java.util.Locale.ROOT) + " "
-                + (entry.getValue() > 0 ? "+" : "") + entry.getValue()).collect(Collectors.joining(", "));
+        String adjustments = VillageGovernance.adjustments(decision, true);
         source.sendSuccess(() -> Component.literal("поправки приоритетов: " + adjustments), false);
         for (var reason : decision.reasons()) source.sendSuccess(() -> Component.literal("— " + reason), false);
         districts(source, village.get(), value, today);

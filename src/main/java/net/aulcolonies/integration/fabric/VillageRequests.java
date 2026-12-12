@@ -77,6 +77,38 @@ public final class VillageRequests {
 
     public Optional<Snapshot> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
 
+    /**
+     * Части разбивки запроса — склад, изготовление, добыча, игрок, только ненулевые: {@code /aul village requests} и книга
+     * планов ратуши (B4).
+     */
+    public static List<String> parts(RequestPlanner.Resolution resolution, boolean ru) {
+        var parts = new ArrayList<String>();
+        if (resolution.fromStock() > 0) parts.add((ru ? "склад " : "stock ") + resolution.fromStock()
+                + stockDetail(resolution.stock(), resolution.request().item().key()));
+        resolution.craft().ifPresent(craft -> parts.add((ru ? "изготовление " : "craft ") + resolution.crafted() + (ru ? " (рецепт " : " (recipe ")
+                + craft.recipe().id() + (ru ? ", изготовлений " : ", crafts ") + craft.crafts() + (ru ? ", можно начать " : ", ready ") + craft.ready() + ")"));
+        resolution.producer().ifPresent(profession -> parts.add((ru ? "добыча " : "gather ") + resolution.mined() + " — " + profession.id()));
+        if (resolution.player() > 0) parts.add((ru ? "игроку " : "player ") + resolution.player());
+        return parts;
+    }
+
+    /** Приоритет категории и надбавка за ожидание: {@code 100} или {@code 100 +50 за ожидание} (итог в плане — 150). */
+    public static String priority(int effective, int bonus, boolean ru) {
+        return bonus > 0 ? (effective - bonus) + " +" + bonus + (ru ? " за ожидание" : " for waiting") : String.valueOf(effective);
+    }
+
+    /** Состав со склада, если он не сводится к самому запрошенному предмету (тег, категория, варианты входа). */
+    private static String stockDetail(Map<String, Long> stock, String item) {
+        if (stock.size() == 1 && stock.containsKey(item)) return "";
+        return " (" + String.join(", ", stock.entrySet().stream().map(entry -> entry.getKey() + " " + entry.getValue()).toList()) + ")";
+    }
+
+    /** Заказ работы: {@code предмет ×N [приоритет] по рецепту}. */
+    public static String order(net.aulcolonies.economy.WorkOrder order, boolean ru) {
+        return order.item().key() + " ×" + order.count() + " [" + order.priority() + "]"
+                + (order.recipe().isEmpty() ? "" : (ru ? " по " : " via ") + order.recipe());
+    }
+
     /** Печи на территории нет, а план использовал бы рецепты печи — нужна мастерская (последний пересчёт). */
     public boolean workshopNeeded(VillageId village) { return workshops.contains(village); }
 
@@ -125,7 +157,10 @@ public final class VillageRequests {
         for (var site : open) site.freight.refresh(level, village, session.warehouses(), open, freeChests);
         session.citizens().keeperNeeded(village.id(), report.stockComplete() && report.stock().capacity().low()
                 && KeeperWork.canCompact(level, village, session.warehouses()));
-        session.citizens().scoutNeeded(village.id(), VillageSurvey.needed(level, village, residents.size()));
+        // Разведчик нужен для обхода окрестностей (J4) и пока идёт поход основания: он ведёт его впереди (J5).
+        session.citizens().scoutNeeded(village.id(), VillageSurvey.needed(level, village, residents.size())
+                || residents.size() >= net.aulcolonies.village.VillageTier.VILLAGE.residents() && VillageFounding.expedition(session.villages().villages(), session.warehouses(), village, level.getGameTime(),
+                        VillageFounding.EXPEDITION_REACH).isPresent());
         if (!report.stockComplete()) {
             stale.put(village.id(), new Stale(level.getGameTime(), "склады загружены не полностью (выгружено " + report.stock().unloaded()
                     + "), заказы не пересчитаны"));
@@ -142,6 +177,7 @@ public final class VillageRequests {
         requests.addAll(lighting(session, level, village, report, priorities));
         requests.addAll(bell(session, level, village, report, priorities));
         requests.addAll(stable(session, level, village, report, priorities));
+        requests.addAll(archery(session, level, village, report, priorities));
         requests.addAll(gear(session, level, village, report, residents, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
         var developer = net.aulcolonies.AulColoniesMod.bootstrap().development(server);
@@ -275,6 +311,21 @@ public final class VillageRequests {
         CraftingWork.inTransit(report.ledger(), now).forEach((item, count) -> materials.merge(item, count, Long::sum));
         SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> materials.merge(item, count, Long::sum));
         return CombatGear.requests(residents, wanted, stock, materials, priorities);
+    }
+
+    /**
+     * Лучники (M5): луки поселения на складе и в руках лучников — верх спроса на лучников; пока луки есть, склад держит
+     * стрелы — по партии лучника ({@link BowStyle#ARROW_BATCH}) на каждый лук, но не больше квоты. Стрелы делает ремесленник.
+     * Квота лучников 0 — ни спроса, ни нормы.
+     */
+    private static List<Request> archery(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                         PriorityTable priorities) {
+        int quota = session.config().citizens().archersPerVillage();
+        long bows = quota > 0 ? CombatWork.weapons(Profession.ARCHER, VillageEconomy.stockById(report.stock()),
+                CitizenController.residents(level, village)) : 0;
+        session.citizens().bows(village.id(), bows);
+        if (bows == 0) return List.of();
+        return List.of(NeedPolicy.arrows(Math.min(bows, quota) * (long) BowStyle.ARROW_BATCH, priorities));
     }
 
     /**
