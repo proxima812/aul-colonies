@@ -152,6 +152,10 @@ final class RoleHandover implements CitizenJob {
         CitizenJob.super.release(villager);
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return true; }
+
     @Override
     public String stage() {
         var text = "HANDOVER " + roles.stream().map(Profession::id).collect(Collectors.joining(","));

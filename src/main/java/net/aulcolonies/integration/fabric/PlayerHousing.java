@@ -54,8 +54,33 @@ public final class PlayerHousing {
      * уменьшит резерв — счёт не может быть больше настоящих изумрудов.
      */
     public static int balance(ServerPlayer player, VillageId village) {
-        var economy = net.aulcolonies.AulColoniesMod.bootstrap().economy(player.level().getServer());
-        return economy.map(value -> (int) Math.min(Integer.MAX_VALUE, value.ledger(village).reservedBy(ACCOUNT_PREFIX + player.getUUID()))).orElse(0);
+        return balance(player.level().getServer(), village, player.getUUID());
+    }
+
+    /** Счёт игрока по UUID — игрок может быть не на сервере (налог членов, P12). */
+    static int balance(MinecraftServer server, VillageId village, java.util.UUID player) {
+        var economy = net.aulcolonies.AulColoniesMod.bootstrap().economy(server);
+        return economy.map(value -> (int) Math.min(Integer.MAX_VALUE, value.ledger(village).reservedBy(ACCOUNT_PREFIX + player))).orElse(0);
+    }
+
+    /**
+     * Списать со счёта не больше {@code amount} изумрудов (P12): резерв уменьшается, изумруды остаются в сундуке склада и
+     * становятся свободными изумрудами деревни — казной, из которой платят прилавок и стройка. Возвращает списанное.
+     */
+    static int charge(MinecraftServer server, VillageId village, java.util.UUID player, int amount) {
+        if (amount <= 0) return 0;
+        var economy = net.aulcolonies.AulColoniesMod.bootstrap().economy(server);
+        if (economy.isEmpty()) return 0;
+        var ledger = economy.get().ledger(village);
+        var owner = ACCOUNT_PREFIX + player;
+        long left = amount;
+        for (var reservation : ledger.reservations()) {
+            if (left <= 0) break;
+            if (reservation.owner().equals(owner) && reservation.itemId().equals(net.aulcolonies.economy.MarketPlan.EMERALD)) {
+                left -= ledger.reduce(reservation.id(), left);
+            }
+        }
+        return (int) (amount - left);
     }
 
     /** Изменение счёта: пополнение резервирует изумруды склада (не больше свободных), списание уменьшает резерв. */

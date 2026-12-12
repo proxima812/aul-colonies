@@ -449,6 +449,10 @@ final class MinerWork implements CitizenJob {
         CitizenJob.super.release(worker);
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return fetching || delivery.target() != null; }
+
     public String stage() {
         return fetching ? "TOOL" : supply.walking() ? "SUPPLY" : delivery.target() != null ? "DEPOSIT"
                 : step == null ? (reason.isEmpty() ? "SEARCH" : "WAIT: " + reason) : step.light() ? "LIGHT" : "DIG";

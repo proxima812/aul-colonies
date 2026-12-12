@@ -100,10 +100,25 @@ public final class CitizenController {
         labels.remove(display.getUUID());
     }
 
+    /** Жители на сходе (B5, {@link VillageAssembly}): их работа не тикает, но остаётся в учёте; только память сессии. */
+    private final Set<UUID> assembled = new HashSet<>();
+
+    /** Житель занят срочным шагом работы ({@link CitizenJob#urgent}); жителя без работы в учёте срочное не держит. */
+    boolean urgent(UUID citizen) {
+        var worker = workers.get(citizen);
+        return worker != null && worker.job.urgent();
+    }
+
+    /** Житель пришёл на сход: работа ставится на паузу. */
+    void assemble(UUID citizen) { assembled.add(citizen); }
+
+    /** Сход закончился для жителя: работа продолжается со следующего тика бюджета. */
+    void dismiss(UUID citizen) { assembled.remove(citizen); }
+
     /** Текущий этап работы жителя для диагностики; пусто, если работа не зарегистрирована. */
     public Optional<String> jobStage(UUID citizen) {
         var worker = workers.get(citizen);
-        return worker == null ? Optional.empty() : Optional.of(worker.job.stage());
+        return worker == null ? Optional.empty() : Optional.of(assembled.contains(citizen) ? "ASSEMBLY (" + worker.job.stage() + ")" : worker.job.stage());
     }
 
     public boolean enabled() { return config.general().enabled() && config.citizens().aiEnabled(); }
@@ -122,6 +137,13 @@ public final class CitizenController {
     }
 
     private final Set<VillageId> healerNeeded = new HashSet<>();
+    /** M8: у деревни есть конюшня — нужен животновод. */
+    private final Set<VillageId> herderNeeded = new HashSet<>();
+
+    void herderNeeded(VillageId village, boolean needed) {
+        if (needed) herderNeeded.add(village);
+        else herderNeeded.remove(village);
+    }
     private final Set<VillageId> keeperNeeded = new HashSet<>();
 
     void keeperNeeded(VillageId village, boolean needed) {
@@ -132,6 +154,20 @@ public final class CitizenController {
     void healerNeeded(VillageId village, boolean needed) {
         if (needed) healerNeeded.add(village);
         else healerNeeded.remove(village);
+    }
+
+    private final Set<VillageId> alchemistNeeded = new HashSet<>();
+
+    /** План запросов сообщает, может ли алхимик (M6) сейчас варить или ставить стойку: спрос на него. */
+    void alchemistNeeded(VillageId village, boolean needed) {
+        if (needed) alchemistNeeded.add(village);
+        else alchemistNeeded.remove(village);
+    }
+
+    /** Алхимик деревни посреди варки или установки стойки: роль не снимается, пока стойка не разгружена. */
+    private boolean alchemistBusy(VillageId village) {
+        return workers.values().stream().anyMatch(worker -> worker.village().equals(village)
+                && worker.job() instanceof AlchemistWork job && job.busy());
     }
 
     /** Порядок UUID не зависит от порядка загрузки чанков. Первая лесозаготовка остаётся свободной. */
@@ -225,6 +261,18 @@ public final class CitizenController {
         else lightingNeeded.remove(village);
     }
 
+    /** Оружие ближнего боя поселения на складе и в руках воинов (M3, план запросов): верх спроса на воинов. */
+    private final Map<VillageId, Long> weapons = new HashMap<>();
+    /** Поселения с рейдом у центра на последнем обходе (M3): спрос на воинов растёт. */
+    private final Set<VillageId> raided = new HashSet<>();
+
+    /** План запросов сообщает, сколько оружия ближнего боя у поселения: на складе и в руках воинов (M3). */
+    public void weapons(VillageId village, long count) {
+        if (count < 0) throw new IllegalArgumentException("Negative weapons");
+        if (count > 0) weapons.put(village, count);
+        else weapons.remove(village);
+    }
+
     /** Число поездок кормления (R3): столько курьеров нужно поселению, но не больше квоты. */
     public void feedingNeeded(VillageId village, int batches) {
         if (batches < 0) throw new IllegalArgumentException("Negative feeding batches");
@@ -234,7 +282,8 @@ public final class CitizenController {
 
     /**
      * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → курьер → плавильщик → лесоруб → фермер →
-     * каменотёс → пастух (обоснование — docs/PROFESSIONS.md, «Назначение ролей по спросу»). Строитель нужен, когда у поселения
+     * каменотёс → пастух (обоснование — docs/PROFESSIONS.md, «Назначение ролей по спросу»); воин (M3) идёт сразу за стражником:
+     * по числу взрослых и рейду, но не больше оружия ближнего боя у поселения ({@link WorkforcePlanner#warriors}). Строитель нужен, когда у поселения
      * открыта стройка или план развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске.
      * Курьер — кормление, доставка со склада к стройке и сбор груза. Плавильщик (A27) и пастух (A29) —
      * когда на доске есть заказы их профессии. Каменотёсы (A28, R10) — по объёму заказов карьера, как лесорубы, но не
@@ -269,8 +318,11 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0) + pickups
                         + (int) open.stream().filter(site -> site.freight.needed()).count(), worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.HEALER, healerNeeded.contains(village) ? 1 : 0, 1),
+                new WorkforcePlanner.Demand(Profession.ALCHEMIST, alchemistNeeded.contains(village) || alchemistBusy(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.KEEPER, keeperNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.WARRIOR, WorkforcePlanner.warriors(adults, raided.contains(village),
+                        weapons.getOrDefault(village, 0L)), worker(quotas.warriorsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).size(),
                         Math.min(furnaces.getOrDefault(village, 1), smelterQuota(adults))),
@@ -281,6 +333,7 @@ public final class CitizenController {
                 // J3: шахтёр — работа у именного знамени или заказы угля и сырого железа; одна шахта — не больше одного.
                 new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village)
                         || !orders.orders(village, Profession.MINER).isEmpty() ? 1 : 0, worker(quotas.minersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.HERDER, herderNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
                         worker(quotas.shepherdsPerVillage(), adults)),
                 // J4: разведчик — последним, один на поселение, пока вокруг есть неосмотренная загруженная местность.
@@ -329,6 +382,9 @@ public final class CitizenController {
 
     private void scan(ServerLevel level, Village village) {
         claim(level, village);
+        var center = village.center();
+        if (level.isRaided(new net.minecraft.core.BlockPos(center.x(), center.y(), center.z()))) raided.add(village.id());
+        else raided.remove(village.id());
         var residents = residents(level, village);
         var byId = new HashMap<UUID, Villager>();
         var citizens = new ArrayList<WorkforcePlanner.Citizen>();
@@ -398,6 +454,12 @@ public final class CitizenController {
                 // Груз отмечается только у настоящей прежней работы: роль, сменённая посреди сдачи, работать не начинала.
                 if (changed && !(worker.job instanceof RoleHandover)) RoleHandover.begin(villager, worker.profession);
                 start(worker.dimension, home, villager);
+                continue;
+            }
+            // B5: житель на сходе — работа стоит с тем же шагом и продолжится после схода.
+            if (assembled.contains(entry.getKey())) {
+                worker.job.hold(level, villager);
+                workers.putLast(entry.getKey(), worker);
                 continue;
             }
             worker.job.tick(level, villager, village, warehouses);

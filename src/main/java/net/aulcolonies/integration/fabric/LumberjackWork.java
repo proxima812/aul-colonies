@@ -501,6 +501,10 @@ final class LumberjackWork implements CitizenJob {
         return null;
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return stage == Stage.WALK_TO_CHEST || delivery.target() != null; }
+
     @Override
     public String stage() { return stage == Stage.SEARCH && idle != null ? idle : stage.name(); }
 }

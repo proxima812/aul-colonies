@@ -42,7 +42,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     public static AulConfig defaults() {
         return new AulConfig(SCHEMA_VERSION, new General(true, false),
-                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 2, 1, 1, 1, 2, 1),
+                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 2, 1, 1, 1, 2, 1, 2),
                 new Feature(true), new Feature(false), new WorldGeneration(true));
     }
 
@@ -77,13 +77,23 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
      * {@code smeltersPerVillage}; каменотёс — по объёму заказов карьера, но не больше числа карьеров (R10) и {@code quarrymenPerVillage}; пастух —
      * только при заказах шерсти, но не больше {@code shepherdsPerVillage}; шахтёр (J3) — при работе у именного знамени или
      * заказах угля и сырого железа, не больше {@code minersPerVillage} (0 или 1: у поселения одна шахта; 0 запрещает
-     * автоматического шахтёра, и план не заказывает его добычу). Квота — верх: действующую квоту ограничивает
+     * автоматического шахтёра, и план не заказывает его добычу); воин (M3) — по числу взрослых и рейду, пока на складе или в руках
+     * воинов есть оружие ближнего боя, но не больше {@code warriorsPerVillage}. Квота — верх: действующую квоту ограничивает
      * население ({@code WorkforcePlanner.quota}, R2).
      */
     public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
                            int buildersPerVillage, int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage,
                            int quarrymenPerVillage, int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage,
-                           int childGrowthMultiplier, int minersPerVillage) {
+                           int childGrowthMultiplier, int minersPerVillage, int warriorsPerVillage) {
+        /** Без явной квоты воинов (M3) их нет: прежние сценарии не получают нового работника. */
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
+                        int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
+                        int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage, int childGrowthMultiplier,
+                        int minersPerVillage) {
+            this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
+                    couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, guardsPerVillage, merchantsPerVillage,
+                    childGrowthMultiplier, minersPerVillage, 0);
+        }
         /** Без явной квоты шахтёров их нет: так прежние сценарии не получают нового работника (J3). */
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
                         int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
@@ -152,6 +162,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
             requireRange(guardsPerVillage, 0, 4, "guardsPerVillage");
             requireRange(merchantsPerVillage, 0, 4, "merchantsPerVillage");
             requireRange(minersPerVillage, 0, 1, "minersPerVillage");
+            requireRange(warriorsPerVillage, 0, 8, "warriorsPerVillage");
         }
     }
 
@@ -159,10 +170,11 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     /**
      * Защита территории ACTIVE-деревень (M1): при {@code explosions} взрывы не разрушают блоки территории,
-     * не ломают рамки, картины и стойки и не ранят жителей на ней.
+     * не ломают рамки, картины и стойки и не ранят жителей на ней. При {@code mobGriefing} (M2) мобы не портят
+     * блоки территории, а огонь не поджигает и не сжигает их; ванильное правило {@code mobGriefing} не меняется.
      */
-    public record Protection(boolean explosions) {
-        public static Protection defaults() { return new Protection(true); }
+    public record Protection(boolean explosions, boolean mobGriefing) {
+        public static Protection defaults() { return new Protection(true, true); }
     }
     public record WorldGeneration(boolean glassWarehouses) {}
 

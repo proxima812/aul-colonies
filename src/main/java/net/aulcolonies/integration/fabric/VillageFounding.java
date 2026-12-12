@@ -4,6 +4,7 @@ import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.construction.BlueprintLibrary;
 import net.aulcolonies.construction.PlotPlanner;
+import net.aulcolonies.construction.ResolvedBlueprint;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
@@ -12,6 +13,7 @@ import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageState;
 import net.aulcolonies.village.VillageTier;
+import net.aulcolonies.warehouse.WarehouseJournal;
 import com.mojang.serialization.Codec;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
@@ -35,17 +37,22 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * Основание дочерней деревни (P11). Раз в {@link #CHECK_TICKS} тиков деревня уровня «село» и выше без свободных кроватей
- * ({@link #ready}), у которой на складе есть свободный сундук, ищет место в {@link #DISTANCES} блоках по восьми направлениям:
- * все чанки вокруг загружены (без принудительной загрузки), центр вне всех территорий с запасом {@link #MARGIN}, под
- * {@link VillageDevelopment#BLUEPRINT} находится участок ({@link VillagePlots#select}). Новое поселение записывается в
+ * Основание дочерней деревни (P11) походом за новым местом (J5). Раз в {@link #CHECK_TICKS} тиков деревня уровня «село» и
+ * выше без свободных кроватей ({@link #ready}), у которой на складе есть свободный сундук, ищет место: сначала лучшие места
+ * карты разведчика ({@link VillageSurvey#sites}), затем — запасной путь P11 — {@link #DISTANCES} блоков по восьми
+ * направлениям. Для любого места все чанки вокруг загружены (без принудительной загрузки), центр вне всех территорий с
+ * запасом {@link #MARGIN}, не в воде, под {@link VillageDevelopment#BLUEPRINT} находится участок ({@link VillagePlots#select}).
+ * Новое поселение записывается в
  * реестр без колокола и с меткой {@link #FOUNDED} на чанке центра: мод опознаёт свои поселения по записи. Колокол приносит
  * игрок, вешает строитель ({@link BellWork}). Один свободный взрослый становится переселенцем
  * ({@link SettlerWork}: несёт сундук для склада), ещё один-два без роли идут следом с тегом переселения
- * ({@link VillageMigration}). Дальше поселение растёт само существующими механиками.
+ * ({@link VillageMigration}). Разведчик родителя идёт впереди и ждёт на месте до конца похода ({@link ScoutWork}).
+ * Дальше поселение растёт само существующими механиками.
  *
- * <p>Состояния основания в памяти нет: идущее основание опознаётся по реестру — недавнее поселение рядом без склада
- * ({@link #pending}); переселенец в пути после рестарта подхватывается обходом {@link #ADOPT_TICKS}.
+ * <p>Состояния основания в памяти нет: идущий поход опознаётся по реестру — недавнее поселение рядом без склада
+ * ({@link #expedition}); переселенец в пути после рестарта подхватывается обходом {@link #ADOPT_TICKS}. Поход, который
+ * никто не довёл (переселенец погиб или потерян), списывает проверка {@link #expire}: поселение помечается заброшенным,
+ * и спутники возвращаются домой.
  */
 public final class VillageFounding {
     public static final int CHECK_TICKS = 6000;
@@ -54,8 +61,15 @@ public final class VillageFounding {
     static final int[] DISTANCES = {176, 192, 208};
     /** Запас от чужих территорий для центра нового поселения. */
     static final int MARGIN = 32;
-    /** Выборов участка за одну проверку: выбор дорогой, остальные направления — на следующей проверке. */
+    /** Выборов участка за одну проверку: выбор дорогой, остальные места — на следующей проверке. */
     private static final int MAX_PLOT_ATTEMPTS = 4;
+    /** Мест карты разведчика, которые рассматриваются за проверку (выборов участка — не больше {@link #MAX_PLOT_ATTEMPTS}). */
+    private static final int SURVEY_SITES = 8;
+    /**
+     * Дальность поиска идущего похода от центра родителя в игре: дальше самого дальнего места основания — по карте
+     * ({@link VillageSurvey#RANGE}) и по направлениям ({@link #DISTANCES}).
+     */
+    static final int EXPEDITION_REACH = Math.max(VillageSurvey.RANGE, DISTANCES[DISTANCES.length - 1]) + 16;
     private static final int MAX_MIGRANTS = 2;
     private static final int ANNOUNCE_RADIUS = 256;
 
@@ -127,6 +141,7 @@ public final class VillageFounding {
         var development = bootstrap.development(server);
         var economy = bootstrap.economy(server);
         if (development.isEmpty() || economy.isEmpty() || !session.get().villages().writable() || !session.get().warehouses().writable()) return;
+        expire(server, session.get());
         for (var village : session.get().villages().villages()) {
             if (village.state() != VillageState.ACTIVE) continue;
             var level = CitizenController.level(server, village);
@@ -140,7 +155,7 @@ public final class VillageFounding {
     }
 
     private void found(MinecraftServer server, ServerSession session, VillageEconomy economy, ServerLevel level, Village parent) {
-        if (pending(session, parent, level.getGameTime())) return;
+        if (expedition(session.villages().villages(), session.warehouses(), parent, level.getGameTime(), reach()).isPresent()) return;
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, parent, session.warehouses()));
         if (economy.ledger(parent.id()).free(SettlerWork.CHEST, stock) < 1) return;
         var free = freeAdults(level, parent);
@@ -151,14 +166,14 @@ public final class VillageFounding {
         if (migrants.isEmpty()) return;
         var site = site(server, session, level, parent);
         if (site == null) return;
-        var child = new Village(VillageId.create(), site, parent.radius(), Set.of(), VillageState.ACTIVE, level.getGameTime());
+        var child = new Village(VillageId.create(), site.location(), parent.radius(), Set.of(), VillageState.ACTIVE, level.getGameTime());
         try {
             session.villages().register(child);
         } catch (IllegalArgumentException e) {
             ModConstants.LOGGER.warn("[AUL Colonies] Village {}: founding site {} rejected: {}", parent.id().value(), site, e.getMessage());
             return;
         }
-        var centerChunk = level.getChunkSource().getChunkNow(site.x() >> 4, site.z() >> 4);
+        var centerChunk = level.getChunkSource().getChunkNow(site.location().x() >> 4, site.location().z() >> 4);
         if (centerChunk != null) centerChunk.setAttached(FOUNDED, true);
         // G15: дочерняя деревня входит в государство основателя (у одиночного основателя оно появляется).
         VillageStates.founded(level, session, economy, parent, child);
@@ -167,29 +182,66 @@ public final class VillageFounding {
         CitizenRoles.setPinned(settler, true);
         settler.addTag(SettlerWork.TAG + child.id().value());
         for (var migrant : migrants) migrant.addTag(VillageMigration.TAG + child.id().value());
-        ModConstants.LOGGER.info("[AUL Colonies] Village {} founds village {} at {}: settler {}, migrants {}", parent.id().value(),
-                child.id().value(), site, settler.getUUID(), migrants.stream().map(Villager::getUUID).toList());
+        ModConstants.LOGGER.info("[AUL Colonies] Village {} founds village {} at {} ({}): settler {}, migrants {}", parent.id().value(),
+                child.id().value(), site.location(), site.surveyed() ? "scout map" : "fallback direction", settler.getUUID(),
+                migrants.stream().map(Villager::getUUID).toList());
         announce(level, parent.center(), player -> PlayerText.t(player,
                 "Жители деревни " + PlayerText.village(player, parent.id()) + " отправились основать поселение "
-                        + PlayerText.village(player, child.id()) + ": переселенец несёт сундук для склада.",
+                        + PlayerText.village(player, child.id()) + (site.surveyed() ? " на месте, найденном разведчиком" : "")
+                        + ": переселенец несёт сундук для склада.",
                 "Villagers of " + PlayerText.village(player, parent.id()) + " set out to found settlement "
-                        + PlayerText.village(player, child.id()) + ": the settler carries a chest for its storage."));
+                        + PlayerText.village(player, child.id()) + (site.surveyed() ? " at a site found by the scout" : "")
+                        + ": the settler carries a chest for its storage."));
+    }
+
+    /** Дальность поиска идущего похода этого экземпляра: дальше самого дальнего места по карте и по направлениям. */
+    private int reach() {
+        return Math.max(VillageSurvey.RANGE, distances[distances.length - 1]) + 16;
     }
 
     /**
-     * Основание уже идёт: в пределах {@link #DISTANCES} от родителя есть незаброшенное поселение моложе
-     * {@link SettlerWork#GIVE_UP_TICKS} тиков без зарегистрированных контейнеров склада.
+     * Идущий поход родителя (J5): ближайшее незаброшенное поселение в {@code reach} блоках от его центра, которое ещё
+     * основывается ({@link #pending}). Пусто — похода нет. Связь «родитель — дочь» не хранится: у двух родителей рядом
+     * поход общий.
      */
-    private boolean pending(ServerSession session, Village parent, long now) {
-        long reach = distances[distances.length - 1] + 16L;
-        for (var other : session.villages().villages()) {
-            if (other.id().equals(parent.id()) || other.state() == VillageState.ABANDONED
-                    || !other.center().dimension().equals(parent.center().dimension())) continue;
+    static Optional<Village> expedition(List<Village> villages, WarehouseJournal warehouses, Village parent, long now, int reach) {
+        Village best = null;
+        long bestDistance = Long.MAX_VALUE;
+        for (var other : villages) {
+            if (other.id().equals(parent.id()) || !other.center().dimension().equals(parent.center().dimension())) continue;
             long dx = other.center().x() - parent.center().x(), dz = other.center().z() - parent.center().z();
-            if (dx * dx + dz * dz > reach * reach || now - other.createdAtGameTick() > SettlerWork.GIVE_UP_TICKS) continue;
-            if (session.warehouses().containers().forVillage(other.id().value()).isEmpty()) return true;
+            long distance = dx * dx + dz * dz;
+            if (distance > (long) reach * reach || distance >= bestDistance || !pending(other, warehouses, now)) continue;
+            best = other;
+            bestDistance = distance;
         }
-        return false;
+        return Optional.ofNullable(best);
+    }
+
+    /** Поселение ещё основывается: не заброшено, моложе {@link SettlerWork#GIVE_UP_TICKS} тиков, и склада у него нет. */
+    static boolean pending(Village village, WarehouseJournal warehouses, long now) {
+        return village.state() != VillageState.ABANDONED && now - village.createdAtGameTick() <= SettlerWork.GIVE_UP_TICKS
+                && warehouses.containers().forVillage(village.id().value()).isEmpty();
+    }
+
+    /**
+     * Сорванный поход, который никто не довёл (переселенец погиб или потерян, J5): поселение с меткой {@link #FOUNDED},
+     * старше {@link SettlerWork#GIVE_UP_TICKS} с запасом одной проверки и без склада, помечается заброшенным. Спутники и
+     * разведчик видят это и возвращаются домой. Поселения без метки (ванильные, созданные командой) не трогаются; метка
+     * читается только с загруженного чанка центра.
+     */
+    private void expire(MinecraftServer server, ServerSession session) {
+        for (var village : List.copyOf(session.villages().villages())) {
+            if (village.state() == VillageState.ABANDONED) continue;
+            var level = CitizenController.level(server, village);
+            if (level == null || level.getGameTime() - village.createdAtGameTick() <= SettlerWork.GIVE_UP_TICKS + CHECK_TICKS) continue;
+            if (!session.warehouses().containers().forVillage(village.id().value()).isEmpty() || !founded(level, village)) continue;
+            session.villages().changeState(village.id(), VillageState.ABANDONED);
+            ModConstants.LOGGER.info("[AUL Colonies] Founding of village {} expired without storage", village.id().value());
+            announce(level, village.center(), player -> PlayerText.t(player,
+                    "Основание поселения " + PlayerText.village(player, village.id()) + " не удалось: поход не дошёл, жители возвращаются домой.",
+                    "Founding of settlement " + PlayerText.village(player, village.id()) + " failed: the expedition did not arrive, villagers return home."));
+        }
     }
 
     /** Свободные взрослые: роль не закреплена, не мэр, не nitwit, не уходят; сначала жители без роли. */
@@ -203,29 +255,51 @@ public final class VillageFounding {
                 .toList();
     }
 
-    /** Место нового поселения: центр поверхности, где под первый дом находится участок; {@code null} — места нет. */
-    private VillageLocation site(MinecraftServer server, ServerSession session, ServerLevel level, Village parent) {
+    /** Найденное место: центр на поверхности; {@code surveyed} — место с карты разведчика, а не запасное направление. */
+    private record Site(VillageLocation location, boolean surveyed) {}
+
+    /**
+     * Место нового поселения: центр поверхности, где под первый дом находится участок; {@code null} — места нет. Сначала
+     * лучшие места карты разведчика (J5), затем направления P11; выборов участка на всё — не больше {@link #MAX_PLOT_ATTEMPTS}.
+     */
+    private Site site(MinecraftServer server, ServerSession session, ServerLevel level, Village parent) {
         var blueprint = BlueprintLibrary.load(server.getResourceManager()).blueprints().get(VillageDevelopment.BLUEPRINT);
         if (blueprint == null) return null;
-        int radius = parent.radius();
-        var dimension = parent.center().dimension();
         var villages = session.villages().villages();
         var terrain = VillagePlots.terrain(level);
-        int attempts = 0;
+        int[] attempts = {0};
+        for (var mapped : VillageSurvey.sites(level, parent, villages, SURVEY_SITES)) {
+            var location = check(session, level, parent, blueprint, terrain, villages, mapped.x(), mapped.z(), attempts);
+            if (location != null) return new Site(location, true);
+            if (attempts[0] >= MAX_PLOT_ATTEMPTS) return null;
+        }
         for (int distance : distances) {
             for (int direction = 0; direction < 8; direction++) {
                 double angle = Math.PI / 4 * direction;
                 int x = parent.center().x() + (int) Math.round(Math.cos(angle) * distance);
                 int z = parent.center().z() + (int) Math.round(Math.sin(angle) * distance);
-                if (!loaded(level, x, z, radius + VillagePlots.MARGIN) || claimed(villages, dimension, x, z)) continue;
-                var column = terrain.column(x, z);
-                if (column == null || column.liquid()) continue;
-                if (attempts++ >= MAX_PLOT_ATTEMPTS) return null;
-                var selection = VillagePlots.select(level, blueprint, x, z, radius, session.warehouses(), PlotPlanner.Settings.DEFAULT);
-                if (selection.result().plot().isPresent()) return new VillageLocation(dimension, x, column.ground() + 1, z);
+                var location = check(session, level, parent, blueprint, terrain, villages, x, z, attempts);
+                if (location != null) return new Site(location, false);
+                if (attempts[0] >= MAX_PLOT_ATTEMPTS) return null;
             }
         }
         return null;
+    }
+
+    /**
+     * Точка как центр нового поселения: чанки вокруг загружены, точка не занята ({@link #claimed}), колонна не в воде, под
+     * {@link VillageDevelopment#BLUEPRINT} находится участок. Каждый выбор участка увеличивает {@code attempts[0]}.
+     */
+    private static VillageLocation check(ServerSession session, ServerLevel level, Village parent, ResolvedBlueprint blueprint,
+                                         PlotPlanner.Terrain terrain, List<Village> villages, int x, int z, int[] attempts) {
+        int radius = parent.radius();
+        var dimension = parent.center().dimension();
+        if (!loaded(level, x, z, radius + VillagePlots.MARGIN) || claimed(villages, dimension, x, z)) return null;
+        var column = terrain.column(x, z);
+        if (column == null || column.liquid()) return null;
+        attempts[0]++;
+        var selection = VillagePlots.select(level, blueprint, x, z, radius, session.warehouses(), PlotPlanner.Settings.DEFAULT);
+        return selection.result().plot().isPresent() ? new VillageLocation(dimension, x, column.ground() + 1, z) : null;
     }
 
     /** Все чанки квадрата вокруг точки загружены; ничего не загружает. */
@@ -259,7 +333,7 @@ public final class VillageFounding {
             var level = CitizenController.level(server, village);
             if (level == null || !CitizenController.centerLoaded(level, village)) continue;
             var center = village.center();
-            long reach = (long) village.radius() * 2 + distances[distances.length - 1];
+            long reach = (long) village.radius() * 2 + reach();
             var box = new AABB(center.x() - reach, center.y() - 64, center.z() - reach, center.x() + reach + 1, center.y() + 64, center.z() + reach + 1);
             for (var villager : level.getEntitiesOfClass(Villager.class, box, villager -> villager.isAlive() && SettlerWork.settling(villager))) {
                 session.citizens().adopt(level, villager);

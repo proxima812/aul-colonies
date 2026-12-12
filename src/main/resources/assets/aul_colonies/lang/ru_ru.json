@@ -14,8 +14,10 @@
   "profession.aul_colonies.miner": "Шахтёр",
   "profession.aul_colonies.guard": "Стражник",
   "profession.aul_colonies.merchant": "Торговец",
+  "profession.aul_colonies.alchemist": "Алхимик",
   "profession.aul_colonies.settler": "Переселенец",
   "profession.aul_colonies.scout": "Разведчик",
+  "profession.aul_colonies.warrior": "Воин",
   "office.aul_colonies.mayor": "Мэр",
   "office.aul_colonies.rais": "Раис",
   "sign.aul_colonies.warehouse": "Склад"

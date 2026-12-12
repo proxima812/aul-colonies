@@ -24,6 +24,8 @@ public final class AulColoniesMod implements ModInitializer {
         net.aulcolonies.integration.fabric.PlayerWork.initialize();
         net.aulcolonies.integration.fabric.VillageElections.initialize();
         net.aulcolonies.integration.fabric.VillageMembers.initialize();
+        net.aulcolonies.integration.fabric.VillageTaxes.initialize();
+        net.aulcolonies.integration.fabric.VillageCredit.initialize();
         net.aulcolonies.integration.fabric.VillageDistricts.initialize();
         net.aulcolonies.integration.fabric.VillageFounding.initialize();
         net.aulcolonies.integration.fabric.VillageSurvey.initialize();

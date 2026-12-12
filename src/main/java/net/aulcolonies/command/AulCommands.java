@@ -106,6 +106,7 @@ public final class AulCommands {
                         .then(gamemaster(VillageRequestsCommand.node(bootstrap)))
                         .then(gamemaster(VillageMayorCommand.node(bootstrap)))
                         .then(gamemaster(MembersCommand.node("/aul village members", true, (source, id) -> members(source, bootstrap, id))))
+                        .then(gamemaster(TaxCommand.node("/aul village tax", true, (source, id) -> members(source, bootstrap, id))))
                         .then(gamemaster(VillageDistrictsCommand.node(bootstrap)))
                         .then(gamemaster(StateCommand.operator(bootstrap)))
                         // Членство и заказ игрока (G2) — без прав оператора.
@@ -115,7 +116,9 @@ public final class AulCommands {
                                 .executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.STATUS))
                                 .then(Commands.literal("take").executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.TAKE)))
                                 .then(Commands.literal("deliver").executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.DELIVER)))
-                                .then(Commands.literal("drop").executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.DROP)))))
+                                .then(Commands.literal("drop").executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.DROP))))
+                        // Кредит ресурсами (P13) — без прав оператора.
+                        .then(net.aulcolonies.integration.fabric.VillageCredit.node(bootstrap)))
                 .then(Commands.literal("vote")
                         .executes(context -> VillageElections.vote(context.getSource().getPlayerOrException(), bootstrap, null))
                         .then(Commands.argument("candidate", StringArgumentType.greedyString())
@@ -194,7 +197,7 @@ public final class AulCommands {
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village districts [UUID], /aul village state [UUID|ally UUID UUID], /aul village members [mode open|application|accept|reject|exclude <игрок>] [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan|members] — полномочия избранного игрока-мэра на территории своей деревни (members — режим вступления, заявки и исключение). /aul state [vote|ally <деревня>] — государство деревни, голос мэра-игрока за раиса и союз от главы-игрока. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village districts [UUID], /aul village state [UUID|ally UUID UUID], /aul village members [mode open|application|accept|reject|exclude <игрок>] [UUID], /aul village tax [ставка|reset] [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul village credit [take <предмет> <число>|repay] — кредит ресурсами со склада для членов деревни, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan|members|tax] — полномочия избранного игрока-мэра на территории своей деревни (members — режим вступления, заявки и исключение; tax — ставка налога членов), /aul house buy|info — дом и счёт. /aul state [vote|ally <деревня>] — государство деревни, голос мэра-игрока за раиса и союз от главы-игрока. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 

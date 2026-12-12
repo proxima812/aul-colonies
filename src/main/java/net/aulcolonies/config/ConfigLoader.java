@@ -94,7 +94,8 @@ public final class ConfigLoader {
                         integer(citizens, "guardsPerVillage", 0, 4, defaults.citizens().guardsPerVillage()),
                         integer(citizens, "merchantsPerVillage", 0, 4, defaults.citizens().merchantsPerVillage()),
                         integer(citizens, "childGrowthMultiplier", 1, 16, defaults.citizens().childGrowthMultiplier()),
-                        integer(citizens, "minersPerVillage", 0, 1, defaults.citizens().minersPerVillage())),
+                        integer(citizens, "minersPerVillage", 0, 1, defaults.citizens().minersPerVillage()),
+                        integer(citizens, "warriorsPerVillage", 0, 8, defaults.citizens().warriorsPerVillage())),
                 new AulConfig.Feature(bool(economy, "enabled", defaults.economy().enabled())),
                 new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())),
                 new AulConfig.WorldGeneration(bool(worldGeneration, "glassWarehouses",
@@ -105,7 +106,8 @@ public final class ConfigLoader {
                         integer(simulation, "maxLoadedChunks", 1, 4096, defaults.simulation().maxLoadedChunks()),
                         rotation(simulation, defaults.simulation().rotationIntervalTicks()),
                         bool(simulation, "preventEmptyServerPause", defaults.simulation().preventEmptyServerPause(), false)),
-                new AulConfig.Protection(bool(protection, "explosions", defaults.protection().explosions())));
+                new AulConfig.Protection(bool(protection, "explosions", defaults.protection().explosions()),
+                        bool(protection, "mobGriefing", defaults.protection().mobGriefing())));
     }
 
     /** {@code activation} главнее прежнего {@code keepActiveVillagesLoaded}; неверное значение выключает удержание. */

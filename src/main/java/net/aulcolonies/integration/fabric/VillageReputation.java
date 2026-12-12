@@ -175,6 +175,20 @@ public final class VillageReputation {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { OPEN.clear(); PENDING.clear(); WARNED.clear(); });
     }
 
+    /**
+     * Перенос между складом и игроком по команде (кредит P13): если у игрока есть незакрытый снимок сундука, сдвигает в нём
+     * инвентарь на перенесённое ({@code toPlayer > 0} — игрок получил, {@code < 0} — отдал), чтобы перенос не засчитался
+     * при закрытии сундука ни кражей, ни подарком, ни пополнением счёта.
+     */
+    static void transferred(UUID player, String item, long toPlayer) {
+        if (toPlayer == 0) return;
+        OPEN.computeIfPresent(player, (id, snapshot) -> {
+            var inventory = new HashMap<>(snapshot.inventory());
+            inventory.merge(item, toPlayer, Long::sum);
+            return new Snapshot(snapshot.village(), snapshot.level(), snapshot.pair(), snapshot.chest(), inventory);
+        });
+    }
+
     private static void hit(ServerPlayer attacker, ServerLevel level, Village village) {
         var key = new Key(attacker.getUUID(), village.id());
         long now = level.getGameTime();
