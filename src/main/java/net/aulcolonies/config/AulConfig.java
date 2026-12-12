@@ -36,7 +36,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     public static AulConfig defaults() {
         return new AulConfig(SCHEMA_VERSION, new General(true, false),
-                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 1, 1, 1, 1),
+                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 2, 1, 1, 1),
                 new Feature(true), new Feature(false), new WorldGeneration(true));
     }
 
@@ -68,7 +68,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
      * стройка или нужда в доме), но не больше {@code buildersPerVillage}; ремесленник — по одному на заказ изготовления
      * на доске, но не больше {@code craftersPerVillage}; курьер — только когда правило кормления видит, кого кормить, и еда
      * есть на складе, но не больше {@code couriersPerVillage}; плавильщик — только при заказах печи на доске, но не больше
-     * {@code smeltersPerVillage}; каменотёс — только при заказах карьера, но не больше {@code quarrymenPerVillage}; пастух —
+     * {@code smeltersPerVillage}; каменотёс — по объёму заказов карьера, но не больше числа карьеров (R10) и {@code quarrymenPerVillage}; пастух —
      * только при заказах шерсти, но не больше {@code shepherdsPerVillage}. Квота — верх: действующую квоту ограничивает
      * население ({@code WorkforcePlanner.quota}, R2).
      */
