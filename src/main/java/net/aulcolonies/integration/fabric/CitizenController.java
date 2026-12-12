@@ -64,6 +64,8 @@ public final class CitizenController {
     private final Set<VillageId> lightingNeeded = new HashSet<>();
     /** Поселению без колокола у центра есть что вешать (колокол на складе или у строителя): спрос на строителя. */
     private final Set<VillageId> bellNeeded = new HashSet<>();
+    /** В зоне разведки есть неосмотренные загруженные чанки (J4): спрос на разведчика. */
+    private final Set<VillageId> scoutNeeded = new HashSet<>();
     /** Есть сделка с соседней деревней (P9): спрос на торговца. */
     private final Set<VillageId> tradeNeeded = new HashSet<>();
     /** Тик последнего переназначения по поселениям — защита от дёрганья ролей; только память сессии. */
@@ -205,6 +207,12 @@ public final class CitizenController {
         else tradeNeeded.remove(village);
     }
 
+    /** План запросов сообщает, есть ли работа разведчику (J4): неосмотренные загруженные чанки вокруг поселения. */
+    void scoutNeeded(VillageId village, boolean needed) {
+        if (needed) scoutNeeded.add(village);
+        else scoutNeeded.remove(village);
+    }
+
     /** План запросов сообщает, есть ли что вешать у центра без колокола: колокол на складе или в руках строителя. */
     public void bellNeeded(VillageId village, boolean needed) {
         if (needed) bellNeeded.add(village);
@@ -274,7 +282,9 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village)
                         || !orders.orders(village, Profession.MINER).isEmpty() ? 1 : 0, worker(quotas.minersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
-                        worker(quotas.shepherdsPerVillage(), adults)));
+                        worker(quotas.shepherdsPerVillage(), adults)),
+                // J4: разведчик — последним, один на поселение, пока вокруг есть неосмотренная загруженная местность.
+                new WorkforcePlanner.Demand(Profession.SCOUT, scoutNeeded.contains(village) ? 1 : 0, 1));
     }
 
     /** Квота профессии, кроме лесорубов и фермеров, с учётом населения. */

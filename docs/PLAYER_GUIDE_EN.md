@@ -23,6 +23,7 @@ The summary shows:
 - the current construction with progress or the reason it is paused;
 - the road to a neighbouring village with its progress (or "repair" while a finished road is re-checked), and roads already finished;
 - the mayor and its main decision;
+- scouting: how many chunks around the scout has surveyed and the best site for a new settlement;
 - up to five items the village needs from you;
 - your reputation with this village.
 
@@ -146,6 +147,7 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples from storage |
 | Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
+| Scout | walks the surroundings up to 224 blocks from the centre and records forest, sand, stone, water and flat ground; the best sites for a new settlement appear in the bell summary | a village of 6 or more villagers; walks only where the terrain is already loaded |
 | Unassigned | a villager with no work yet | — |
 
 To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging. Without a banner, an assigned miner digs its own spiral staircase down on flat ground between the village core and its edge, then a gallery with side branches at the bottom, lit with torches from storage. A branch stops before water or lava.

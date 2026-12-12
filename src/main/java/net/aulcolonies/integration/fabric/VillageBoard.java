@@ -128,6 +128,15 @@ public final class VillageBoard {
                     .withStyle(ChatFormatting.GRAY));
         }
 
+        // J4: карта разведчика — сколько осмотрено и лучшее место для нового поселения (пустая карта строки не даёт).
+        VillageSurvey.read(level, village).filter(map -> !map.isEmpty()).ifPresent(map -> {
+            var best = VillageSurvey.best(level, village, session.villages().villages());
+            String place = best.map(spot -> (ru ? "лучшее место для нового поселения — " : "best site for a new settlement: ")
+                    + spot.x() + ", " + spot.z()).orElse(ru ? "места для нового поселения пока нет" : "no site for a new settlement yet");
+            lines.add(Component.literal((ru ? "Разведка: осмотрено участков " : "Scouting: chunks surveyed ") + map.size() + "; " + place)
+                    .withStyle(ChatFormatting.GRAY));
+        });
+
         var mayor = bootstrap.economy(level.getServer()).flatMap(economy -> economy.governance().report(id));
         if (mayor.isPresent()) {
             var reasons = mayor.get().decision().reasons();
