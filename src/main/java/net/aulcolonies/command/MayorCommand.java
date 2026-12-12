@@ -9,6 +9,7 @@ import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.NeedKind;
 import net.aulcolonies.economy.PriorityTable;
+import net.aulcolonies.governance.Election;
 import net.aulcolonies.governance.OfficePowers;
 import net.aulcolonies.integration.fabric.PlayerText;
 import net.aulcolonies.integration.fabric.VillageDevelopment;
@@ -86,6 +87,8 @@ final class MayorCommand {
                     "You are not the mayor of " + PlayerText.village(player, village.get().id()) + ": you cannot govern it. Players and residents elect the mayor: /aul vote.");
             return null;
         }
+        // G10: мэр на сервере — отмечаем присутствие; после отсутствия полномочия возвращаются, и. о. больше не действует.
+        VillageElections.presence(level, village.get());
         return new Office(player, session.get(), level, village.get());
     }
 
@@ -111,6 +114,8 @@ final class MayorCommand {
                 "• /aul mayor members — members and applications; mode open|application — admission mode; accept|reject <player> — an application; exclude <player> — expel");
         tell(player, ChatFormatting.GRAY, "Ваши приоритеты — как у оператора; поправки заместителя-жителя добавляются сверху.",
                 "Your priorities work like an operator's; the resident deputy's adjustments are added on top.");
+        tell(player, ChatFormatting.GRAY, "Если вас нет на сервере больше " + Election.ABSENCE_DAYS + " игровых дней, заместитель — и. о. мэра с вашими приоритетами; вернётесь — управляете снова.",
+                "If you are away from the server for more than " + Election.ABSENCE_DAYS + " in-game days, the deputy is acting mayor with your priorities; come back to govern again.");
         return Command.SINGLE_SUCCESS;
     }
 
