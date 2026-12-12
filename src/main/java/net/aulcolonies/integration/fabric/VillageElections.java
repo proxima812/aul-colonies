@@ -16,6 +16,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -48,7 +49,9 @@ import java.util.stream.Stream;
  * <p>Победил игрок: его UUID и имя в {@link Data#mayor()}, а тег должности получает NPC-заместитель — второй по голосам
  * житель; он принимает решения {@link net.aulcolonies.governance.MayorPolicy} за игрока; сам мэр-игрок управляет приоритетами
  * и смотрит план через {@code /aul mayor} ({@link net.aulcolonies.governance.OfficePowers}, {@link #playerMayor}).
- * Серверный поток.
+ * Последний игровой день, когда мэр-игрок был на сервере, — {@link Data#seen()} ({@link #presence}); если его нет дольше
+ * {@link Election#ABSENCE_DAYS} дней, заместитель — и. о. мэра с приоритетами, которые оставил игрок (G10), а вернувшийся
+ * игрок снова управляет сам. Серверный поток.
  */
 public final class VillageElections {
     /**
@@ -65,7 +68,7 @@ public final class VillageElections {
      */
     public record Data(int term, long startDay, int streak, Optional<Election.Player> mayor, Optional<UUID> deputy,
                        List<Election.Player> candidates, Map<UUID, UUID> votes, Optional<Approval.State> approval,
-                       Optional<Recall> recall) {
+                       Optional<Recall> recall, Optional<Long> seen) {
         static final Codec<Election.Player> PLAYER = RecordCodecBuilder.create(instance -> instance.group(
                 UUIDUtil.CODEC.fieldOf("id").forGetter(Election.Player::id),
                 Codec.STRING.fieldOf("name").forGetter(Election.Player::name),
@@ -92,7 +95,8 @@ public final class VillageElections {
                 PLAYER.listOf().fieldOf("candidates").forGetter(Data::candidates),
                 Codec.unboundedMap(UUIDUtil.STRING_CODEC, UUIDUtil.CODEC).fieldOf("votes").forGetter(Data::votes),
                 APPROVAL.optionalFieldOf("approval").forGetter(Data::approval),
-                RECALL.optionalFieldOf("recall").forGetter(Data::recall)).apply(instance, Data::new));
+                RECALL.optionalFieldOf("recall").forGetter(Data::recall),
+                Codec.LONG.optionalFieldOf("seen").forGetter(Data::seen)).apply(instance, Data::new));
 
         public Data {
             candidates = List.copyOf(candidates);
@@ -105,15 +109,33 @@ public final class VillageElections {
             this(term, startDay, streak, mayor, deputy, candidates, votes, Optional.empty(), Optional.empty());
         }
 
+        /** Состояние без дня последнего присутствия мэра-игрока (как в мирах до G10). */
+        public Data(int term, long startDay, int streak, Optional<Election.Player> mayor, Optional<UUID> deputy,
+                    List<Election.Player> candidates, Map<UUID, UUID> votes, Optional<Approval.State> approval, Optional<Recall> recall) {
+            this(term, startDay, streak, mayor, deputy, candidates, votes, approval, recall, Optional.empty());
+        }
+
         static Data fresh(long day) {
             return new Data(1, day, 1, Optional.empty(), Optional.empty(), List.of(), Map.of());
         }
 
-        Data withCandidates(List<Election.Player> value) { return new Data(term, startDay, streak, mayor, deputy, value, votes, approval, recall); }
-        Data withVotes(Map<UUID, UUID> value) { return new Data(term, startDay, streak, mayor, deputy, candidates, value, approval, recall); }
+        Data withCandidates(List<Election.Player> value) { return new Data(term, startDay, streak, mayor, deputy, value, votes, approval, recall, seen); }
+        Data withVotes(Map<UUID, UUID> value) { return new Data(term, startDay, streak, mayor, deputy, candidates, value, approval, recall, seen); }
         Data withOffice(int streakValue, Optional<Election.Player> mayorValue, Optional<UUID> deputyValue) {
-            return new Data(term, startDay, streakValue, mayorValue, deputyValue, candidates, votes, approval, recall);
+            return new Data(term, startDay, streakValue, mayorValue, deputyValue, candidates, votes, approval, recall, seen);
         }
+        Data withSeen(Optional<Long> value) { return new Data(term, startDay, streak, mayor, deputy, candidates, votes, approval, recall, value); }
+
+        /**
+         * Сколько игровых дней мэра-игрока не было на сервере по сохранённому дню присутствия (G10); 0 — мэр-житель или день
+         * ещё не записан (мир до G10).
+         */
+        public long absentDays(long day) {
+            return mayor.isPresent() && seen.isPresent() ? Election.absentDays(seen.get(), day) : 0;
+        }
+
+        /** Мэра-игрока нет дольше {@link Election#ABSENCE_DAYS} дней: за него действует NPC-заместитель — и. о. (G10). */
+        public boolean absent(long day) { return absentDays(day) > Election.ABSENCE_DAYS; }
 
         /** Отзыв в текущем сроке: досрочные выборы назначены. */
         public Optional<Recall> pendingRecall() { return recall.filter(value -> value.term() == term); }
@@ -171,6 +193,7 @@ public final class VillageElections {
         if (!data.due(today)) {
             var next = approve(level, village, data, today, survey);
             if (!next.equals(data)) chunk.setAttached(TYPE, next);
+            if (next.absent(today) && !next.absent(today - 1)) leftActing(level, village, next, today);
             return new Outcome(Optional.of(next), tagged.or(next::deputy));
         }
         var early = data.pendingRecall().isPresent();
@@ -184,14 +207,16 @@ public final class VillageElections {
         Data next;
         Optional<UUID> preferred;
         if (result.isEmpty()) {
-            next = new Data(nextTerm, today, data.streak(), data.mayor(), data.deputy(), List.of(), Map.of(), approval, data.recall());
+            next = new Data(nextTerm, today, data.streak(), data.mayor(), data.deputy(), List.of(), Map.of(), approval, data.recall(), data.seen());
             preferred = tagged.or(data::deputy);
         } else {
             var winner = result.get().winner();
             boolean kept = incumbent.filter(winner.candidate()::equals).isPresent();
             var player = winner.player() ? ballot.players().stream().filter(entry -> entry.id().equals(winner.candidate())).findFirst() : Optional.<Election.Player>empty();
             var deputy = result.get().deputy();
-            next = new Data(nextTerm, today, kept ? data.streak() + 1 : 1, player, deputy, List.of(), Map.of(), approval, data.recall());
+            // G10: переизбранный мэр-игрок сохраняет день присутствия; новый отсчитывает отсутствие со дня победы.
+            var seen = player.isEmpty() ? Optional.<Long>empty() : kept && data.seen().isPresent() ? data.seen() : Optional.of(today);
+            next = new Data(nextTerm, today, kept ? data.streak() + 1 : 1, player, deputy, List.of(), Map.of(), approval, data.recall(), seen);
             preferred = player.isPresent() ? deputy : Optional.of(winner.candidate());
             announce(level, village, result.get(), ballot, nextTerm, early);
             ModConstants.LOGGER.info("[AUL Colonies] Village {} {}election, term {}: {} wins ({} votes), deputy {}", village.id().value(),
@@ -209,10 +234,10 @@ public final class VillageElections {
     private static Data approve(ServerLevel level, Village village, Data data, long today, Approval.Survey survey) {
         var state = Approval.next(data.approval(), today, survey);
         var next = new Data(data.term(), data.startDay(), data.streak(), data.mayor(), data.deputy(), data.candidates(), data.votes(),
-                Optional.of(state), data.recall());
+                Optional.of(state), data.recall(), data.seen());
         if (data.pendingRecall().isPresent() || !Approval.recall(state) || data.electionDay() <= today + 1) return next;
         next = new Data(data.term(), data.startDay(), 0, data.mayor(), data.deputy(), data.candidates(), data.votes(), Optional.of(state),
-                Optional.of(new Recall(data.term(), state)));
+                Optional.of(new Recall(data.term(), state)), data.seen());
         ModConstants.LOGGER.info("[AUL Colonies] Village {}: mayor recalled on day {} (approval {}% for {} days), early election on day {}",
                 village.id().value(), today, state.percent(), state.lowDays(), today + 1);
         for (var viewer : level.players()) {
@@ -242,6 +267,68 @@ public final class VillageElections {
         if (!updated.equals(data)) chunk.setAttached(TYPE, updated);
     }
 
+    // ---- И. о. при отсутствии мэра-игрока (G10) ----
+
+    /**
+     * Отмечает присутствие мэра-игрока: если он сейчас на сервере, днём последнего присутствия становится сегодняшний; если
+     * дня ещё нет (мир до G10), отсчёт начинается сегодня. Вернувшийся после отсутствия мэр снова распоряжается сам — игроки
+     * на территории получают сообщение. Вызывается каждые {@link VillageGovernance#CHECK_TICKS} тиков для деревень с
+     * загруженной территорией и из {@code /aul mayor}; чанк центра не загружен — ничего не меняется.
+     */
+    public static void presence(ServerLevel level, Village village) {
+        var chunk = chunk(level, village);
+        var data = chunk == null ? null : chunk.getAttached(TYPE);
+        if (data == null || data.mayor().isEmpty()) return;
+        long today = level.getGameTime() / VillageGovernance.DAY_TICKS;
+        var mayor = data.mayor().get();
+        boolean online = level.getServer().getPlayerList().getPlayer(mayor.id()) != null;
+        if (!online && data.seen().isPresent()) return;
+        if (data.seen().filter(day -> day == today).isPresent()) return;
+        boolean returned = online && data.absent(today);
+        chunk.setAttached(TYPE, data.withSeen(Optional.of(today)));
+        if (!returned) return;
+        ModConstants.LOGGER.info("[AUL Colonies] Village {}: player mayor {} is back after {} days, the deputy no longer acts",
+                village.id().value(), mayor.id(), data.absentDays(today));
+        for (var viewer : level.players()) {
+            if (!CitizenController.inside(village, viewer.getBlockX(), viewer.getBlockZ())) continue;
+            viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id()) + PlayerText.t(viewer,
+                    ": мэр " + mayor.name() + " вернулся и снова управляет деревней (/aul mayor).",
+                    ": mayor " + mayor.name() + " is back and governs the village again (/aul mayor).")).withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    /**
+     * Сколько дней отсутствует мэр-игрок, за которого сейчас действует и. о. (G10): мэр-игрок есть, его нет на сервере и нет
+     * дольше {@link Election#ABSENCE_DAYS} дней; иначе 0.
+     */
+    public static long acting(MinecraftServer server, Data data, long today) {
+        if (!data.absent(today)) return 0;
+        return server.getPlayerList().getPlayer(data.mayor().get().id()) == null ? data.absentDays(today) : 0;
+    }
+
+    /** Мэр-игрок отсутствует уже больше {@link Election#ABSENCE_DAYS} дней: заместитель становится и. о., сообщение на территории. */
+    private static void leftActing(ServerLevel level, Village village, Data data, long today) {
+        var mayor = data.mayor().get();
+        ModConstants.LOGGER.info("[AUL Colonies] Village {}: player mayor {} absent for {} days (last seen on day {}), deputy {} acts",
+                village.id().value(), mayor.id(), data.absentDays(today), data.seen().orElse(today), data.deputy().map(UUID::toString).orElse("none"));
+        for (var viewer : level.players()) {
+            if (!CitizenController.inside(village, viewer.getBlockX(), viewer.getBlockZ())) continue;
+            var deputy = data.deputy().map(id -> PlayerText.citizen(viewer, VillageBoard.citizenName(level, id)));
+            viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id()) + PlayerText.t(viewer,
+                    ": мэра " + mayor.name() + " нет больше " + Election.ABSENCE_DAYS + " дн."
+                            + deputy.map(value -> " — и. о. мэра " + value + ", с приоритетами, которые оставил мэр").orElse("") + ".",
+                    ": mayor " + mayor.name() + " has been away for more than " + Election.ABSENCE_DAYS + " days"
+                            + deputy.map(value -> " — " + value + " is acting mayor with the priorities the mayor left").orElse("") + "."))
+                    .withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    /** Текущее состояние выборов деревни для команд вне пакета; пусто, если измерение или чанк центра не загружены. */
+    public static Optional<Data> current(MinecraftServer server, Village village) {
+        var level = CitizenController.level(server, village);
+        return level == null ? Optional.empty() : read(level, village);
+    }
+
     /** Текущее состояние выборов деревни; пусто, если чанк центра не загружен или выборов ещё не было. */
     static Optional<Data> read(ServerLevel level, Village village) {
         var chunk = chunk(level, village);
@@ -267,7 +354,7 @@ public final class VillageElections {
         var votes = new HashMap<UUID, UUID>();
         data.votes().forEach((voter, target) -> { if (!voter.equals(player) && !target.equals(player)) votes.put(voter, target); });
         var next = new Data(data.term(), data.startDay(), mayor ? 1 : data.streak(), mayor ? Optional.empty() : data.mayor(), data.deputy(),
-                candidates, votes, data.approval(), data.recall());
+                candidates, votes, data.approval(), data.recall(), mayor ? Optional.empty() : data.seen());
         if (!next.equals(data)) chunk.setAttached(TYPE, next);
         if (mayor) {
             ModConstants.LOGGER.info("[AUL Colonies] Village {}: player mayor {} left, deputy {} acts", village.id().value(), player,
