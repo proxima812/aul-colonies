@@ -19,7 +19,9 @@ public final class OfficePowers {
         /** Смотреть последнее решение плана развития. */
         PLAN,
         /** Режим вступления, приём и отклонение заявок, исключение членов (G11). */
-        MEMBERS
+        MEMBERS,
+        /** Смотреть налоги членов и задавать ставку налога в пределах (P12). */
+        TAXES
     }
 
     private static final Set<Power> MAYOR = EnumSet.allOf(Power.class);

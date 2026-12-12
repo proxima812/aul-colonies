@@ -105,7 +105,8 @@ public final class ConfigLoader {
                         integer(simulation, "maxLoadedChunks", 1, 4096, defaults.simulation().maxLoadedChunks()),
                         rotation(simulation, defaults.simulation().rotationIntervalTicks()),
                         bool(simulation, "preventEmptyServerPause", defaults.simulation().preventEmptyServerPause(), false)),
-                new AulConfig.Protection(bool(protection, "explosions", defaults.protection().explosions())));
+                new AulConfig.Protection(bool(protection, "explosions", defaults.protection().explosions()),
+                        bool(protection, "mobGriefing", defaults.protection().mobGriefing())));
     }
 
     /** {@code activation} главнее прежнего {@code keepActiveVillagesLoaded}; неверное значение выключает удержание. */
