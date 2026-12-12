@@ -250,8 +250,8 @@ final class SettlerWork implements CitizenJob {
             villages.changeState(found.id(), VillageState.ABANDONED);
             ModConstants.LOGGER.info("[AUL Colonies] Founding of village {} abandoned", found.id().value());
             VillageFounding.announce(level, found.center(), player -> PlayerText.t(player,
-                    "Основание поселения " + PlayerText.village(player, found.id()) + " не удалось: переселенец возвращается домой.",
-                    "Founding of settlement " + PlayerText.village(player, found.id()) + " failed: the settler returns home."));
+                    "Основание поселения " + PlayerText.village(player, found.id()) + " не удалось: переселенцы возвращаются домой.",
+                    "Founding of settlement " + PlayerText.village(player, found.id()) + " failed: the settlers return home."));
         }
         for (var tag : java.util.List.copyOf(villager.getTags())) if (tag.startsWith(TAG)) villager.removeTag(tag);
         target = null;
