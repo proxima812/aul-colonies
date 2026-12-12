@@ -29,6 +29,7 @@ public final class AulColoniesMod implements ModInitializer {
         net.aulcolonies.integration.fabric.VillageDistricts.initialize();
         net.aulcolonies.integration.fabric.VillageFounding.initialize();
         net.aulcolonies.integration.fabric.VillageSurvey.initialize();
+        net.aulcolonies.integration.fabric.VillageStates.initialize();
         var loader = FabricLoader.getInstance();
         String version = loader.getModContainer(ModConstants.MOD_ID).orElseThrow()
                 .getMetadata().getVersion().getFriendlyString();

@@ -12,18 +12,29 @@ import java.util.Optional;
  * Сделка между деревнями (P9): излишек деревни-продавца, который план запросов соседней деревни отдаёт игроку. Соседняя —
  * активная, в том же измерении, центр не дальше {@link #REACH} блоков. Цена — как у прилавка, когда деревня покупает у
  * игрока (четверть стопки за изумруд), и платится изумрудами из склада покупателя; без изумрудов у покупателя сделки нет.
+ * Заказы перевозки раиса (G15) идут раньше сделок: поселение государства в любой дали того же измерения, без оплаты.
  */
 final class VillageTrade {
     static final int REACH = 160;
     static final int MAX_LOAD = 64;
 
-    record Deal(Village buyer, String item, int count, int price) {}
+    /** Сделка; {@code transport} — перевозка по заказу раиса (G15): внутри государства, без оплаты, {@code price} 0. */
+    record Deal(Village buyer, String item, int count, int price, boolean transport) {
+        Deal(Village buyer, String item, int count, int price) { this(buyer, item, count, price, false); }
+    }
 
     private VillageTrade() {}
 
     static Optional<Deal> find(ServerLevel level, ServerSession session, VillageEconomy economy, Village seller) {
         var surplus = VillageMarket.surplus(level, economy, session.warehouses(), seller);
         if (surplus.isEmpty()) return Optional.empty();
+        // G15: сначала заказы перевозки недели раиса — излишек своего склада в поселение государства с нехваткой, без оплаты.
+        for (var order : VillageStates.transports(level.getServer(), seller.id())) {
+            var buyer = session.villages().find(new net.aulcolonies.village.VillageId(order.to()));
+            if (buyer.isEmpty() || buyer.get().state() != VillageState.ACTIVE || !buyer.get().center().dimension().equals(seller.center().dimension())) continue;
+            long count = Math.min(Math.min(surplus.getOrDefault(order.item(), 0L), order.remaining()), MAX_LOAD);
+            if (count > 0) return Optional.of(new Deal(buyer.get(), order.item(), (int) count, 0, true));
+        }
         Deal best = null;
         var dimension = level.dimension().identifier().toString();
         for (var buyer : session.villages().villages()) {

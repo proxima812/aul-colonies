@@ -36,13 +36,15 @@ import java.util.TreeMap;
  * <p>Порядок решений за обновление:
  * <ol>
  *   <li>Без оружия — днём за лучшим доступным оружием роли на склад (резерв {@code task:combat:<UUID>}); его нет —
- *   ожидание. Безоружный житель не дерётся и паникует, как обычный.</li>
+ *   ожидание. Безоружный житель не дерётся и паникует, как обычный. Роль с боеприпасами (лучник, M5) без них тоже
+ *   безоружна и идёт за партией боеприпасов.</li>
  *   <li>Здоровье ниже {@link #RETREAT_HEALTH} — отступление к колоколу у центра (или к центру без колокола) и лечение
  *   настоящей едой: из инвентаря, а если её нет — со склада. Бой возобновляется с {@link #RECOVERED_HEALTH}.</li>
  *   <li>Цель — раз в {@link #SCAN_TICKS} тиков: тот, кто ранил жителя, если он враг ({@link CitizenCombat#enemy}), иначе
  *   ближайший видимый враг в {@link #SEARCH_RADIUS} блоках внутри территории. Спящий житель просыпается, только если враг
  *   ближе {@link #WAKE_RADIUS}. Цель, ушедшая дальше {@link #LEASH} блоков за край территории, бросается.</li>
- *   <li>Без цели днём — обход территории: случайная точка в пределах территории раз в {@link #PATROL_TICKS} тиков.</li>
+ *   <li>Без цели днём — пополнение боеприпасов, если их меньше половины партии, иначе обход территории: случайная
+ *   точка в пределах территории раз в {@link #PATROL_TICKS} тиков.</li>
  * </ol>
  */
 final class CombatWork implements CitizenJob {
@@ -89,13 +91,15 @@ final class CombatWork implements CitizenJob {
     private TreeMap<String, Long> wants = new TreeMap<>();
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
-    /** Конница (M9): посадка на лошадь деревни для обхода и погони. */
+    /** Конница (M9): посадка на лошадь деревни для обхода и погони — только у воина ближнего боя. */
     private final Cavalry cavalry = new Cavalry();
+    private final boolean rides;
     private boolean mounted;
 
     CombatWork(ConstructionSites sites, CombatStyle style) {
         this.sites = sites;
         this.style = style;
+        this.rides = style == MeleeStyle.INSTANCE;
     }
 
     @Override
@@ -133,10 +137,14 @@ final class CombatWork implements CitizenJob {
         }
         Cavalry.spare(villager);
         if (fight(level, villager, village, now)) return;
+        if (restock(level, villager, village, warehouses, now)) return;
         patrol(level, villager, village, now);
     }
 
-    /** Днём — на склад за лучшим доступным оружием роли. */
+    /**
+     * Днём — на склад за лучшим доступным оружием роли, а если оружие есть, но роль стреляет (M5) и боеприпасов нет, —
+     * за партией боеприпасов ({@link CombatStyle#ammoBatch()}).
+     */
     private void arm(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
         if (now < retryAt || CitizenJob.offDuty(level, villager)) return;
         if (!warehouses.writable()) {
@@ -144,12 +152,32 @@ final class CombatWork implements CitizenJob {
             retryAt = now + RETRY_TICKS;
             return;
         }
-        if (startFetch(level, villager, village, warehouses, style.gearIds(), 1, NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL)) {
+        boolean weaponless = style.weapon(villager).isEmpty();
+        var ids = weaponless ? style.gearIds() : ids(style.ammo());
+        long count = weaponless ? 1 : Math.max(1, style.ammoBatch() - style.ammoCount(villager));
+        if (startFetch(level, villager, village, warehouses, ids, count, NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL)) {
             reason = "";
             return;
         }
-        reason = "нет оружия на складе";
+        reason = weaponless ? "нет оружия на складе" : "нет боеприпасов на складе";
         retryAt = now + RETRY_TICKS;
+    }
+
+    /**
+     * Пополнение боеприпасов вне боя (M5): днём, когда их меньше половины партии, — поход на склад за недостающими.
+     * {@code true} — поход начат.
+     */
+    private boolean restock(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
+        if (style.ammo().isEmpty() || now < retryAt || !warehouses.writable() || CitizenJob.offDuty(level, villager)) return false;
+        int have = style.ammoCount(villager);
+        if (have * 2 >= style.ammoBatch()) return false;
+        if (startFetch(level, villager, village, warehouses, ids(style.ammo()), style.ammoBatch() - have,
+                NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL)) {
+            reason = "";
+            return true;
+        }
+        retryAt = now + RETRY_TICKS;
+        return false;
     }
 
     /** Отступление к колоколу и лечение едой; бой возобновляется, когда здоровье восстановлено. */
@@ -249,7 +277,7 @@ final class CombatWork implements CitizenJob {
             cavalry.homeward(level, villager, village, now);
             return;
         }
-        if (cavalry.board(level, villager, village, now)) {
+        if (rides && cavalry.board(level, villager, village, now)) {
             post = null;
             return;
         }
@@ -291,6 +319,8 @@ final class CombatWork implements CitizenJob {
             wants = new TreeMap<>(Map.of(id, Math.min(count, free)));
             TaskReservations.sync(task.ledger(), task.owner(), priority, wants, stock, item -> NO_PLACEHOLDER);
             if (withdrawal.start(level, villager, village, warehouses, task, wants, blacklist.keySet())) {
+                // К складу — пешком: лошадь не проходит в двери (M9).
+                Cavalry.dismount(villager);
                 stage = Stage.FETCH;
                 afterFetch = after;
                 return true;
@@ -365,7 +395,8 @@ final class CombatWork implements CitizenJob {
         long count = 0;
         for (var id : style.gearIds()) count += stock.getOrDefault(id, 0L);
         for (var villager : residents) {
-            if (CitizenRoles.get(villager).orElse(null) == role && style.armed(villager)) count++;
+            // Оружие, а не готовность к бою: лучник без стрел (M5) держит свой лук.
+            if (CitizenRoles.get(villager).orElse(null) == role && !style.weapon(villager).isEmpty()) count++;
         }
         return count;
     }

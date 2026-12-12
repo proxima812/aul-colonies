@@ -30,6 +30,8 @@ import java.util.UUID;
  * кровати и еда, зовёт одного жителя: бездомного поблизости (вне всех территорий) или лишнего из переполненной соседней
  * деревни. Переселенец получает тег с целью и идёт пешком отрезками по {@link #LEG} блоков (только по загруженной
  * местности); на месте он забывает старый дом и рабочее место — ванильный распорядок сам займёт свободную кровать.
+ * Отменённое переселение (цель заброшена — поход основания сорван, или путь затянулся) ведёт жителя обратно в его домашнюю
+ * деревню тем же тегом (J5).
  */
 public final class VillageMigration {
     public static final int CHECK_TICKS = 1200;
@@ -157,22 +159,45 @@ public final class VillageMigration {
         return false;
     }
 
-    /** Ведёт переселенцев к цели отрезками; на месте снимает тег и старые дом и работу. */
+    /**
+     * Отменённое переселение (J5): житель вне своей домашней деревни снова получает тег переселения — с целью «домой».
+     * Дом, кровать и работа у него не менялись (меняются только на месте), поэтому по прибытии тег просто снимается.
+     * Без домашней деревни, при заброшенном доме или если дом и был целью — житель остаётся, где стоит.
+     */
+    private void home(net.aulcolonies.village.VillageManager villages, ServerLevel level, Villager villager, VillageId cancelled) {
+        var home = CitizenRoles.home(villager).filter(id -> !id.equals(cancelled)).flatMap(villages::find)
+                .filter(village -> village.state() == VillageState.ACTIVE).orElse(null);
+        if (home == null || CitizenController.inside(home, villager.getBlockX(), villager.getBlockZ())) return;
+        villager.addTag(TAG + home.id().value());
+        migrants.put(villager.getUUID(), new Migrant(level, home.id(), level.getGameTime()));
+        ModConstants.LOGGER.info("[AUL Colonies] Villager {} returns home to village {}", villager.getUUID(), home.id().value());
+    }
+
+    /** Ведёт переселенцев к цели отрезками; на месте снимает тег и старые дом и работу (при возврате домой — только тег). */
     private void steer(MinecraftServer server) {
         var session = bootstrap.session(server).orElseThrow();
         for (var entry : Map.copyOf(migrants).entrySet()) {
             var migrant = entry.getValue();
             var village = session.villages().find(migrant.target()).orElse(null);
             var entity = migrant.level().getEntity(entry.getKey());
-            // Цель заброшена (основание P11 не состоялось) — переселение отменяется.
+            // Цель заброшена (поход P11/J5 сорван) или путь затянулся — переселение отменяется, и житель идёт домой.
             if (village == null || village.state() == VillageState.ABANDONED || !(entity instanceof Villager villager) || !villager.isAlive()
                     || migrant.level().getGameTime() - migrant.since() > GIVE_UP_TICKS) {
-                if (entity instanceof Villager villager) villager.removeTag(TAG + migrant.target().value());
                 migrants.remove(entry.getKey());
+                if (entity instanceof Villager villager) {
+                    villager.removeTag(TAG + migrant.target().value());
+                    if (villager.isAlive()) home(session.villages(), migrant.level(), villager, migrant.target());
+                }
                 continue;
             }
             if (CitizenController.inside(village, villager.getBlockX(), villager.getBlockZ())) {
                 villager.removeTag(TAG + migrant.target().value());
+                // Возврат домой (J5): дом, кровать и работа не менялись — тег снят, и житель снова в своей деревне.
+                if (CitizenRoles.home(villager).filter(village.id()::equals).isPresent()) {
+                    migrants.remove(entry.getKey());
+                    ModConstants.LOGGER.info("[AUL Colonies] Villager {} returned to village {}", villager.getUUID(), village.id().value());
+                    continue;
+                }
                 // Житель теперь принадлежит новой деревне: её обход назначит ему роль, прежняя его больше не считает.
                 CitizenRoles.setHome(villager, village.id());
                 // Старые кровать и рабочее место освобождаются (POI), иначе они остались бы занятыми навсегда.
