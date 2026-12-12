@@ -252,7 +252,7 @@ public final class VillageTaxes {
         var name = PlayerText.village(player, village.id());
         long left = Taxation.daysLeft(today);
         if (events.contains(Taxation.Event.WARNED)) {
-            tell(player, ChatFormatting.GOLD, name + ": налог члена деревни не уплачен, долг " + due.arrears() + " изум. Через " + Taxation.PENALTY_DAYS
+            PlayerText.tell(player, ChatFormatting.GOLD, name + ": налог члена деревни не уплачен, долг " + due.arrears() + " изум. Через " + Taxation.PENALTY_DAYS
                             + " дн. — падение репутации, а если долг останется к концу следующего срока (через " + left + " дн.) — исключение. "
                             + "Положите изумруды в сундук склада (счёт) или сдайте нужное деревне: /aul village order.",
                     name + ": your member tax is unpaid, debt " + due.arrears() + " emerald(s). In " + Taxation.PENALTY_DAYS
@@ -261,7 +261,7 @@ public final class VillageTaxes {
         }
         if (events.contains(Taxation.Event.PENALIZED)) {
             VillageReputation.add(player, level, village, Taxation.REPUTATION_PENALTY, PlayerText.t(player, "налог не уплачен", "tax unpaid"));
-            tell(player, ChatFormatting.RED, name + ": налог просрочен (долг " + due.arrears() + " изум.) — репутация снижена на "
+            PlayerText.tell(player, ChatFormatting.RED, name + ": налог просрочен (долг " + due.arrears() + " изум.) — репутация снижена на "
                             + -Taxation.REPUTATION_PENALTY + ". Не уплатите к концу срока (через " + left + " дн.) — исключат из деревни.",
                     name + ": your tax is overdue (debt " + due.arrears() + " emerald(s)) — reputation reduced by " + -Taxation.REPUTATION_PENALTY
                             + ". Pay before the term ends (in " + left + " day(s)) or you will be expelled.");
@@ -271,7 +271,7 @@ public final class VillageTaxes {
                     ? PlayerText.t(player, "; долг " + due.outstanding() + " изум. до конца срока (через " + left + " дн.)",
                     "; " + due.outstanding() + " emerald(s) due before the term ends (in " + left + " day(s))")
                     : PlayerText.t(player, "; налог за срок уплачен", "; the term's tax is paid");
-            tell(player, due.outstanding() > 0 ? ChatFormatting.YELLOW : ChatFormatting.GRAY,
+            PlayerText.tell(player, due.outstanding() > 0 ? ChatFormatting.YELLOW : ChatFormatting.GRAY,
                     name + ": налог члена деревни " + rate.value() + " изум. за " + Taxation.PERIOD_DAYS + " дн."
                             + (paid > 0 ? ", со счёта списано " + paid : "") + debt,
                     name + ": member tax " + rate.value() + " emerald(s) per " + Taxation.PERIOD_DAYS + " days"
@@ -282,7 +282,7 @@ public final class VillageTaxes {
     /** Исключение за неуплату: как исключение мэром (G11) — членство, заказ, голос и кандидатура снимаются. */
     private static void expel(ServerPlayer player, ServerLevel level, Village village, Taxation.Due due) {
         var name = PlayerText.village(player, village.id());
-        tell(player, ChatFormatting.RED, name + ": налог не уплачен два срока подряд (долг " + due.arrears() + " изум.) — вы исключены из деревни.",
+        PlayerText.tell(player, ChatFormatting.RED, name + ": налог не уплачен два срока подряд (долг " + due.arrears() + " изум.) — вы исключены из деревни.",
                 name + ": member tax unpaid for two terms in a row (debt " + due.arrears() + " emerald(s)) — you are expelled from the village.");
         VillageMembers.expel(level, village, player.getUUID(), "Taxes");
     }
@@ -311,9 +311,5 @@ public final class VillageTaxes {
                 + (due.arrears() > 0 ? (ru ? " (просрочено " + due.arrears() + ")" : " (" + due.arrears() + " overdue)") : "");
         return (ru ? "Налог: " : "Tax: ") + explain(status.rate(), ru) + "; " + debt + (ru ? ", срок через " + status.daysLeft() + " дн.; на счёте "
                 + status.balance() + " изум." : ", term ends in " + status.daysLeft() + " day(s); account " + status.balance() + " emerald(s).");
-    }
-
-    private static void tell(ServerPlayer player, ChatFormatting color, String ru, String en) {
-        player.sendSystemMessage(Component.literal(PlayerText.t(player, ru, en)).withStyle(color));
     }
 }

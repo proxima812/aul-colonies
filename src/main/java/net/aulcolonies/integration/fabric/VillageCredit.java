@@ -161,19 +161,19 @@ public final class VillageCredit {
     private static Here here(ServerPlayer player, ModBootstrap bootstrap) {
         var session = bootstrap.session(player.level().getServer());
         if (session.isEmpty() || !bootstrap.config().general().enabled() || !(player.level() instanceof ServerLevel level)) {
-            tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
+            PlayerText.tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
             return null;
         }
         var village = session.get().villages().findContaining(new VillageLocation(level.dimension().identifier().toString(),
                 player.getBlockX(), player.getBlockY(), player.getBlockZ()));
         if (village.isEmpty() || village.get().state() != VillageState.ACTIVE) {
-            tell(player, ChatFormatting.RED, "Подойдите к деревне: кредит берут и возвращают на её территории.",
+            PlayerText.tell(player, ChatFormatting.RED, "Подойдите к деревне: кредит берут и возвращают на её территории.",
                     "Go to a village: credit is taken and repaid on its territory.");
             return null;
         }
         var chunk = chunk(level, village.get());
         if (chunk == null) {
-            tell(player, ChatFormatting.RED, "Деревня ещё не загружена: подойдите ближе к её центру.", "The village is not loaded yet: move closer to its center.");
+            PlayerText.tell(player, ChatFormatting.RED, "Деревня ещё не загружена: подойдите ближе к её центру.", "The village is not loaded yet: move closer to its center.");
             return null;
         }
         var here = new Here(session.get(), level, village.get(), chunk, today(level));
@@ -192,25 +192,25 @@ public final class VillageCredit {
         loan.ifPresent(value -> showLoan(player, value, here.today()));
         var member = VillageMembers.read(here.level(), here.village()).flatMap(roster -> roster.member(player.getUUID()));
         if (member.isEmpty()) {
-            tell(player, loan.isPresent() ? ChatFormatting.GRAY : ChatFormatting.RED, "Кредит деревни " + name
+            PlayerText.tell(player, loan.isPresent() ? ChatFormatting.GRAY : ChatFormatting.RED, "Кредит деревни " + name
                             + " дают её членам: вступите командой /aul village join." + (loan.isPresent() ? " Вернуть долг можно и без членства." : ""),
                     "Credit from " + name + " is for its members: join with /aul village join." + (loan.isPresent() ? " You can repay without membership." : ""));
             return loan.isPresent() ? 1 : 0;
         }
         int limit = limit(player, here, member.get());
         double used = loan.map(value -> value.value(VillageMarket::maxStack)).orElse(0.0);
-        tell(player, ChatFormatting.GOLD, name + ": лимит кредита " + limit + " изумрудов (репутация " + VillageReputation.describe(player, here.village().id())
+        PlayerText.tell(player, ChatFormatting.GOLD, name + ": лимит кредита " + limit + " изумрудов (репутация " + VillageReputation.describe(player, here.village().id())
                         + ", членство " + member.get().days(here.today()) + " дн.), занято " + ceil(used) + ". Срок " + PlayerCredit.TERM_DAYS + " дн., "
                         + PlayerCredit.INTEREST_PERCENT + "% за каждые " + PlayerCredit.INTEREST_DAYS + " дн.",
                 name + ": credit limit " + limit + " emeralds (reputation " + VillageReputation.describe(player, here.village().id())
                         + ", member for " + member.get().days(here.today()) + " day(s)), used " + ceil(used) + ". Term " + PlayerCredit.TERM_DAYS + " days, "
                         + PlayerCredit.INTEREST_PERCENT + "% every " + PlayerCredit.INTEREST_DAYS + " days.");
         if (loan.isPresent() && loan.get().stage(here.today()) != PlayerCredit.Stage.CURRENT) {
-            tell(player, ChatFormatting.RED, "Новый кредит закрыт, пока не погашен просроченный долг.", "No new credit until the overdue debt is repaid.");
+            PlayerText.tell(player, ChatFormatting.RED, "Новый кредит закрыт, пока не погашен просроченный долг.", "No new credit until the overdue debt is repaid.");
             return 1;
         }
         if (limit <= 0) {
-            tell(player, ChatFormatting.RED, "Деревня не даёт в долг подозрительным и изгоям: поднимите репутацию.",
+            PlayerText.tell(player, ChatFormatting.RED, "Деревня не даёт в долг подозрительным и изгоям: поднимите репутацию.",
                     "The village does not lend to suspects and outcasts: raise your reputation.");
             return 1;
         }
@@ -218,7 +218,7 @@ public final class VillageCredit {
                 .sorted(java.util.Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(java.util.Map.Entry.comparingByKey()))
                 .limit(SHOWN_OFFERS).toList();
         if (offers.isEmpty()) {
-            tell(player, ChatFormatting.GRAY, "Свободных излишков сейчас нет: деревне всё нужно самой.", "No free surplus right now: the village needs everything itself.");
+            PlayerText.tell(player, ChatFormatting.GRAY, "Свободных излишков сейчас нет: деревне всё нужно самой.", "No free surplus right now: the village needs everything itself.");
             return 1;
         }
         var line = Component.literal(PlayerText.t(player, "Можно взять: ", "Available: "));
@@ -242,17 +242,17 @@ public final class VillageCredit {
         var name = PlayerText.village(player, here.village().id());
         var member = VillageMembers.read(here.level(), here.village()).flatMap(roster -> roster.member(player.getUUID()));
         if (member.isEmpty()) {
-            tell(player, ChatFormatting.RED, "Кредит деревни " + name + " дают её членам: вступите командой /aul village join.",
+            PlayerText.tell(player, ChatFormatting.RED, "Кредит деревни " + name + " дают её членам: вступите командой /aul village join.",
                     "Credit from " + name + " is for its members: join with /aul village join.");
             return 0;
         }
         if (!here.session().warehouses().writable()) {
-            tell(player, ChatFormatting.RED, "Склады деревни недоступны (защитный режим сохранений).", "Village storage is unavailable (protected save mode).");
+            PlayerText.tell(player, ChatFormatting.RED, "Склады деревни недоступны (защитный режим сохранений).", "Village storage is unavailable (protected save mode).");
             return 0;
         }
         var item = item(itemId);
         if (item == null || itemId.equals(MarketPlan.EMERALD) || new ItemStack(item).isDamageableItem()) {
-            tell(player, ChatFormatting.RED, "В долг дают только предметы без износа и не изумруды.", "Only items without durability, and not emeralds, can be borrowed.");
+            PlayerText.tell(player, ChatFormatting.RED, "В долг дают только предметы без износа и не изумруды.", "Only items without durability, and not emeralds, can be borrowed.");
             return 0;
         }
         var book = here.chunk().getAttachedOrElse(TYPE, PlayerCredit.Book.EMPTY);
@@ -274,7 +274,7 @@ public final class VillageCredit {
                 case BOOK_FULL -> PlayerText.t(player, "у деревни уже " + PlayerCredit.MAX_LOANS + " должников.", "the village already has " + PlayerCredit.MAX_LOANS + " debtors.");
                 case INVALID -> PlayerText.t(player, "так взять нельзя.", "this cannot be borrowed.");
             };
-            tell(player, ChatFormatting.RED, name + ": " + reason, name + ": " + reason);
+            PlayerText.tell(player, ChatFormatting.RED, name + ": " + reason, name + ": " + reason);
             return 0;
         }
         long moved = 0;
@@ -316,7 +316,7 @@ public final class VillageCredit {
         var book = here.chunk().getAttachedOrElse(TYPE, PlayerCredit.Book.EMPTY);
         var found = book.loan(player.getUUID());
         if (found.isEmpty()) {
-            tell(player, ChatFormatting.GRAY, "У вас нет долга перед этой деревней.", "You owe nothing to this village.");
+            PlayerText.tell(player, ChatFormatting.GRAY, "У вас нет долга перед этой деревней.", "You owe nothing to this village.");
             return 0;
         }
         var loan = found.get();
@@ -359,7 +359,7 @@ public final class VillageCredit {
         }
         if (items == 0 && fromAccount == 0 && fromInventory == 0) {
             showLoan(player, loan, here.today());
-            tell(player, ChatFormatting.RED, "Нечем вернуть: принесите долговые предметы или изумруды и встаньте у сундука склада со свободным местом (не дальше "
+            PlayerText.tell(player, ChatFormatting.RED, "Нечем вернуть: принесите долговые предметы или изумруды и встаньте у сундука склада со свободным местом (не дальше "
                             + VillageMembers.DELIVERY_RANGE + " блоков); изумруды со счёта списываются в любом месте деревни.",
                     "Nothing to repay with: bring the borrowed items or emeralds and stand next to a warehouse chest with free space (within "
                             + VillageMembers.DELIVERY_RANGE + " blocks); emeralds from your account are charged anywhere in the village.");
@@ -372,9 +372,9 @@ public final class VillageCredit {
         var summary = PlayerText.t(player, "Возвращено: предметов " + items + ", изумрудов со счёта " + fromAccount + ", из инвентаря " + fromInventory + ".",
                 "Repaid: items " + items + ", emeralds from account " + fromAccount + ", from inventory " + fromInventory + ".");
         if (loan.cleared()) {
-            tell(player, ChatFormatting.GOLD, summary + " Долг погашен — спасибо!", summary + " Debt cleared — thank you!");
+            PlayerText.tell(player, ChatFormatting.GOLD, summary + " Долг погашен — спасибо!", summary + " Debt cleared — thank you!");
         } else {
-            tell(player, ChatFormatting.GREEN, summary, summary);
+            PlayerText.tell(player, ChatFormatting.GREEN, summary, summary);
             showLoan(player, loan, here.today());
         }
         return 1;
@@ -416,7 +416,7 @@ public final class VillageCredit {
                 // Дом изъят, пока должника не было на сервере: штраф просрочки — при первой проверке после его входа.
                 if (player == null) continue;
                 VillageReputation.add(player, level, village, PlayerCredit.OVERDUE_REPUTATION, PlayerText.t(player, "просрочка кредита", "overdue credit"));
-                tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": кредит не был возвращён в срок — репутация снижена, "
+                PlayerText.tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": кредит не был возвращён в срок — репутация снижена, "
                                 + "дом забран в счёт долга, долг закрыт.",
                         PlayerText.village(player, village.id()) + ": your credit was not repaid in time — reputation reduced, your house was taken "
                                 + "for the debt, the debt is closed.");
@@ -425,7 +425,7 @@ public final class VillageCredit {
             }
             if (!next.warned() && player != null) {
                 VillageReputation.add(player, level, village, PlayerCredit.OVERDUE_REPUTATION, PlayerText.t(player, "просрочка кредита", "overdue credit"));
-                tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": долг просрочен. Новый кредит закрыт; если не вернуть до дня "
+                PlayerText.tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": долг просрочен. Новый кредит закрыт; если не вернуть до дня "
                                 + next.finalDue() + ", деревня заберёт купленный дом, а без дома исключит вас.",
                         PlayerText.village(player, village.id()) + ": your debt is overdue. No new credit; repay by day " + next.finalDue()
                                 + " or the village takes your house, or expels you if you have none.");
@@ -446,14 +446,14 @@ public final class VillageCredit {
             building.marker().getTags().removeIf(tag -> tag.startsWith(PlayerHousing.OWNER) || tag.startsWith(PlayerHousing.PAID)
                     || tag.startsWith(PlayerHousing.OVERDUE));
             ModConstants.LOGGER.info("[AUL Colonies] Village {} took the house of player {} for unpaid credit", village.id().value(), loan.id());
-            if (player != null) tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": кредит не возвращён — дом забран в счёт долга, долг закрыт.",
+            if (player != null) PlayerText.tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": кредит не возвращён — дом забран в счёт долга, долг закрыт.",
                     PlayerText.village(player, village.id()) + ": credit not repaid — your house was taken for the debt; the debt is closed.");
             return loan.withItems(new TreeMap<>()).collect();
         }
         var member = Optional.ofNullable(chunk.getAttached(VillageMembers.TYPE)).flatMap(roster -> roster.member(loan.id()));
         if (member.isPresent()) {
             VillageMembers.exclude(level, village, member.get().name(), Optional.empty(), "credit default");
-            if (player != null) tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": кредит не возвращён — вы исключены. Долг остаётся: /aul village credit repay.",
+            if (player != null) PlayerText.tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": кредит не возвращён — вы исключены. Долг остаётся: /aul village credit repay.",
                     PlayerText.village(player, village.id()) + ": credit not repaid — you were expelled. The debt remains: /aul village credit repay.");
         }
         return loan.collect();
@@ -564,9 +564,5 @@ public final class VillageCredit {
 
     private static MutableComponent item(ServerPlayer player, String id) {
         return VillageBoard.item(id, PlayerText.russian(player)).copy();
-    }
-
-    private static void tell(ServerPlayer player, ChatFormatting color, String ru, String en) {
-        player.sendSystemMessage(Component.literal(PlayerText.t(player, ru, en)).withStyle(color));
     }
 }
