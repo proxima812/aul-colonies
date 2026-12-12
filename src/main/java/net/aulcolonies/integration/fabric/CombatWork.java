@@ -64,6 +64,8 @@ final class CombatWork implements CitizenJob {
             Items.BAKED_POTATO, Items.COOKED_CHICKEN, Items.COOKED_RABBIT, Items.COOKED_COD, Items.BREAD, Items.APPLE, Items.CARROT);
     private static final int SCAN_TICKS = 20;
     private static final int PATROL_TICKS = 300;
+    /** Всадник доезжает до точки обхода быстрее и берёт следующую чаще. */
+    private static final int MOUNTED_PATROL_TICKS = 160;
     private static final int EAT_TICKS = 40;
     private static final int VERTICAL = 6;
     private static final int RETRY_TICKS = 200;
@@ -101,12 +103,17 @@ final class CombatWork implements CitizenJob {
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
     /** Сдача на склад снятой брони и худшего оружия роли (M4); стрелы и прочие расходники не трогаются. */
     private final WarehouseDelivery delivery;
+    /** Конница (M9): посадка на лошадь деревни для обхода и погони — только у воина ближнего боя. */
+    private final Cavalry cavalry = new Cavalry();
+    private final boolean rides;
+    private boolean mounted;
 
     CombatWork(ConstructionSites sites, CombatStyle style) {
         this.sites = sites;
         this.style = style;
         this.delivery = new WarehouseDelivery(stack -> CombatGear.armor(stack)
                 || stack.isDamageableItem() && style.gear().contains(stack.getItem()), stack -> stack.is(keptWeapon) ? 1 : 0);
+        this.rides = style == MeleeStyle.INSTANCE;
     }
 
     @Override
@@ -119,9 +126,11 @@ final class CombatWork implements CitizenJob {
         var ledger = economy.ledger(village.id());
         if (task == null || task.ledger() != ledger) task = new SupplyTask(ledger, OWNER_PREFIX + villager.getUUID(), style);
         long now = level.getGameTime();
+        mounted = Cavalry.mounted(villager);
         blacklist.values().removeIf(until -> until < now);
         if (villager.isTrading()) {
             CitizenCombat.disengage(villager);
+            Cavalry.dismount(villager);
             reason = "торгует";
             return;
         }
@@ -135,6 +144,7 @@ final class CombatWork implements CitizenJob {
         }
         if (!style.armed(villager)) {
             CitizenCombat.disengage(villager);
+            Cavalry.dismount(villager);
             stage = Stage.PATROL;
             arm(level, villager, village, warehouses, now);
             if (stage != Stage.FETCH && style.rallyUnarmed()) hold(level, villager, village);
@@ -146,6 +156,7 @@ final class CombatWork implements CitizenJob {
             retreat(level, villager, village, warehouses, now);
             return;
         }
+        Cavalry.spare(villager);
         if (fight(level, villager, village, now)) return;
         if (restock(level, villager, village, warehouses, now)) return;
         if (maintain(level, villager, village, warehouses, now)) return;
@@ -208,10 +219,12 @@ final class CombatWork implements CitizenJob {
         // У колокола или после долгого пути (колокол недостижим) житель лечится там, где стоит.
         boolean arrived = CitizenJob.close(villager, rally, 3) || now - retreatSince > WalkProgress.TIMEOUT;
         if (!arrived) {
-            if (!villager.isSleeping()) CitizenJob.walk(villager, rally, 2);
+            // Всадник отступает верхом и спешивается у колокола (M9).
+            if (!villager.isSleeping()) Cavalry.walk(villager, rally, 2);
             reason = "отступает к колоколу";
             return;
         }
+        Cavalry.dismount(villager);
         var food = food(villager);
         if (food.isEmpty()) {
             if (now >= retryAt && warehouses.writable() && !villager.isSleeping()
@@ -270,6 +283,9 @@ final class CombatWork implements CitizenJob {
 
     private static LivingEntity find(ServerLevel level, Villager villager, Village village) {
         var hurtBy = villager.getBrain().getMemory(MemoryModuleType.HURT_BY_ENTITY).orElse(null);
+        // Всадник (M9) отвечает и тому, кто ранил его лошадь.
+        var horse = Cavalry.horse(villager);
+        if (hurtBy == null && horse != null) hurtBy = horse.getLastHurtByMob();
         if (hurtBy != null && CitizenCombat.enemy(hurtBy) && within(village, hurtBy, 0)) return hurtBy;
         int radius = villager.isSleeping() ? WAKE_RADIUS : SEARCH_RADIUS;
         LivingEntity best = null;
@@ -284,15 +300,23 @@ final class CombatWork implements CitizenJob {
         return best;
     }
 
-    /** Обход территории днём; ночью житель спит по ванильному распорядку. */
+    /**
+     * Обход территории днём, верхом, если есть свободная осёдланная лошадь деревни (M9); вечером всадник едет к колоколу,
+     * спешивается, и лошадь уходит в конюшню. Ночью житель спит по ванильному распорядку.
+     */
     private void patrol(ServerLevel level, Villager villager, Village village, long now) {
         stage = Stage.PATROL;
         if (CitizenJob.offDuty(level, villager)) {
             post = null;
+            cavalry.homeward(level, villager, village, now);
+            return;
+        }
+        if (rides && cavalry.board(level, villager, village, now)) {
+            post = null;
             return;
         }
         if (now >= nextPatrol) {
-            nextPatrol = now + PATROL_TICKS;
+            nextPatrol = now + (Cavalry.mounted(villager) ? MOUNTED_PATROL_TICKS : PATROL_TICKS);
             post = patrolPoint(level, villager, village);
         }
         if (post == null) return;
@@ -300,7 +324,7 @@ final class CombatWork implements CitizenJob {
             post = null;
             return;
         }
-        CitizenJob.walk(villager, post, 1);
+        Cavalry.walk(villager, post, 1);
     }
 
     private static BlockPos patrolPoint(ServerLevel level, Villager villager, Village village) {
@@ -379,6 +403,8 @@ final class CombatWork implements CitizenJob {
             wants = new TreeMap<>(Map.of(id, Math.min(count, free)));
             TaskReservations.sync(task.ledger(), task.owner(), priority, wants, stock, item -> NO_PLACEHOLDER);
             if (withdrawal.start(level, villager, village, warehouses, task, wants, blacklist.keySet())) {
+                // К складу — пешком: лошадь не проходит в двери (M9).
+                Cavalry.dismount(villager);
                 stage = Stage.FETCH;
                 afterFetch = after;
                 return true;
@@ -464,6 +490,7 @@ final class CombatWork implements CitizenJob {
     public void release(Villager villager) {
         CitizenJob.super.release(villager);
         CitizenCombat.disengage(villager);
+        cavalry.release(villager);
         withdrawal.clear();
         delivery.clear();
         // Житель больше не боец — броня снимается в инвентарь, и её сдаст общий шаг смены роли. Боец, чья работа просто
@@ -473,6 +500,7 @@ final class CombatWork implements CitizenJob {
         stage = Stage.PATROL;
         post = null;
         rally = null;
+        mounted = false;
     }
 
     @Override
@@ -481,6 +509,8 @@ final class CombatWork implements CitizenJob {
         if (stage == Stage.FETCH && withdrawal.target() != null) text.append(' ').append(withdrawal.target().toShortString());
         if (stage == Stage.DEPOSIT && delivery.target() != null) text.append(' ').append(delivery.target().toShortString());
         if (stage == Stage.PATROL && post != null) text.append(' ').append(post.toShortString());
+        var riding = cavalry.stage(mounted);
+        if (!riding.isEmpty()) text.append(", ").append(riding);
         if (!reason.isEmpty()) text.append(" (").append(reason).append(')');
         return text.toString();
     }
