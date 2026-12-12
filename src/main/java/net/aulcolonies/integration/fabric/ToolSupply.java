@@ -30,6 +30,9 @@ final class ToolSupply {
     /** Вид инструмента: что подходит и что заказывать по умолчанию (дешёвый вариант и вариант из булыжника). */
     enum Kind {
         AXE(stack -> stack.is(ItemTags.AXES), "minecraft:wooden_axe", "minecraft:stone_axe", "нет топора"),
+        MINING_PICKAXE(stack -> stack.is(ItemTags.PICKAXES)
+                && stack.isCorrectToolForDrops(net.minecraft.world.level.block.Blocks.IRON_ORE.defaultBlockState()),
+                "minecraft:stone_pickaxe", "minecraft:stone_pickaxe", "нет кирки для руды"),
         PICKAXE(stack -> stack.is(ItemTags.PICKAXES), "minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "нет кирки"),
         SHEARS(stack -> stack.is(Items.SHEARS), "minecraft:shears", "minecraft:shears", "нет ножниц"),
         HOE(stack -> stack.is(ItemTags.HOES), "minecraft:wooden_hoe", "minecraft:stone_hoe", "нет мотыги"),

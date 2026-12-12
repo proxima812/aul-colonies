@@ -144,6 +144,7 @@ public final class VillageRequests {
         var transit = new TreeMap<>(CraftingWork.inTransit(report.ledger(), now));
         SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> transit.merge(item, count, Long::sum));
         var stock = new HashMap<>(VillageEconomy.stockById(report.stock()));
+        session.citizens().mineNeeded(village.id(), MinerWork.find(level, village) != null);
         long apples = stock.getOrDefault("minecraft:golden_apple", 0L);
         session.citizens().healerNeeded(village.id(), HealerWork.needed(CitizenController.residents(level, village), apples));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
@@ -258,7 +259,7 @@ public final class VillageRequests {
 
     /** Кому какой инструмент нужен: каменотёсу — кирка, пастуху — ножницы, лесорубу — топор. */
     private static final Map<Profession, ToolSupply.Kind> TOOLS = Map.of(
-            Profession.QUARRYMAN, ToolSupply.Kind.PICKAXE, Profession.SHEPHERD, ToolSupply.Kind.SHEARS, Profession.LUMBERJACK, ToolSupply.Kind.AXE,
+            Profession.MINER, ToolSupply.Kind.MINING_PICKAXE, Profession.QUARRYMAN, ToolSupply.Kind.PICKAXE, Profession.SHEPHERD, ToolSupply.Kind.SHEARS, Profession.LUMBERJACK, ToolSupply.Kind.AXE,
             Profession.FARMER, ToolSupply.Kind.HOE);
 
     /**

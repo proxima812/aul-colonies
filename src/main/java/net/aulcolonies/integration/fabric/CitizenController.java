@@ -112,6 +112,13 @@ public final class CitizenController {
         else housingNeeded.remove(village);
     }
 
+    private final Set<VillageId> mineNeeded = new HashSet<>();
+
+    void mineNeeded(VillageId village, boolean needed) {
+        if (needed) mineNeeded.add(village);
+        else mineNeeded.remove(village);
+    }
+
     private final Set<VillageId> healerNeeded = new HashSet<>();
 
     void healerNeeded(VillageId village, boolean needed) {
@@ -211,6 +218,7 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER) : farmers, farmers),
                 new WorkforcePlanner.Demand(Profession.QUARRYMAN, orders.orders(village, Profession.QUARRYMAN).isEmpty() ? 0 : 1,
                         worker(quotas.quarrymenPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
                         worker(quotas.shepherdsPerVillage(), adults)));
     }

@@ -440,3 +440,7 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 ### Животновод
 
 В [EntityAIWorkChickenHerder](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/production/herders/EntityAIWorkChickenHerder.java) специализация кур отделена от общего поведения животновода. Для трёх видов AUL Colonies использует единую задачу с выбором корма по типу сущности. Склад и движение остаются общими с другими профессиями.
+
+### Шахтёр
+
+В [EntityAIStructureMiner](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIStructureMiner.java) рассмотрены ограничение объёма выемки и отдельная выдача дополнительной руды. В AUL Colonies длина ограничена 24 блоками, добыча определяется исключительно реальными блоками на пути и инструментом. Прогресс читается по состоянию штольни.
