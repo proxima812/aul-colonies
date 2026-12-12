@@ -46,6 +46,10 @@ public final class NeedPolicy {
     public static final String BELL_OWNER = NeedPlanner.OWNER_PREFIX + "bell";
     public static final String BELL_ITEM = "minecraft:bell";
 
+    /** Владелец нормы кафедры для ратуши (B3): кафедру жители не делают, её приносит игрок. */
+    public static final String TOWN_HALL_OWNER = NeedPlanner.OWNER_PREFIX + "town_hall";
+    public static final String LECTERN_ITEM = "minecraft:lectern";
+
     private NeedPolicy() {}
 
     /** Норма одного сундука для основания (P11): {@code need:expedition}, приоритет категории стройки. */
@@ -59,6 +63,13 @@ public final class NeedPolicy {
     public static Request bell(PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");
         return Request.stockNorm(BELL_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(BELL_ITEM), 1, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /** Норма одной кафедры для ратуши (B3): {@code need:town_hall}, приоритет категории стройки. */
+    public static Request townHall(PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        return Request.stockNorm(TOWN_HALL_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(LECTERN_ITEM), 1,
+                priorities.priority(NeedKind.CONSTRUCTION));
     }
 
     /** Норма запаса инструмента: {@code need:tools/<вид>}, точный предмет, приоритет категории стройки. */

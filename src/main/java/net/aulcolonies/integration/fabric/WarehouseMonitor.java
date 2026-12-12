@@ -171,9 +171,8 @@ public final class WarehouseMonitor {
         }
         if (!confirmed.contains(plan.id()) || conflicts.containsKey(plan.id())) return;
         var site = plan.layout().sites().get(slot.index);
-        var piece = new GlassWarehousePiece(new BlockPos(site.x(), site.floorY(), site.z()), site.turns(), site.slot(),
+        var detail = WarehouseInspection.check(level, new BlockPos(site.x(), site.floorY(), site.z()), site.turns(), site.slot(),
                 GlassWarehousePiece.Palette.valueOf(plan.structure().substring("minecraft:village_".length()).toUpperCase(Locale.ROOT)));
-        var detail = WarehouseInspection.check(level, piece);
         journal.inspect(plan.id(), slot.index, detail.equals("OK") ? WarehousePlan.Inspection.VERIFIED : WarehousePlan.Inspection.DAMAGED);
         observed.add(slot); details.put(slot, detail); linkVillage(plan.id());
     }

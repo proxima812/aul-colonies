@@ -6,6 +6,7 @@ import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.ItemTags;
@@ -17,6 +18,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -45,6 +49,8 @@ final class BuilderWork implements CitizenJob {
     private static final int UNREACHABLE_RETRY = 400;
     private static final int OBSTRUCTED_LIMIT = 100;
     private static final double REACH = 7.0;
+    /** Ключ надписи «Склад» на табличке малого склада; клиент без мода видит запасной русский текст. */
+    static final String WAREHOUSE_SIGN = "sign.aul_colonies.warehouse";
     private static final int ROAD_DEPOSIT = 32;
     private static final int STAND_GAP = 2;
 
@@ -165,9 +171,8 @@ final class BuilderWork implements CitizenJob {
         if (!level.setBlock(pos, expected, Block.UPDATE_CLIENTS)) return;
         // Регистрируем только одиночный сундук, только что установленный самим строителем.
         // Уже стоящий сундук игрока никогда не забираем по совпадению с чертежом.
-        if (expected.is(Blocks.CHEST) && expected.getValue(ChestBlock.TYPE) == ChestType.SINGLE
-                && (site.blueprint().id().equals(VillageDevelopment.WAREHOUSE)
-                || site.blueprint().id().startsWith(VillageDevelopment.WAREHOUSE + ".wood."))) {
+        boolean warehouse = VillageDevelopment.isWarehouse(site.blueprint().id());
+        if (expected.is(Blocks.CHEST) && expected.getValue(ChestBlock.TYPE) == ChestType.SINGLE && warehouse) {
             var result = SettlementContainers.register(level, village, warehouses, pos);
             if (!result.outcome().success()) {
                 // Если откат не удался и сундук остался в мире, его стоимость всё равно списывается.
@@ -177,6 +182,11 @@ final class BuilderWork implements CitizenJob {
                 wait(villager, now, "не удалось зарегистрировать складской сундук: " + result.outcome());
                 return;
             }
+        }
+        // Табличка склада подписывается сразу: текст не входит в состояние блока, поэтому чертёж его не хранит.
+        if (warehouse && expected.getBlock() instanceof SignBlock && level.getBlockEntity(pos) instanceof SignBlockEntity sign) {
+            sign.setText(new SignText().setMessage(1, Component.translatableWithFallback(WAREHOUSE_SIGN, "Склад")), true);
+            sign.setWaxed(true);
         }
         if (traits.count() > 0) remove(villager, traits.item(), traits.count());
         // Брёвна построек отмечаются так же, как поставленные игроком: лесоруб их не рубит.

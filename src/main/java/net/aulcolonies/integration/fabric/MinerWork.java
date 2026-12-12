@@ -1,6 +1,10 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.construction.MinePlanner;
+import net.aulcolonies.economy.WorkOrder;
+import net.aulcolonies.economy.WorkOrderSource;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.Zone;
 import net.aulcolonies.warehouse.WarehouseJournal;
@@ -32,6 +36,10 @@ import java.util.Set;
  * и копает винтовую лестницу до рабочей глубины (J1). Место лестницы хранится невидимой меткой {@code minecraft:marker}
  * с тегами поселения и высоты верха, как у карьера. С готовой лестницы шахтёр копает галерею с ветками на рабочей
  * глубине ({@link MinePlanner.Shaft#tunnels()}, J2). Состояние проходки определяется блоками, включая факелы.
+ *
+ * <p>J3: свою шахту (лестницу, галерею и ветки) шахтёр копает только при заказах угля или сырого железа на доске
+ * (или если роль закреплена командой). Если заказы есть, а копать нечем или негде, заказанное на время отмечается
+ * «не добыть» — план отдаёт его другим путям (древесный уголь) или игроку, и спрос на шахтёра пропадает.
  */
 final class MinerWork implements CitizenJob {
     private static final int LENGTH = 24;
@@ -51,6 +59,9 @@ final class MinerWork implements CitizenJob {
     private static final Step STOP = new Step(BlockPos.ZERO, BlockPos.ZERO, false);
 
     private final ConstructionSites sites;
+    private final WorkOrderSource orders;
+    /** Можно копать свою лестницу: есть заказы шахтёра или роль закреплена командой (J3). */
+    private boolean own;
     private final JobSupply supply = new JobSupply();
     private final ToolSupply pickaxe = new ToolSupply(ToolSupply.Kind.MINING_PICKAXE);
     private final WarehouseDelivery delivery = new WarehouseDelivery(
@@ -63,7 +74,10 @@ final class MinerWork implements CitizenJob {
     private long siteSearch;
     private String reason = "";
 
-    MinerWork(ConstructionSites sites) { this.sites = sites; }
+    MinerWork(ConstructionSites sites, WorkOrderSource orders) {
+        this.sites = sites;
+        this.orders = orders;
+    }
 
     private static Direction direction(BannerBlockEntity banner) {
         if (banner.getCustomName() == null) return null;
@@ -140,6 +154,7 @@ final class MinerWork implements CitizenJob {
     private Step next(ServerLevel level, Village village, WarehouseJournal warehouses, long now) {
         var banner = find(level, village);
         if (banner != null) return banner;
+        if (!own) return null;
         var site = shaft(level, village, warehouses, now);
         return site == null ? null : descent(level, village, site);
     }
@@ -346,7 +361,11 @@ final class MinerWork implements CitizenJob {
         }
         if (step == null) {
             retry = now + 40;
+            var open = orders.orders(village.id(), Profession.MINER);
+            own = !open.isEmpty() || CitizenRoles.pinned(worker);
             var next = next(level, village, warehouses, now);
+            if (next == null) idle(level, village, open, now);
+            else reason = "";
             if (delivery.needed(worker, next == null ? 1 : 12)) {
                 if (delivery.start(level, worker, village, warehouses, Set.of())) retry = now;
                 return;
@@ -360,6 +379,7 @@ final class MinerWork implements CitizenJob {
                 if (sites.economy() != null) fetching = pickaxe.start(level, worker, village, warehouses,
                         sites.economy().ledger(village.id()), Set.of());
                 if (fetching) retry = now;
+                else unavailable(village, open, ToolSupply.Kind.MINING_PICKAXE.missing, now);
                 return;
             }
             step = next;
@@ -401,6 +421,23 @@ final class MinerWork implements CitizenJob {
             if (!rest.isEmpty()) Block.popResource(level, worker.blockPosition(), rest);
         }
         worker.swing(InteractionHand.MAIN_HAND);
+    }
+
+    /** Работы нет: без заказов шахтёр ждёт их; с заказами — отметка «не добыть» с причиной. */
+    private void idle(ServerLevel level, Village village, List<WorkOrder> open, long now) {
+        if (!own) {
+            reason = "нет заказов";
+            return;
+        }
+        if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) reason = "mob_griefing=false: копать нельзя";
+        else if (shaft != null) reason = "шахта выработана или упёрлась";
+        else reason = "нет места для шахты";
+        unavailable(village, open, reason, now);
+    }
+
+    /** Заказанное шахтёру на время отдаётся другим путям: план пересчитает его без шахтёра (A30). */
+    private void unavailable(Village village, List<WorkOrder> open, String why, long now) {
+        for (var order : open) orders.unavailable(village.id(), order.item(), why, now);
     }
 
     public void release(Villager worker) {
