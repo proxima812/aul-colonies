@@ -198,7 +198,8 @@ The town hall is the largest public building of a village: a 13×7 hall with a s
 - **Villagers cannot make a lectern** (a bookshelf needs leather and paper). Until there is a free lectern in the warehouse, the town hall does not start: the village asks you for one lectern through the warehouse market, and the development plan (`/aul mayor plan` for a player mayor, `/aul village plan` for admins) says the town hall needs a lectern. The other materials (logs, planks, cobblestone, glass panes, torches) the village gathers and makes itself; the wood species follows its stock.
 - Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
 - The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.
-- The plan book on the lectern and villager meetings in the town hall are not implemented yet.
+- **The "Village plans" book** lies on the town hall lectern. Right-click the lectern to read it; any player can, with no commands or operator rights: the development plan and its reason, villagers and tier, construction and roads, the mayor and the next election, what the village needs from you, the mayor's adjustments and priorities, requests and the work order board. The book is in your client's language (Russian for `ru_*`, English otherwise) and refreshes at most once a minute (1200 ticks), when opened. It cannot be taken from the lectern. If someone else's book is on the lectern, the plans book appears once it is removed.
+- Villager meetings in the town hall are not implemented yet.
 
 ## 14. Commands
 

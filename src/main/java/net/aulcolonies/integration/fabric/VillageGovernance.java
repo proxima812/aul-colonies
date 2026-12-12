@@ -68,6 +68,13 @@ public final class VillageGovernance {
 
     public Optional<Report> report(VillageId village) { return Optional.ofNullable(reports.get(village)); }
 
+    /** Поправки приоритетов мэра: {@code food +100, wood -50} или «нет» — {@code /aul village mayor} и книга планов (B4). */
+    public static String adjustments(MayorPolicy.Decision decision, boolean ru) {
+        if (decision.adjustments().isEmpty()) return ru ? "нет" : "none";
+        return String.join(", ", decision.adjustments().entrySet().stream().map(entry -> entry.getKey().name().toLowerCase(java.util.Locale.ROOT)
+                + " " + (entry.getValue() > 0 ? "+" : "") + entry.getValue()).toList());
+    }
+
     /** Приоритеты поселения с поправками мэра; без решения мэра — как есть. */
     public PriorityTable apply(VillageId village, PriorityTable table) {
         var report = reports.get(village);

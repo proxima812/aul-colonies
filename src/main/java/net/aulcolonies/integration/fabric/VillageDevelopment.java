@@ -73,6 +73,17 @@ public final class VillageDevelopment {
 
     public Optional<Plan> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
 
+    /** Решение плана словами: {@code /aul village plan} и книга планов ратуши (B4). */
+    public static String label(HousingRule.Decision decision, boolean ru) {
+        return switch (decision) {
+            case BUILD -> ru ? "строить дом" : "build a house";
+            case SITE_OPEN -> ru ? "ждать: стройка уже идёт" : "wait: construction in progress";
+            case NO_BUILDER -> ru ? "ждать: нет жителя-строителя" : "wait: no builder";
+            case UNLOADED -> ru ? "ждать: территория не загружена" : "wait: territory not loaded";
+            case ENOUGH_BEDS -> ru ? "кроватей хватает" : "enough beds";
+        };
+    }
+
     /** На последней проверке ратуша была бы заказана, но на складе нет свободной кафедры. Только память сессии. */
     public boolean lecternWanted(VillageId village) { return lecterns.contains(village); }
 
