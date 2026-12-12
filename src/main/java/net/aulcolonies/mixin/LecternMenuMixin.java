@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(LecternMenu.class)
 abstract class LecternMenuMixin {
     @Inject(method = "clickMenuButton", at = @At("HEAD"), cancellable = true)
-    private void aul_colonies$keepTownHallBook(Player player, int id, CallbackInfoReturnable<Boolean> cir) {
+    private void aulColonies$keepTownHallBook(Player player, int id, CallbackInfoReturnable<Boolean> cir) {
         if (id == LecternMenu.BUTTON_TAKE_BOOK && TownHallBook.is(((LecternMenu) (Object) this).getBook())) cir.setReturnValue(false);
     }
 }
