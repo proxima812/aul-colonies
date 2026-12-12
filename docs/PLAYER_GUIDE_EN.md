@@ -102,6 +102,7 @@ When a village has an open construction site (it is shown in the summary), you c
 - `/aul village order deliver` — stand within 6 blocks of a village warehouse chest: matching items (no names, enchantments or wear) move from your inventory into storage. The village takes no more than is left on the order and than it still needs: if villagers got there first, the rest stays with you.
 - A delivery gives +1 reputation per emerald of value, a completed order another +3; deliveries show up in the village statistics as player contribution. `/aul village order` also shows your current reputation.
 - `/aul village order drop` — give up. Without deliveries the order is released after 2 game days; leaving the village releases it too.
+- A village member pays a tax (see [section 7](#7-account-house-and-tax)): order deliveries pay off tax debt at market prices; `/aul village order` shows the rate, the debt and the deadline.
 
 ## 7. Account, house and tax
 
@@ -117,6 +118,13 @@ When a village has an open construction site (it is shown in the summary), you c
 - If the tax is still unpaid one in-game day after the warning, the house returns to the village. After a long absence of the owner, one day remains.
 
 Beds in a bought house do not count as village beds: the village does not build new houses based on them and does not repair your house. Villagers may take a bed in a bought house.
+
+**Member tax.** A village member (`/aul village join`) pays a tax every 7 in-game days, separate from the house tax. Terms are shared by the whole village; a term's tax is assessed at its start and is due before the next term starts. A new member pays from the first full term.
+- The player mayor (`/aul mayor tax <0..8>`) or an operator sets the rate; otherwise the resident mayor's rule applies: 1 emerald plus 1 for each village need (short of food, no free beds, construction short of logs).
+- The tax is charged from your account automatically. No emeralds — deliver what the village needs (`/aul village order deliver`): deliveries pay off the debt at market prices (a quarter stack = 1 emerald).
+- Unpaid at the end of the term — a warning; one in-game day later — reputation −10; still in debt at the end of the next term — expulsion from the village (like expulsion by the mayor: order, vote and candidacy are withdrawn, for 7 days you may rejoin only by application).
+- The tax is checked while you are online and the village center is loaded; missed terms do not pile up. Paid tax becomes the village's free emeralds, which the market uses to pay players.
+- The rate, debt and deadline are shown by `/aul village order` and in the bell summary.
 
 ## 8. Zone banners
 
@@ -164,7 +172,7 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 - **Candidates:** the current mayor, up to three adult villagers with the best rating, and players who declared themselves with `/aul candidate`. You can declare at any time during the term if you have been a village member for at least 1 game day ([section 6](#6-construction-work-and-pay)) and your reputation with the village is 20 or higher ("friend of the village", [section 5](#5-reputation)).
 - **Player voting** is open for one game day — the last day of the term, until dawn. Village members on its territory can vote: `/aul vote` without a name lists the candidates, `/aul vote <name>` casts a vote; voting again changes your vote. One vote per player, worth one villager's vote.
 - **If a player wins**, they become the village mayor: the bell summary and `/aul village mayor` show their name. They set the village priorities themselves (see below), and the daily adjustments on top are still made by an NPC deputy, the villager who came second in the vote.
-- **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision; `/aul mayor members` — village members, applications and recently expelled players; `/aul mayor members mode open|application` — open admission or by application; `/aul mayor members accept|reject <player>` — accept or reject an application (a player who is online joins at once); `/aul mayor members exclude <player>` — expel a member (like leaving: their order, vote and candidacy are withdrawn). Electing a new mayor takes the powers away at once. A player mayor who leaves the village hands the office to the NPC deputy.
+- **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision; `/aul mayor members` — village members, applications and recently expelled players; `/aul mayor members mode open|application` — open admission or by application; `/aul mayor members accept|reject <player>` — accept or reject an application (a player who is online joins at once); `/aul mayor members exclude <player>` — expel a member (like leaving: their order, vote and candidacy are withdrawn); `/aul mayor tax` — member tax, the rate with its explanation, and debts; `/aul mayor tax <0..8>` — the rate per 7 days (from the next term); `/aul mayor tax reset` — back to the resident mayor's rule. Electing a new mayor takes the powers away at once. A player mayor who leaves the village hands the office to the NPC deputy.
 - **Recall.** Once per game day the mayor's approval is measured: the share of adult villagers with at least 2 of 3 indicators in order — enough food in the warehouse, a bed of their own, and an order queue that is not piling up with no player request waiting longer than 3 days. If approval stays below 30% for three days in a row, the mayor (villager or player) is recalled: voting opens the same day and an early election is held at the next dawn under the usual rules. A recalled mayor may win again, but without the tenure bonus. `/aul village mayor` shows the reason for the recall.
 - **If the player mayor is away.** If the elected player has not been on the server for more than 3 in-game days, the resident deputy becomes the acting mayor: it decides for the village, and the priorities the player set stay in force. The bell summary and `/aul village mayor` show the acting mayor and how many days the mayor has been away. When the player comes back to the server, they govern the village again (`/aul mayor`), and players on the territory get a message. Presence is noted while the village territory is loaded or when the mayor uses `/aul mayor`.
 - Players on the village territory get the election result in chat; the bell summary shows when the election is (including an early one) and whether voting is open.
@@ -189,13 +197,13 @@ For players:
 - `/aul house buy` and `/aul house info` — house and account (see [section 7](#7-account-house-and-tax));
 - `/aul village join` and `/aul village leave` — join and leave a village; `/aul village order [take|deliver|drop]` — village orders (see [section 6](#6-construction-work-and-pay));
 - `/aul vote [name]` and `/aul candidate` — mayor elections (see [section 10](#10-mayor-elections));
-- `/aul mayor [priority|plan|members]` — the powers of an elected player mayor on their own village's territory (members — admitting and expelling players).
+- `/aul mayor [priority|plan|members|tax]` — the powers of an elected player mayor on their own village's territory (members — admitting and expelling players, tax — member tax).
 
 The other `/aul` commands are for server administrators.
 
 ## Not in 1.0 yet
 
-- Player mayor powers beyond priorities and the plan.
+- Player mayor powers beyond priorities, the plan, admitting members and the tax rate.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.
 - Barrels as warehouses.

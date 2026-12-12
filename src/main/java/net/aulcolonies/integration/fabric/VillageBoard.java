@@ -57,6 +57,11 @@ public final class VillageBoard {
             viewer.sendSystemMessage(Component.literal(PlayerText.t(viewer, "Ваша репутация: ", "Your reputation: ")
                     + VillageReputation.describe(viewer, village.get().id()))
                     .withStyle(ChatFormatting.AQUA));
+            // P12: члену деревни — налог, долг и срок.
+            if (VillageMembers.member(level, village.get(), viewer.getUUID())) {
+                VillageTaxes.status(level, village.get(), viewer.getUUID()).ifPresent(tax -> viewer.sendSystemMessage(Component.literal(
+                        VillageTaxes.describe(tax, PlayerText.russian(viewer))).withStyle(tax.due().arrears() > 0 ? ChatFormatting.RED : ChatFormatting.AQUA)));
+            }
             return InteractionResult.SUCCESS;
         });
     }
