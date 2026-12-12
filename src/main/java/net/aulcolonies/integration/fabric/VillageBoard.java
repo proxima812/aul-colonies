@@ -2,7 +2,6 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ServerSession;
-import net.aulcolonies.governance.Election;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
@@ -131,11 +130,14 @@ public final class VillageBoard {
                 lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + acting + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
             }
             if (term.isPresent()) {
-                long days = Election.electionDay(term.get().startDay()) - mayor.get().day();
-                boolean voting = Election.votingOpen(term.get().startDay(), mayor.get().day());
-                lines.add(Component.literal(voting ? (ru ? "Идёт голосование за мэра: /aul vote" : "Mayor vote is open: /aul vote")
-                        : ru ? "Выборы мэра " + (days <= 0 ? "на рассвете" : "через " + days + " дн.") + " (/aul candidate — баллотироваться)"
-                        : "Mayor election " + (days <= 0 ? "at dawn" : "in " + days + " days") + " (/aul candidate to stand)")
+                long days = term.get().electionDay() - mayor.get().day();
+                boolean voting = term.get().votingOpen(mayor.get().day());
+                boolean early = term.get().pendingRecall().isPresent();
+                lines.add(Component.literal(voting ? (early ? (ru ? "Мэр отозван, идёт голосование на досрочных выборах: /aul vote"
+                        : "The mayor is recalled, early election vote is open: /aul vote")
+                        : (ru ? "Идёт голосование за мэра: /aul vote" : "Mayor vote is open: /aul vote"))
+                        : ru ? (early ? "Досрочные выборы мэра " : "Выборы мэра ") + (days <= 0 ? "на рассвете" : "через " + days + " дн.") + " (/aul candidate — баллотироваться)"
+                        : (early ? "Early mayor election " : "Mayor election ") + (days <= 0 ? "at dawn" : "in " + days + " days") + " (/aul candidate to stand)")
                         .withStyle(voting ? ChatFormatting.GOLD : ChatFormatting.GRAY));
             }
         }

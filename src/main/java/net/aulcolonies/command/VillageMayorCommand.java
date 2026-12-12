@@ -3,7 +3,7 @@ package net.aulcolonies.command;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.core.ModBootstrap;
-import net.aulcolonies.governance.Election;
+import net.aulcolonies.governance.Approval;
 import net.aulcolonies.integration.fabric.VillageElections;
 import net.aulcolonies.village.VillageId;
 import net.minecraft.commands.CommandSourceStack;
@@ -16,7 +16,8 @@ import java.util.stream.Collectors;
 
 /**
  * {@code /aul village mayor [UUID]} (G1): мэр поселения (без UUID — где стоит источник, иначе ближайшего), его характер,
- * состояние поселения на утро игрового дня, поправки приоритетов и объяснения решений.
+ * состояние поселения на утро игрового дня, поправки приоритетов и объяснения решений, срок и выборы (G3), одобрение мэра
+ * и причина отзыва (G9).
  */
 final class VillageMayorCommand {
     private VillageMayorCommand() {}
@@ -57,10 +58,20 @@ final class VillageMayorCommand {
                 ? "игрок " + player.get().name() + " (" + player.get().id() + "), решает NPC-заместитель " + value.mayor() : value.mayor()) + " | характер "
                 + decision.character().name().toLowerCase(java.util.Locale.ROOT) + " | день " + value.day() + " (тик " + value.tick() + ")"), false);
         term.ifPresent(data -> source.sendSuccess(() -> Component.literal("выборы (G3): срок " + data.term() + " с дня " + data.startDay()
-                + ", выборы в день " + Election.electionDay(data.startDay())
-                + (Election.votingOpen(data.startDay(), value.day()) ? " (голосование игроков открыто)" : "")
+                + (data.pendingRecall().isPresent() ? ", досрочные выборы в день " : ", выборы в день ") + data.electionDay()
+                + (data.votingOpen(value.day()) ? " (голосование игроков открыто)" : "")
                 + ", стаж мэра " + data.streak() + " | заместитель " + data.deputy().map(UUID::toString).orElse("нет")
                 + " | кандидатов-игроков " + data.candidates().size() + ", голосов игроков " + data.votes().size()), false));
+        term.flatMap(VillageElections.Data::approval).ifPresent(state -> source.sendSuccess(() -> Component.literal("одобрение мэра (G9): "
+                + state.percent() + "% в день " + state.day() + " — " + survey(state.survey()) + " | ниже " + Approval.RECALL_PERCENT
+                + "% дней подряд: " + state.lowDays() + " из " + Approval.RECALL_DAYS), false));
+        term.flatMap(VillageElections.Data::pendingRecall).ifPresent(recall -> source.sendSuccess(() -> Component.literal("отзыв мэра: одобрение ниже "
+                + Approval.RECALL_PERCENT + "% " + recall.state().lowDays() + " дня подряд (в день " + recall.state().day() + " — "
+                + recall.state().percent() + "%: " + survey(recall.state().survey()) + ") → досрочные выборы в день " + recall.electionDay()
+                + ", отозванный мэр без надбавки за стаж"), false));
+        term.flatMap(VillageElections.Data::recalledBefore).ifPresent(recall -> source.sendSuccess(() -> Component.literal("срок "
+                + (recall.term() + 1) + " начался досрочными выборами: мэр срока " + recall.term() + " отозван в день " + recall.state().day()
+                + " при одобрении " + recall.state().percent() + "% (" + survey(recall.state().survey()) + ")"), false));
         source.sendSuccess(() -> Component.literal("жителей " + input.residents() + ", свободных кроватей " + input.freeBeds()
                 + ", еда " + input.food() + "/" + input.foodNorm() + ", брёвна " + input.logs() + "/" + input.logNorm()
                 + (input.constructionOpen() ? ", стройка открыта" + (input.constructionShortOfWood() ? " (не хватает брёвен)" : "") : "")
@@ -73,4 +84,13 @@ final class VillageMayorCommand {
         return Command.SINGLE_SUCCESS;
     }
 
+    /** Показатели одобрения (G9) для вывода: кто одобряет и что не в норме. */
+    private static String survey(Approval.Survey survey) {
+        var broken = new java.util.ArrayList<String>();
+        if (!survey.food()) broken.add("еда ниже нормы");
+        if (!survey.queue()) broken.add("очередь заказов не в норме");
+        if (survey.housed() < survey.adults()) broken.add("без кровати " + (survey.adults() - survey.housed()) + " из " + survey.adults());
+        return "взрослых " + survey.adults() + ", одобряют те, у кого в норме " + Approval.NORM_INDICATORS + " из 3 показателей"
+                + (broken.isEmpty() ? "; всё в норме" : "; не в норме: " + String.join(", ", broken));
+    }
 }
