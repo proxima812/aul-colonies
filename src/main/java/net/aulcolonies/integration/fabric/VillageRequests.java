@@ -115,6 +115,8 @@ public final class VillageRequests {
         // Приоритеты поселения (переопределения игрока) с дневными поправками мэра (G1).
         var priorities = economy.governance().apply(village.id(), session.priorities().table(village.id()));
         var report = economy.evaluate(level, village, session.warehouses(), priorities);
+        var residents = CitizenController.residents(level, village);
+        economy.pickups(village.id()).refresh(level, residents, report.stockComplete() && report.stock().available() > 0);
         var open = session.citizens().constructions().open(village.id());
         for (var site : open) site.freight.refresh(level, village, session.warehouses(), open);
         session.citizens().keeperNeeded(village.id(), report.stockComplete() && report.stock().capacity().low()
@@ -152,7 +154,7 @@ public final class VillageRequests {
         var stock = new HashMap<>(VillageEconomy.stockById(report.stock()));
         session.citizens().mineNeeded(village.id(), MinerWork.find(level, village) != null);
         long apples = stock.getOrDefault("minecraft:golden_apple", 0L);
-        session.citizens().healerNeeded(village.id(), HealerWork.needed(CitizenController.residents(level, village), apples));
+        session.citizens().healerNeeded(village.id(), HealerWork.needed(residents, apples));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).

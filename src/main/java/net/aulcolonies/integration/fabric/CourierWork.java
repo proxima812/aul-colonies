@@ -1,6 +1,7 @@
 package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.DeliveryPlanner;
 import net.aulcolonies.citizen.FeedingRule;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.core.ModConstants;
@@ -81,6 +82,10 @@ final class CourierWork implements CitizenJob {
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
     private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> RoleHandover.isCargo(Profession.COURIER, stack), stack -> 0);
     private SiteFreight freight;
+    private WorkerPickups.Trip pickup;
+    private boolean collected;
+
+    boolean collected() { return collected; }
     private final WalkProgress walk = new WalkProgress();
 
     CourierWork(ConstructionSites sites) {
@@ -99,6 +104,15 @@ final class CourierWork implements CitizenJob {
         if (CitizenJob.offDuty(level, villager)) return;
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
+        if (pickup != null) {
+            if (!warehouses.writable() || !pickup.tick(level, villager, village)) {
+                pickup.release();
+                pickup = null;
+                CitizenJob.super.release(villager);
+                collected = !RoleHandover.pending(villager).isEmpty();
+            }
+            return;
+        }
         if (freight != null) {
             if (!freight.tick(level, villager, village, warehouses, sites.open(village.id()))) {
                 freight = null;
@@ -344,7 +358,7 @@ final class CourierWork implements CitizenJob {
      * Переносит ровно {@code items} из инвентаря курьера получателю — целиком или ничего: сначала проверка на копиях,
      * затем перенос настоящих стопок (компоненты предметов сохраняются).
      */
-    private static boolean transfer(SimpleContainer from, SimpleContainer to, Map<String, Integer> items) {
+    static boolean transfer(SimpleContainer from, SimpleContainer to, Map<String, Integer> items) {
         var target = copy(to);
         var source = copy(from);
         for (var entry : items.entrySet()) {
@@ -431,6 +445,8 @@ final class CourierWork implements CitizenJob {
         CitizenJob.super.release(villager);
         if (freight != null) freight.release(villager);
         freight = null;
+        if (pickup != null) pickup.release();
+        pickup = null;
         withdrawal.clear();
         delivery.clear();
         if (task != null) task.ledger().releaseOwner(task.owner());
@@ -448,10 +464,22 @@ final class CourierWork implements CitizenJob {
 
     private boolean startFreight(ServerLevel level, Villager worker, Village village, WarehouseJournal journal) {
         var open = sites.open(village.id());
-        for (var candidate : open.stream().map(site -> site.freight).filter(route -> route.waitingSince() >= 0)
-                .sorted(java.util.Comparator.comparingLong(SiteFreight::waitingSince)).toList()) {
-            if (candidate.start(level, worker, village, journal, open)) {
-                freight = candidate;
+        var pickups = sites.economy().pickups(village.id());
+        var offers = new java.util.ArrayList<DeliveryPlanner.Offer>();
+        pickups.offers(level, worker, offers);
+        for (var site : open) {
+            if (site.freight.waitingSince() >= 0) offers.add(new DeliveryPlanner.Offer(DeliveryPlanner.Kind.CONSTRUCTION,
+                    site.id(), site.freight.waitingSince(), site.origin().distSqr(worker.blockPosition())));
+        }
+        var best = DeliveryPlanner.next(offers, level.getGameTime()).orElse(null);
+        if (best == null) return false;
+        if (best.kind() == DeliveryPlanner.Kind.PICKUP) {
+            pickup = pickups.start(level, worker, UUID.fromString(best.id()));
+            return pickup != null;
+        }
+        for (var site : open) {
+            if (site.id().equals(best.id()) && site.freight.start(level, worker, village, journal, open)) {
+                freight = site.freight;
                 return true;
             }
         }
@@ -476,6 +504,7 @@ final class CourierWork implements CitizenJob {
 
     @Override
     public String stage() {
+        if (pickup != null) return "PICKUP";
         if (freight != null) return freight.stage();
         var text = new StringBuilder(stage.name());
         if (batch != null) text.append(' ').append(next).append('/').append(batch.gifts().size());

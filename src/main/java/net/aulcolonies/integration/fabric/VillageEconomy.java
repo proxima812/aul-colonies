@@ -85,6 +85,11 @@ public final class VillageEconomy {
     private final Map<VillageId, Integer> population = new HashMap<>();
     private final Map<VillageId, List<ReservationLedger.Trim>> loadTrims = new HashMap<>();
     private final VillageRequests requests = new VillageRequests();
+    private final Map<VillageId, WorkerPickups> pickups = new HashMap<>();
+
+    WorkerPickups pickups(VillageId village) {
+        return pickups.computeIfAbsent(village, ignored -> new WorkerPickups());
+    }
     /** Мэры поселений (G1): решения дня и поправки приоритетов; только память сессии. */
     private final VillageGovernance governance = new VillageGovernance();
     /**

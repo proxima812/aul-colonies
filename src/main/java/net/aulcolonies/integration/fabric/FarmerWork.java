@@ -84,8 +84,10 @@ final class FarmerWork implements CitizenJob {
     private int timer;
     private int cooldown;
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
-    private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> CARGO.contains(stack.getItem()),
-            stack -> keep(stack.getItem()));
+    static WarehouseDelivery cargoDelivery() {
+        return new WarehouseDelivery(stack -> CARGO.contains(stack.getItem()), stack -> keep(stack.getItem()));
+    }
+    private final WarehouseDelivery delivery = cargoDelivery();
 
     private final ConstructionSites sites;
     /** Мотыга для новых грядок (2026-12-09); без неё фермер только собирает и засевает готовые грядки. */
@@ -322,6 +324,12 @@ final class FarmerWork implements CitizenJob {
     }
 
     private void walkToChest(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+        if (delivery.surplus(villager) == 0) {
+            delivery.clear();
+            CitizenJob.super.release(villager);
+            stage = Stage.SEARCH;
+            return;
+        }
         var chest = delivery.target();
         switch (delivery.tick(level, villager, village, warehouses)) {
             case WALKING -> {}

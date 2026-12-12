@@ -82,8 +82,10 @@ final class LumberjackWork implements CitizenJob {
     private BlockPos forest;
     private long forestRetryAt;
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
-    private final WarehouseDelivery delivery = new WarehouseDelivery(LumberjackWork::isCargo,
-            stack -> stack.is(ItemTags.SAPLINGS) ? KEEP_SAPLINGS : 0);
+    static WarehouseDelivery cargoDelivery() {
+        return new WarehouseDelivery(LumberjackWork::isCargo, stack -> stack.is(ItemTags.SAPLINGS) ? KEEP_SAPLINGS : 0);
+    }
+    private final WarehouseDelivery delivery = cargoDelivery();
 
     private final ConstructionSites sites;
     /** Топор (2026-12-09) необязателен: с ним рубка вдвое быстрее, каждое бревно изнашивает его на единицу. */
@@ -245,6 +247,12 @@ final class LumberjackWork implements CitizenJob {
     }
 
     private void walkToChest(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+        if (delivery.surplus(villager) == 0) {
+            delivery.clear();
+            CitizenJob.super.release(villager);
+            stage = Stage.SEARCH;
+            return;
+        }
         var chest = delivery.target();
         switch (delivery.tick(level, villager, village, warehouses)) {
             case WALKING -> {}

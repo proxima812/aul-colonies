@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.properties.ChestType;
 
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -68,17 +69,20 @@ final class WarehouseDelivery {
     }
 
     int surplus(Villager villager) {
+        return surplusByItem(villager).values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    /** Общий расчёт излишков для самостоятельной сдачи и передачи курьеру. */
+    Map<Item, Integer> surplusByItem(Villager villager) {
         var inventory = villager.getInventory();
-        var kept = new HashMap<Item, Integer>();
-        int surplus = 0;
+        var surplus = new HashMap<Item, Integer>();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             var stack = inventory.getItem(slot);
             if (stack.isEmpty() || !cargo.test(stack)) continue;
-            int already = kept.getOrDefault(stack.getItem(), 0);
-            int keepHere = Math.min(stack.getCount(), Math.max(0, keep.applyAsInt(stack) - already));
-            kept.put(stack.getItem(), already + keepHere);
-            surplus += stack.getCount() - keepHere;
+            surplus.computeIfAbsent(stack.getItem(), item -> -keep.applyAsInt(stack));
+            surplus.merge(stack.getItem(), stack.getCount(), Integer::sum);
         }
+        surplus.values().removeIf(count -> count <= 0);
         return surplus;
     }
 
