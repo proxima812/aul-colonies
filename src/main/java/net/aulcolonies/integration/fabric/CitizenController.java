@@ -581,7 +581,8 @@ public final class CitizenController {
         }
         if (role.isEmpty()) return;
         var profession = role.get();
-        Component label = label(profession, villager.getCustomName(), villager.getTags().contains(VillageGovernance.MAYOR_TAG));
+        var tags = villager.getTags();
+        Component label = label(profession, villager.getCustomName(), tags.contains(VillageGovernance.MAYOR_TAG), tags.contains(VillageStates.RAIS_TAG));
         if (display == null) {
             if (!villager.getPassengers().isEmpty()) return;
             display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);
@@ -597,10 +598,17 @@ public final class CitizenController {
 
     /** Текст тега с должностью: под ролью строка «[Мэр]» (G1), если житель — мэр поселения. */
     public static Component label(Profession profession, Component customName, boolean mayor) {
+        return label(profession, customName, mayor, false);
+    }
+
+    /** Текст тега с должностью: раис государства (G15) — строка «[Раис]» вместо «[Мэр]». */
+    public static Component label(Profession profession, Component customName, boolean mayor, boolean rais) {
         var base = label(profession, customName);
-        if (!mayor) return base;
-        Component office = Component.literal("[").append(Component.translatableWithFallback("office.aul_colonies.mayor", "Mayor")).append("]")
-                .withStyle(style -> style.withColor(0xFFFF55));
+        if (!mayor && !rais) return base;
+        Component office = Component.literal("[").append(rais
+                        ? Component.translatableWithFallback("office.aul_colonies.rais", "Rais")
+                        : Component.translatableWithFallback("office.aul_colonies.mayor", "Mayor")).append("]")
+                .withStyle(style -> style.withColor(rais ? 0xFFAA00 : 0xFFFF55));
         return Component.empty().append(base).append("\n").append(office);
     }
 

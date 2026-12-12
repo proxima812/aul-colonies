@@ -166,6 +166,15 @@ public final class VillageGovernance {
             ModConstants.LOGGER.info("[AUL Colonies] Village {} mayor {} ({}): {} — {}", village.id().value(), mayor.get(),
                     decision.character(), decision.adjustments(), String.join("; ", decision.reasons()));
         }
+        // G15: государство — показатели поселения, выборы раиса советом мэров, неделя раиса; тег «[Раис]» у раиса-жителя.
+        var rais = VillageStates.daily(level, session, economy, village, report, all);
+        for (var villager : all) {
+            boolean holds = rais.map(villager.getUUID()::equals).orElse(false);
+            if (holds == villager.getTags().contains(VillageStates.RAIS_TAG)) continue;
+            if (holds) villager.addTag(VillageStates.RAIS_TAG);
+            else villager.removeTag(VillageStates.RAIS_TAG);
+            CitizenController.updateDisplay(level, villager);
+        }
         return Optional.of(report);
     }
 
