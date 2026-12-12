@@ -125,7 +125,10 @@ public final class VillageRequests {
         for (var site : open) site.freight.refresh(level, village, session.warehouses(), open, freeChests);
         session.citizens().keeperNeeded(village.id(), report.stockComplete() && report.stock().capacity().low()
                 && KeeperWork.canCompact(level, village, session.warehouses()));
-        session.citizens().scoutNeeded(village.id(), VillageSurvey.needed(level, village, residents.size()));
+        // Разведчик нужен для обхода окрестностей (J4) и пока идёт поход основания: он ведёт его впереди (J5).
+        session.citizens().scoutNeeded(village.id(), VillageSurvey.needed(level, village, residents.size())
+                || residents.size() >= net.aulcolonies.village.VillageTier.VILLAGE.residents() && VillageFounding.expedition(session.villages().villages(), session.warehouses(), village, level.getGameTime(),
+                        VillageFounding.EXPEDITION_REACH).isPresent());
         if (!report.stockComplete()) {
             stale.put(village.id(), new Stale(level.getGameTime(), "склады загружены не полностью (выгружено " + report.stock().unloaded()
                     + "), заказы не пересчитаны"));

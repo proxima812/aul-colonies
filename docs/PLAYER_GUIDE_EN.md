@@ -156,7 +156,7 @@ A “Field” banner by water lets farmers start new farmland with a hoe and see
 
 A homeless villager, or a surplus villager from an overcrowded village, moves on their own to a place with free beds and food.
 
-**Child villages.** A large village with no free beds founds a child village: a settler carries a warehouse chest and places it at the centre of the new settlement. A bell cannot be crafted in survival, so the new settlement asks you for one: sell it at the settlement's warehouse market (Sneak + right-click an empty hand on the chest, [section 4](#4-warehouse-market--trading-with-the-village)) or put the bell into the warehouse chest. A free builder takes the bell and hangs it at the centre; after that the bell summary and the villagers' meeting point work.
+**Child villages.** A large village with no free beds founds a child village: the site is taken from the scout's map first, a settler carries a warehouse chest and places it at the centre of the new settlement, one or two villagers follow, and the scout walks ahead and waits at the site. If the expedition fails (no warehouse within two in-game days, or the settler died), everyone returns home and the chest goes back to the warehouse. A bell cannot be crafted in survival, so the new settlement asks you for one: sell it at the settlement's warehouse market (Sneak + right-click an empty hand on the chest, [section 4](#4-warehouse-market--trading-with-the-village)) or put the bell into the warehouse chest. A free builder takes the bell and hangs it at the centre; after that the bell summary and the villagers' meeting point work.
 
 ## 10. Mayor elections
 
