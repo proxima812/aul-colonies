@@ -58,6 +58,11 @@ public final class VillageBoard {
             viewer.sendSystemMessage(Component.literal(PlayerText.t(viewer, "Ваша репутация: ", "Your reputation: ")
                     + VillageReputation.describe(viewer, village.get().id()))
                     .withStyle(ChatFormatting.AQUA));
+            // P12: члену деревни — налог, долг и срок.
+            if (VillageMembers.member(level, village.get(), viewer.getUUID())) {
+                VillageTaxes.status(level, village.get(), viewer.getUUID()).ifPresent(tax -> viewer.sendSystemMessage(Component.literal(
+                        VillageTaxes.describe(tax, PlayerText.russian(viewer))).withStyle(tax.due().arrears() > 0 ? ChatFormatting.RED : ChatFormatting.AQUA)));
+            }
             return InteractionResult.SUCCESS;
         });
     }
@@ -127,6 +132,15 @@ public final class VillageBoard {
             lines.add(Component.literal((ru ? "Дорога к " : "Road to ") + PlayerText.village(viewer, target) + (ru ? " — готова" : " — done"))
                     .withStyle(ChatFormatting.GRAY));
         }
+
+        // J4: карта разведчика — сколько осмотрено и лучшее место для нового поселения (пустая карта строки не даёт).
+        VillageSurvey.read(level, village).filter(map -> !map.isEmpty()).ifPresent(map -> {
+            var best = VillageSurvey.best(level, village, session.villages().villages());
+            String place = best.map(spot -> (ru ? "лучшее место для нового поселения — " : "best site for a new settlement: ")
+                    + spot.x() + ", " + spot.z()).orElse(ru ? "места для нового поселения пока нет" : "no site for a new settlement yet");
+            lines.add(Component.literal((ru ? "Разведка: осмотрено участков " : "Scouting: chunks surveyed ") + map.size() + "; " + place)
+                    .withStyle(ChatFormatting.GRAY));
+        });
 
         var mayor = bootstrap.economy(level.getServer()).flatMap(economy -> economy.governance().report(id));
         if (mayor.isPresent()) {

@@ -64,6 +64,8 @@ public final class CitizenController {
     private final Set<VillageId> lightingNeeded = new HashSet<>();
     /** Поселению без колокола у центра есть что вешать (колокол на складе или у строителя): спрос на строителя. */
     private final Set<VillageId> bellNeeded = new HashSet<>();
+    /** В зоне разведки есть неосмотренные загруженные чанки (J4): спрос на разведчика. */
+    private final Set<VillageId> scoutNeeded = new HashSet<>();
     /** Есть сделка с соседней деревней (P9): спрос на торговца. */
     private final Set<VillageId> tradeNeeded = new HashSet<>();
     /** Тик последнего переназначения по поселениям — защита от дёрганья ролей; только память сессии. */
@@ -120,6 +122,13 @@ public final class CitizenController {
     }
 
     private final Set<VillageId> healerNeeded = new HashSet<>();
+    /** M8: у деревни есть конюшня — нужен животновод. */
+    private final Set<VillageId> herderNeeded = new HashSet<>();
+
+    void herderNeeded(VillageId village, boolean needed) {
+        if (needed) herderNeeded.add(village);
+        else herderNeeded.remove(village);
+    }
     private final Set<VillageId> keeperNeeded = new HashSet<>();
 
     void keeperNeeded(VillageId village, boolean needed) {
@@ -130,6 +139,20 @@ public final class CitizenController {
     void healerNeeded(VillageId village, boolean needed) {
         if (needed) healerNeeded.add(village);
         else healerNeeded.remove(village);
+    }
+
+    private final Set<VillageId> alchemistNeeded = new HashSet<>();
+
+    /** План запросов сообщает, может ли алхимик (M6) сейчас варить или ставить стойку: спрос на него. */
+    void alchemistNeeded(VillageId village, boolean needed) {
+        if (needed) alchemistNeeded.add(village);
+        else alchemistNeeded.remove(village);
+    }
+
+    /** Алхимик деревни посреди варки или установки стойки: роль не снимается, пока стойка не разгружена. */
+    private boolean alchemistBusy(VillageId village) {
+        return workers.values().stream().anyMatch(worker -> worker.village().equals(village)
+                && worker.job() instanceof AlchemistWork job && job.busy());
     }
 
     /** Порядок UUID не зависит от порядка загрузки чанков. Первая лесозаготовка остаётся свободной. */
@@ -205,6 +228,12 @@ public final class CitizenController {
         else tradeNeeded.remove(village);
     }
 
+    /** План запросов сообщает, есть ли работа разведчику (J4): неосмотренные загруженные чанки вокруг поселения. */
+    void scoutNeeded(VillageId village, boolean needed) {
+        if (needed) scoutNeeded.add(village);
+        else scoutNeeded.remove(village);
+    }
+
     /** План запросов сообщает, есть ли что вешать у центра без колокола: колокол на складе или в руках строителя. */
     public void bellNeeded(VillageId village, boolean needed) {
         if (needed) bellNeeded.add(village);
@@ -261,6 +290,7 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0) + pickups
                         + (int) open.stream().filter(site -> site.freight.needed()).count(), worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.HEALER, healerNeeded.contains(village) ? 1 : 0, 1),
+                new WorkforcePlanner.Demand(Profession.ALCHEMIST, alchemistNeeded.contains(village) || alchemistBusy(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.KEEPER, keeperNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
@@ -273,8 +303,11 @@ public final class CitizenController {
                 // J3: шахтёр — работа у именного знамени или заказы угля и сырого железа; одна шахта — не больше одного.
                 new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village)
                         || !orders.orders(village, Profession.MINER).isEmpty() ? 1 : 0, worker(quotas.minersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.HERDER, herderNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
-                        worker(quotas.shepherdsPerVillage(), adults)));
+                        worker(quotas.shepherdsPerVillage(), adults)),
+                // J4: разведчик — последним, один на поселение, пока вокруг есть неосмотренная загруженная местность.
+                new WorkforcePlanner.Demand(Profession.SCOUT, scoutNeeded.contains(village) ? 1 : 0, 1));
     }
 
     /** Квота профессии, кроме лесорубов и фермеров, с учётом населения. */

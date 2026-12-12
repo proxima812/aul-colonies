@@ -29,7 +29,8 @@ import java.util.stream.Collectors;
 
 /**
  * Полномочия игрока-мэра (G4): {@code /aul mayor}, {@code /aul mayor priority [категория значение|reset]},
- * {@code /aul mayor plan} и приём и исключение игроков {@code /aul mayor members ...} (G11, {@link MembersCommand}). Команда доступна всем без прав оператора, но работает только для игрока, избранного мэром деревни
+ * {@code /aul mayor plan}, приём и исключение игроков {@code /aul mayor members ...} (G11, {@link MembersCommand}) и налог членов
+ * {@code /aul mayor tax [ставка|reset]} (P12, {@link TaxCommand}). Команда доступна всем без прав оператора, но работает только для игрока, избранного мэром деревни
  * ({@link OfficePowers}), и только на территории этой деревни: чужой деревней управлять нельзя. Приоритеты хранятся в тех же
  * {@code VillagePriorities}, что и у {@code /aul village priority}: переопределения мэра-игрока имеют силу переопределений
  * игрока, а поправки NPC-заместителя ({@code MayorPolicy}) по-прежнему добавляются сверху. Сообщения на языке игрока.
@@ -52,6 +53,11 @@ final class MayorCommand {
                 .then(Commands.literal("plan").executes(context -> plan(context.getSource(), bootstrap)))
                 .then(MembersCommand.node("/aul mayor members", false, (source, village) -> {
                     var office = office(source, bootstrap, OfficePowers.Power.MEMBERS);
+                    return office == null ? null : new MembersCommand.Target(office.session(), office.level(), office.village(),
+                            java.util.Optional.of(office.player().getUUID()), "Mayor " + office.player().getUUID());
+                }))
+                .then(TaxCommand.node("/aul mayor tax", false, (source, village) -> {
+                    var office = office(source, bootstrap, OfficePowers.Power.TAXES);
                     return office == null ? null : new MembersCommand.Target(office.session(), office.level(), office.village(),
                             java.util.Optional.of(office.player().getUUID()), "Mayor " + office.player().getUUID());
                 }));
@@ -122,6 +128,12 @@ final class MayorCommand {
                 "• /aul mayor plan — the latest development plan decision");
         tell(player, ChatFormatting.WHITE, "• /aul mayor members — члены и заявки; mode open|application — режим вступления; accept|reject <игрок> — заявка; exclude <игрок> — исключить",
                 "• /aul mayor members — members and applications; mode open|application — admission mode; accept|reject <player> — an application; exclude <player> — expel");
+        tell(player, ChatFormatting.WHITE, "• /aul mayor tax — налог членов и их долги; /aul mayor tax <" + net.aulcolonies.governance.Taxation.MIN_RATE + ".."
+                        + net.aulcolonies.governance.Taxation.MAX_RATE + "> — ставка за " + net.aulcolonies.governance.Taxation.PERIOD_DAYS
+                        + " дн.; /aul mayor tax reset — правило заместителя-жителя",
+                "• /aul mayor tax — member tax and debts; /aul mayor tax <" + net.aulcolonies.governance.Taxation.MIN_RATE + ".."
+                        + net.aulcolonies.governance.Taxation.MAX_RATE + "> — the rate per " + net.aulcolonies.governance.Taxation.PERIOD_DAYS
+                        + " days; /aul mayor tax reset — the resident deputy's rule");
         tell(player, ChatFormatting.GRAY, "Ваши приоритеты — как у оператора; поправки заместителя-жителя добавляются сверху.",
                 "Your priorities work like an operator's; the resident deputy's adjustments are added on top.");
         tell(player, ChatFormatting.GRAY, "Если вас нет на сервере больше " + Election.ABSENCE_DAYS + " игровых дней, заместитель — и. о. мэра с вашими приоритетами; вернётесь — управляете снова.",

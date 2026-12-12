@@ -49,6 +49,8 @@ public final class FabricEventHandlers {
         VillageFounding.register(bootstrap);
         // Дом игрока и налог (P8).
         PlayerHousing.register(bootstrap);
+        // Налог членов деревни (P12).
+        VillageTaxes.register(bootstrap);
         // Книга планов на кафедре ратуши (B4).
         TownHallBook.register(bootstrap);
         // Тег профессии не должен пережить жителя.
