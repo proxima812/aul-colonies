@@ -19,8 +19,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Налог членов деревни (P12): {@code tax} — ставка с объяснением и долги членов, {@code tax <ставка>} — задать ставку в
- * пределах {@link Taxation#MIN_RATE}–{@link Taxation#MAX_RATE}, {@code tax reset} — вернуть правило мэра-жителя. Один узел
+ * Налог деревни (P12, P14): {@code tax} — формула с множителем статуса и ставкой, налог и долги членов, {@code tax <ставка>} —
+ * задать ставку в процентах в пределах {@link Taxation#MIN_RATE}–{@link Taxation#MAX_RATE}, {@code tax reset} — вернуть
+ * правило мэра-жителя. Один узел
  * для мэра-игрока ({@code /aul mayor tax}, только своя деревня под ногами) и оператора ({@code /aul village tax ... [UUID]}).
  * Хранение и проверка — {@link VillageTaxes}.
  */
@@ -80,30 +81,40 @@ final class TaxCommand {
         if (rate.isEmpty() || book.isEmpty() || overview.isEmpty()) return unloaded(source, target);
         boolean ru = PlayerText.russian(source.getEntity());
         long today = overview.get().today();
-        say(source, ChatFormatting.GOLD, "Налог членов деревни " + village(source, target) + ": " + VillageTaxes.explain(rate.get(), true)
-                        + "; срок кончается через " + Taxation.daysLeft(today) + " дн.",
-                "Member tax of " + village(source, target) + ": " + VillageTaxes.explain(rate.get(), false)
-                        + "; the term ends in " + Taxation.daysLeft(today) + " day(s).");
+        var rank = VillageTaxes.rank(target.level(), target.village());
+        var property = VillageTaxes.property(target.level(), target.village());
+        say(source, ChatFormatting.GOLD, "Налог деревни " + village(source, target) + " за " + Taxation.PERIOD_DAYS + " дн.: (база "
+                        + Taxation.BASE_TAX + " + " + Taxation.BED_TAX + " за кровать купленного дома) × статус " + VillageTaxes.explain(rank, true)
+                        + " × ставка " + VillageTaxes.explain(rate.get(), true) + "; срок кончается через " + Taxation.daysLeft(today) + " дн.",
+                "Tax of " + village(source, target) + " per " + Taxation.PERIOD_DAYS + " days: (base " + Taxation.BASE_TAX + " + "
+                        + Taxation.BED_TAX + " per bed of a bought house) × status " + VillageTaxes.explain(rank, false)
+                        + " × rate " + VillageTaxes.explain(rate.get(), false) + "; the term ends in " + Taxation.daysLeft(today) + " day(s).");
         var members = overview.get().roster().members();
         for (var member : members.subList(0, Math.min(MAX_LINES, members.size()))) {
             var due = book.get().due(member.id());
+            int beds = property.getOrDefault(member.id(), 0);
+            var bill = Taxation.bill(true, beds, rank, rate.get());
+            String tax = (ru ? "налог " + bill.total() + " изум." : "tax " + bill.total() + " emerald(s)")
+                    + (beds > 0 ? (ru ? " (кроватей " + beds + ")" : " (" + beds + " bed(s))") : "") + "; ";
             String state;
             if (due.isEmpty()) state = ru ? "налог ещё не начислялся" : "no tax assessed yet";
             else if (due.get().outstanding() <= 0) state = ru ? "долга нет" : "no debt";
             else state = (ru ? "долг " + due.get().outstanding() + " изум." : "debt " + due.get().outstanding() + " emerald(s)")
                     + (due.get().arrears() > 0 ? (ru ? ", просрочено " + due.get().arrears() + ", сроков с долгом " + due.get().strikes()
                     : ", " + due.get().arrears() + " overdue, terms in debt " + due.get().strikes()) : "");
-            String line = "• " + member.name() + " — " + state;
+            String line = "• " + member.name() + " — " + tax + state;
             source.sendSuccess(() -> Component.literal(line).withStyle(due.filter(value -> value.arrears() > 0).isPresent()
                     ? ChatFormatting.RED : ChatFormatting.WHITE), false);
         }
         if (members.size() > MAX_LINES) say(source, ChatFormatting.GRAY, "… ещё " + (members.size() - MAX_LINES), "… " + (members.size() - MAX_LINES) + " more");
-        say(source, ChatFormatting.GRAY, "Задать ставку: " + prefix + " <" + Taxation.MIN_RATE + ".." + Taxation.MAX_RATE + ">; вернуть правило мэра-жителя: "
+        say(source, ChatFormatting.GRAY, "Задать ставку: " + prefix + " <" + Taxation.MIN_RATE + ".." + Taxation.MAX_RATE + "> (%); вернуть правило мэра-жителя: "
                         + prefix + " reset. Налог списывается со счёта члена или закрывается сдачей по заказу; неуплата — предупреждение, через "
-                        + Taxation.PENALTY_DAYS + " дн. репутация " + Taxation.REPUTATION_PENALTY + ", второй срок с долгом — исключение.",
-                "Set the rate: " + prefix + " <" + Taxation.MIN_RATE + ".." + Taxation.MAX_RATE + ">; back to the resident mayor's rule: "
+                        + Taxation.PENALTY_DAYS + " дн. репутация " + Taxation.REPUTATION_PENALTY + " и купленные дома возвращаются деревне, второй срок с долгом — исключение. "
+                        + "Владелец дома не член деревни платит за дом без базы.",
+                "Set the rate: " + prefix + " <" + Taxation.MIN_RATE + ".." + Taxation.MAX_RATE + "> (%); back to the resident mayor's rule: "
                         + prefix + " reset. Tax is charged from a member's account or paid by order deliveries; unpaid — a warning, after "
-                        + Taxation.PENALTY_DAYS + " day(s) reputation " + Taxation.REPUTATION_PENALTY + ", a second term in debt — expulsion.");
+                        + Taxation.PENALTY_DAYS + " day(s) reputation " + Taxation.REPUTATION_PENALTY + " and bought houses return to the village, "
+                        + "a second term in debt — expulsion. A house owner who is not a member pays for the house without the base.");
         return Command.SINGLE_SUCCESS;
     }
 

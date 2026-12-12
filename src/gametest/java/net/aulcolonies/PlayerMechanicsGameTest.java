@@ -13,7 +13,6 @@ import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageState;
-import net.aulcolonies.village.VillageTier;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -600,7 +599,7 @@ public final class PlayerMechanicsGameTest {
             buyer.take();
             helper.assertTrue(scene.command(buyer, "aul house buy") == 1, "The buyer pays 16 emeralds for the house with 2 beds");
             var bought = buyer.take();
-            helper.assertTrue(bought.stream().anyMatch(line -> line.endsWith(": the house is yours for 16 emeralds. Tax is charged every 7 days.")),
+            helper.assertTrue(bought.stream().anyMatch(line -> line.endsWith(": the house is yours for 16 emeralds. Tax is charged every 7 days; for a village member the house is part of the member tax.")),
                     "English purchase message: " + bought);
             english.addAll(bought);
             debtor.take();
@@ -611,7 +610,9 @@ public final class PlayerMechanicsGameTest {
                     "A second player cannot buy a house that has an owner");
             // Налог по прошествии 7 дней: метка оплаты передвигается на 7 дней назад, второй дом — у должника без денег.
             long today = scene.level.getGameTime() / 24000;
-            tax[0] = 2 * (1 + VillageTier.of(0, 2).ordinal());
+            // P14: владелец не член деревни платит кровати × множитель статуса × ставка мэра, без базы.
+            tax[0] = net.aulcolonies.governance.Taxation.bill(false, 2, net.aulcolonies.integration.fabric.VillageTaxes.rank(scene.level, scene.village),
+                    net.aulcolonies.integration.fabric.VillageTaxes.rate(scene.level, scene.village).orElseThrow()).total();
             retag(houseOne, ".paid.", today - 7);
             houseTwo.addTag("aul_colonies.building.owner." + debtor.getUUID());
             houseTwo.addTag("aul_colonies.building.paid." + (today - 7));
@@ -630,7 +631,7 @@ public final class PlayerMechanicsGameTest {
                     helper.assertTrue(debtor.getStringUUID().equals(owner(two)), "The house stays with the debtor for now");
                     var charged = buyer.take();
                     var warning = debtor.take();
-                    helper.assertTrue(charged.stream().anyMatch(line -> line.endsWith(": house tax of " + tax[0] + " emeralds charged.")), "English tax message: " + charged);
+                    helper.assertTrue(charged.stream().anyMatch(line -> line.contains(": house tax charged: " + tax[0] + " emerald(s) per 7 days")), "English tax message: " + charged);
                     helper.assertTrue(warning.stream().anyMatch(line -> line.contains(": house tax is " + tax[0] + " emeralds, your balance is too low.")),
                             "English tax warning: " + warning);
                     english.addAll(charged);

@@ -9,6 +9,7 @@ import net.aulcolonies.governance.Membership;
 import net.aulcolonies.governance.Taxation;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageState;
+import net.aulcolonies.village.VillageTier;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -29,8 +30,11 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Налог членов деревни (P12). Правила — чистый {@link Taxation}; здесь хранение, проверка раз в {@link #CHECK_TICKS} тиков,
- * оплата со счёта (P8) и зачёт сдачи ресурсов по заказу (G2).
+ * Налог членов деревни (P12), объединённый с налогом за дом (P14). Правила — чистый {@link Taxation}; здесь хранение,
+ * проверка раз в {@link #CHECK_TICKS} тиков, оплата со счёта (P8) и зачёт сдачи ресурсов по заказу (G2). Член платит один
+ * налог за срок: (база + кровати его купленных домов) × статус поселения ({@link #rank}) × ставка мэра; при неуплате его дома
+ * возвращаются деревне через день после предупреждения, как в P8. Владелец дома не член деревни платит за дом в
+ * {@link PlayerHousing} по той же формуле без базы.
  *
  * <p><b>Хранение без новой схемы сохранений.</b> Налоговая книга ({@link Taxation.Book}: ставка, заданная мэром-игроком или
  * оператором, и записи членов) — вложение {@code aul_colonies:taxes} на чанке центра деревни рядом со списком членов
@@ -69,10 +73,17 @@ public final class VillageTaxes {
     static final Codec<Taxation.Former> FORMER = RecordCodecBuilder.create(instance -> instance.group(
             DUE.fieldOf("due").forGetter(Taxation.Former::due),
             Codec.LONG.fieldOf("left").forGetter(Taxation.Former::left)).apply(instance, Taxation.Former::new));
-    static final Codec<Taxation.Book> BOOK = RecordCodecBuilder.create(instance -> instance.group(
-            Codec.INT.optionalFieldOf("rate").forGetter(Taxation.Book::rate),
-            DUE.listOf().lenientOptionalFieldOf("dues", List.of()).forGetter(Taxation.Book::dues),
-            FORMER.listOf().lenientOptionalFieldOf("former", List.of()).forGetter(Taxation.Book::former)).apply(instance, Taxation.Book::new));
+    /**
+     * Книга: ставка в процентах — поле {@code percent} (P14); книги до P14 хранили ставку в изумрудах в поле {@code rate}, она
+     * читается через {@link Taxation#legacy} и больше не пишется.
+     */
+    static final Codec<Taxation.Book> BOOK = RecordCodecBuilder.<RawBook>create(instance -> instance.group(
+                    Codec.INT.optionalFieldOf("percent").forGetter(RawBook::percent),
+                    Codec.INT.optionalFieldOf("rate").forGetter(RawBook::legacy),
+                    DUE.listOf().lenientOptionalFieldOf("dues", List.of()).forGetter(RawBook::dues),
+                    FORMER.listOf().lenientOptionalFieldOf("former", List.of()).forGetter(RawBook::former)).apply(instance, RawBook::new))
+            .xmap(raw -> new Taxation.Book(raw.percent().or(() -> raw.legacy().map(Taxation::legacy)), raw.dues(), raw.former()),
+                    book -> new RawBook(book.rate(), Optional.empty(), book.dues(), book.former()));
 
     /** Налоговая книга деревни на чанке её центра. */
     public static final AttachmentType<Taxation.Book> TYPE = AttachmentRegistry.create(
@@ -80,6 +91,9 @@ public final class VillageTaxes {
 
     /** Сырая запись для Codec: инварианты проверяет конструктор {@link Taxation.Due}, ошибка чтения не роняет загрузку. */
     private record Raw(UUID id, long period, int owed, int arrears, int strikes, long overdue, boolean penalized, long change) {}
+
+    /** Сырая книга для Codec: ставка в процентах или старая ставка в изумрудах. */
+    private record RawBook(Optional<Integer> percent, Optional<Integer> legacy, List<Taxation.Due> dues, List<Taxation.Former> former) {}
 
     private VillageTaxes() {}
 
@@ -121,18 +135,41 @@ public final class VillageTaxes {
         return chunk == null ? Optional.empty() : Optional.of(Taxation.effective(book(chunk).rate(), needs(level.getServer(), village)));
     }
 
-    /** Налоговое положение члена для показа: ставка, запись (может ещё не быть), дней до конца срока, счёт. */
-    public record Status(Taxation.Rate rate, Taxation.Due due, long daysLeft, int balance) {}
+    /**
+     * Статус поселения для налога (P14): уровень P10 по живым жителям и меткам построек (как налог за дом P8), город из участков
+     * (G12) и столица государства (G15). Только чтение загруженных сущностей и вложений.
+     */
+    public static Taxation.Rank rank(ServerLevel level, Village village) {
+        var tier = VillageTier.of(CitizenController.residents(level, village).size(), BuildingMarkers.of(level, village).size());
+        boolean city = VillageDistricts.read(level, village).map(VillageDistricts.Data::city).orElse(false);
+        boolean capital = VillageStates.of(level.getServer(), village.id()).map(state -> state.capital().equals(village.id().value())).orElse(false);
+        return new Taxation.Rank(tier, city, capital);
+    }
 
-    /** Положение игрока {@code player}; пусто, если чанк центра не загружен. */
+    /** Имущество игроков в поселении для налога: кровати купленных домов (P8) по владельцу. */
+    public static Map<UUID, Integer> property(ServerLevel level, Village village) { return PlayerHousing.beds(level, village); }
+
+    /** Члены деревни; пусто, если чанк центра не загружен (тогда нельзя понять, кто платит налог члена, а кто — за дом). */
+    static Optional<Set<UUID>> members(ServerLevel level, Village village) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Optional.empty();
+        return Optional.of(chunk.getAttachedOrElse(VillageMembers.TYPE, Membership.Roster.EMPTY).members().stream()
+                .map(Membership.Member::id).collect(Collectors.toSet()));
+    }
+
+    /** Налоговое положение члена для показа: налог за срок с разбивкой, запись (может ещё не быть), дней до конца срока, счёт. */
+    public record Status(Taxation.Bill bill, Taxation.Due due, long daysLeft, int balance) {}
+
+    /** Положение члена {@code player}; пусто, если чанк центра не загружен. */
     public static Optional<Status> status(ServerLevel level, Village village, UUID player) {
         var chunk = chunk(level, village);
         if (chunk == null) return Optional.empty();
         long today = today(level);
         var book = book(chunk);
         var rate = Taxation.effective(book.rate(), needs(level.getServer(), village));
+        var bill = Taxation.bill(true, PlayerHousing.beds(level, village).getOrDefault(player, 0), rank(level, village), rate);
         var due = book.due(player).orElseGet(() -> Taxation.Due.start(player, today));
-        return Optional.of(new Status(rate, due, Taxation.daysLeft(today), PlayerHousing.balance(level.getServer(), village.id(), player)));
+        return Optional.of(new Status(bill, due, Taxation.daysLeft(today), PlayerHousing.balance(level.getServer(), village.id(), player)));
     }
 
     /** Книга деревни для списка членов; пусто, если чанк центра не загружен. */
@@ -222,18 +259,33 @@ public final class VillageTaxes {
             return;
         }
         var rate = Taxation.effective(book.rate(), needs(server, village));
+        Taxation.Rank rank = null;
+        Map<UUID, Integer> beds = null;
         for (var member : roster.members()) {
             var player = server.getPlayerList().getPlayer(member.id());
             if (player == null) continue;
+            if (rank == null) {
+                rank = rank(level, village);
+                beds = PlayerHousing.beds(level, village);
+            }
+            // P14: один налог за срок — база члена и кровати его купленных домов (налог за дом P8 с члена не берётся).
+            var bill = Taxation.bill(true, beds.getOrDefault(member.id(), 0), rank, rate);
             var due = book.due(member.id()).orElseGet(() -> Taxation.Due.start(member.id(), today));
             int paid = PlayerHousing.charge(server, village.id(), member.id(), due.outstanding());
-            var step = Taxation.advance(due.pay(paid), today, rate.value());
+            var step = Taxation.advance(due.pay(paid), today, bill.total());
             due = step.due();
             if (step.events().contains(Taxation.Event.EXPELLED)) {
                 book = book.depart(due, today);
                 write(chunk, book);
                 expel(player, level, village, due);
                 continue;
+            }
+            int houses = 0;
+            if (step.events().contains(Taxation.Event.PENALIZED) && bill.beds() > 0) {
+                // Долг относится к имуществу: как в P8, через день после предупреждения дома возвращаются деревне, а долг за
+                // них прощается — остаётся налог без имущества.
+                houses = PlayerHousing.release(level, village, member.id());
+                if (houses > 0) due = due.cap(bill.withoutProperty().total());
             }
             int charged = PlayerHousing.charge(server, village.id(), member.id(), due.outstanding());
             due = due.pay(charged);
@@ -242,12 +294,20 @@ public final class VillageTaxes {
             if (paid > 0) {
                 ModConstants.LOGGER.info("[AUL Colonies] Player {} paid {} emerald(s) of tax from account in village {}", member.id(), paid, village.id().value());
             }
-            report(player, level, village, rate, step.events(), due, paid, today);
+            if (houses > 0) {
+                ModConstants.LOGGER.info("[AUL Colonies] Village {} took {} house(s) of player {} for unpaid tax", village.id().value(), houses, member.id());
+                var name = PlayerText.village(player, village.id());
+                PlayerText.tell(player, ChatFormatting.RED, name + ": налог за имущество не уплачен — домов вернулось деревне: " + houses
+                                + ". Долг за них прощён, остаётся " + due.outstanding() + " изум.",
+                        name + ": property tax unpaid — " + houses + " house(s) returned to the village. Their debt is forgiven, "
+                                + due.outstanding() + " emerald(s) remain.");
+            }
+            report(player, level, village, bill, step.events(), due, paid, today);
         }
         write(chunk, book);
     }
 
-    private static void report(ServerPlayer player, ServerLevel level, Village village, Taxation.Rate rate, List<Taxation.Event> events,
+    private static void report(ServerPlayer player, ServerLevel level, Village village, Taxation.Bill bill, List<Taxation.Event> events,
                                Taxation.Due due, int paid, long today) {
         var name = PlayerText.village(player, village.id());
         long left = Taxation.daysLeft(today);
@@ -272,10 +332,8 @@ public final class VillageTaxes {
                     "; " + due.outstanding() + " emerald(s) due before the term ends (in " + left + " day(s))")
                     : PlayerText.t(player, "; налог за срок уплачен", "; the term's tax is paid");
             PlayerText.tell(player, due.outstanding() > 0 ? ChatFormatting.YELLOW : ChatFormatting.GRAY,
-                    name + ": налог члена деревни " + rate.value() + " изум. за " + Taxation.PERIOD_DAYS + " дн."
-                            + (paid > 0 ? ", со счёта списано " + paid : "") + debt,
-                    name + ": member tax " + rate.value() + " emerald(s) per " + Taxation.PERIOD_DAYS + " days"
-                            + (paid > 0 ? ", " + paid + " charged from your account" : "") + debt);
+                    name + ": налог " + explain(bill, true) + (paid > 0 ? "; со счёта списано " + paid : "") + debt,
+                    name + ": tax " + explain(bill, false) + (paid > 0 ? "; " + paid + " charged from your account" : "") + debt);
         }
     }
 
@@ -289,27 +347,49 @@ public final class VillageTaxes {
 
     // ---- Показ ----
 
-    /** Ставка с объяснением на языке игрока ({@code ru}). */
+    /** Ставка мэра с объяснением на языке игрока ({@code ru}), например «125% (правило мэра-жителя: база 100%, нехватка еды +25%)». */
     public static String explain(Taxation.Rate rate, boolean ru) {
-        String head = rate.value() + (ru ? " изум. за " + Taxation.PERIOD_DAYS + " дн." : " emerald(s) per " + Taxation.PERIOD_DAYS + " days");
+        String head = rate.value() + "%";
         if (rate.source() == Taxation.Source.SET) return head + (ru ? " (задана мэром)" : " (set by the mayor)");
+        String plus = " +" + Taxation.NEED_RATE + "%";
         var needs = rate.needs().stream().map(need -> switch (need) {
-            case FOOD -> ru ? "нехватка еды +1" : "food shortage +1";
-            case HOUSING -> ru ? "нет свободных кроватей +1" : "no free beds +1";
-            case WOOD -> ru ? "стройке не хватает брёвен +1" : "construction short of logs +1";
+            case FOOD -> (ru ? "нехватка еды" : "food shortage") + plus;
+            case HOUSING -> (ru ? "нет свободных кроватей" : "no free beds") + plus;
+            case WOOD -> (ru ? "стройке не хватает брёвен" : "construction short of logs") + plus;
         }).collect(Collectors.joining(", "));
-        return head + (ru ? " (правило мэра-жителя: база " + Taxation.BASE_RATE : " (resident mayor's rule: base " + Taxation.BASE_RATE)
+        return head + (ru ? " (правило мэра-жителя: база " : " (resident mayor's rule: base ") + Taxation.BASE_RATE + "%"
                 + (needs.isEmpty() ? "" : ", " + needs) + ")";
     }
 
-    /** Строка о налоге члена: ставка, долг и срок, счёт. */
+    /** Множитель статуса поселения с объяснением, например «×4 (деревня, город из участков, столица)». */
+    public static String explain(Taxation.Rank rank, boolean ru) {
+        var parts = new java.util.ArrayList<String>();
+        parts.add(rank.tier().label(ru) + " +" + rank.tier().ordinal());
+        if (rank.city()) parts.add(ru ? "город из участков +1" : "city of districts +1");
+        if (rank.capital()) parts.add(ru ? "столица государства +1" : "state capital +1");
+        return "×" + rank.multiplier() + " (" + String.join(", ", parts) + ")";
+    }
+
+    /**
+     * Налог за срок с разбивкой (P14), например «6 изум. за 7 дн. = (база 1 + кроватей 2) × статус ×2 (деревня +1) × ставка
+     * 100% (…)».
+     */
+    public static String explain(Taxation.Bill bill, boolean ru) {
+        String sum = bill.base() > 0
+                ? (ru ? "база " + bill.base() + " + кроватей " + bill.property() : "base " + bill.base() + " + beds " + bill.property())
+                : (ru ? "кроватей " + bill.property() : "beds " + bill.property());
+        return bill.total() + (ru ? " изум. за " + Taxation.PERIOD_DAYS + " дн. = (" : " emerald(s) per " + Taxation.PERIOD_DAYS + " days = (")
+                + sum + (ru ? ") × статус " : ") × status ") + explain(bill.rank(), ru) + (ru ? " × ставка " : " × rate ") + explain(bill.rate(), ru);
+    }
+
+    /** Строка о налоге члена: налог с разбивкой, долг и срок, счёт. */
     public static String describe(Status status, boolean ru) {
         var due = status.due();
         String debt;
         if (due.outstanding() <= 0) debt = ru ? "долга нет" : "no debt";
         else debt = (ru ? "долг " + due.outstanding() + " изум." : "debt " + due.outstanding() + " emerald(s)")
                 + (due.arrears() > 0 ? (ru ? " (просрочено " + due.arrears() + ")" : " (" + due.arrears() + " overdue)") : "");
-        return (ru ? "Налог: " : "Tax: ") + explain(status.rate(), ru) + "; " + debt + (ru ? ", срок через " + status.daysLeft() + " дн.; на счёте "
+        return (ru ? "Налог: " : "Tax: ") + explain(status.bill(), ru) + "; " + debt + (ru ? ", срок через " + status.daysLeft() + " дн.; на счёте "
                 + status.balance() + " изум." : ", term ends in " + status.daysLeft() + " day(s); account " + status.balance() + " emerald(s).");
     }
 }

@@ -1,6 +1,7 @@
 package net.aulcolonies.governance;
 
 import net.aulcolonies.economy.MarketPlan;
+import net.aulcolonies.village.VillageTier;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -13,10 +14,14 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Налог членов деревни (P12, docs/PLAYER_PLAN.md). Чистые правила без классов Minecraft: ставка (мэр-игрок или оператор
- * задают её в пределах {@link #MIN_RATE}–{@link #MAX_RATE}, иначе — правило мэра-жителя от нужд деревни), начисление раз в
- * {@link #PERIOD_DAYS} игровых дней, оплата изумрудами и долями изумруда от сдачи ресурсов, неуплата: предупреждение, через
- * {@link #PENALTY_DAYS} день — штраф репутации, на втором сроке подряд с долгом — исключение.
+ * Налог поселения (P12, P14, docs/PLAYER_PLAN.md). Чистые правила без классов Minecraft: сумма налога за срок
+ * ({@link Bill}: (база члена + кровати купленных домов) × множитель статуса поселения × ставка мэра в процентах), ставка
+ * (мэр-игрок или оператор задают её в пределах {@link #MIN_RATE}–{@link #MAX_RATE}%, иначе — правило мэра-жителя от нужд
+ * деревни), начисление раз в {@link #PERIOD_DAYS} игровых дней, оплата изумрудами и долями изумруда от сдачи ресурсов,
+ * неуплата: предупреждение, через {@link #PENALTY_DAYS} день — штраф репутации, на втором сроке подряд с долгом — исключение.
+ *
+ * <p>Налог члена деревни (P12) и налог за дом (P8) — один налог (P14): член платит за срок одну сумму, в которой есть и база,
+ * и его дома; владелец дома не член деревни платит по той же формуле без базы.
  *
  * <p>Сроки общие для деревни: срок — номер {@code день / PERIOD_DAYS}. Налог за срок начисляется в его начале и должен быть
  * уплачен до начала следующего. Пропущенные сроки (член не был на сервере или деревня не загружена) не копятся: при
@@ -29,11 +34,19 @@ import java.util.UUID;
 public final class Taxation {
     /** Длина срока в игровых днях. */
     public static final long PERIOD_DAYS = 7;
-    /** Пределы ставки в изумрудах за срок. */
-    public static final int MIN_RATE = 0;
-    public static final int MAX_RATE = 8;
-    /** Ставка мэра-жителя без нужд. */
-    public static final int BASE_RATE = 1;
+    /** Пределы ставки мэра в процентах (P14: ставка — множитель налога). */
+    public static final int MIN_RATE = 50;
+    public static final int MAX_RATE = 200;
+    /** Ставка мэра-жителя без нужд, %. */
+    public static final int BASE_RATE = 100;
+    /** Надбавка мэра-жителя за каждую нужду деревни, %. */
+    public static final int NEED_RATE = 25;
+    /** База налога члена деревни за срок, изумрудов. */
+    public static final int BASE_TAX = 1;
+    /** Налог за кровать купленного дома (P8) за срок, изумрудов. */
+    public static final int BED_TAX = 1;
+    /** Больше кроватей налог не считает (защита от переполнения). */
+    public static final int MAX_BEDS = 1024;
     /** Через сколько игровых дней после предупреждения неуплата снижает репутацию. */
     public static final long PENALTY_DAYS = 1;
     /** Штраф репутации за просроченный налог (один раз на просрочку). */
@@ -49,13 +62,13 @@ public final class Taxation {
 
     private Taxation() {}
 
-    /** Нужда деревни, повышающая ставку мэра-жителя на 1. */
+    /** Нужда деревни, повышающая ставку мэра-жителя на {@link #NEED_RATE}%. */
     public enum Need { FOOD, HOUSING, WOOD }
 
     /** Откуда ставка: задана мэром-игроком или оператором, либо правило мэра-жителя. */
     public enum Source { SET, RULE }
 
-    /** Действующая ставка, её источник и нужды, по которым её вычислил мэр-житель. */
+    /** Действующая ставка в процентах, её источник и нужды, по которым её вычислил мэр-житель. */
     public record Rate(int value, Source source, Set<Need> needs) {
         public Rate {
             Objects.requireNonNull(source, "source");
@@ -67,10 +80,56 @@ public final class Taxation {
     /** Ставка, которую задал мэр-игрок или оператор, приведённая к пределам. */
     public static int clamp(int rate) { return Math.max(MIN_RATE, Math.min(MAX_RATE, rate)); }
 
-    /** Ставка мэра-жителя: {@link #BASE_RATE} плюс по 1 за каждую нужду деревни. */
+    /**
+     * Ставка из книги до P14 (тогда она хранилась в изумрудах за срок при базе 1): {@code n} изумрудов — {@code n × 100}%,
+     * приведённые к пределам.
+     */
+    public static int legacy(int emeralds) { return clamp((int) Math.min(Integer.MAX_VALUE, Math.max(0L, emeralds) * 100L)); }
+
+    /** Ставка мэра-жителя: {@link #BASE_RATE}% плюс по {@link #NEED_RATE}% за каждую нужду деревни. */
     public static Rate rule(Set<Need> needs) {
         Objects.requireNonNull(needs, "needs");
-        return new Rate(clamp(BASE_RATE + needs.size()), Source.RULE, needs);
+        return new Rate(clamp(BASE_RATE + NEED_RATE * needs.size()), Source.RULE, needs);
+    }
+
+    /**
+     * Статус поселения (P14): уровень P10, город из участков (G12) и столица государства (G15). Множитель налога — 1 плюс номер
+     * уровня (хутор 0 … город 3, как в налоге за дом P8), плюс 1 за город из участков и плюс 1 за столицу: от 1 до 6.
+     */
+    public record Rank(VillageTier tier, boolean city, boolean capital) {
+        public Rank { Objects.requireNonNull(tier, "tier"); }
+
+        public int multiplier() { return 1 + tier.ordinal() + (city ? 1 : 0) + (capital ? 1 : 0); }
+    }
+
+    /**
+     * Налог одного игрока за срок (P14): база ({@link #BASE_TAX} у члена деревни, 0 у владельца дома не члена), кровати
+     * купленных им домов в этом поселении, статус поселения и ставка мэра.
+     */
+    public record Bill(int base, int beds, Rank rank, Rate rate) {
+        public Bill {
+            Objects.requireNonNull(rank, "rank");
+            Objects.requireNonNull(rate, "rate");
+            if (base < 0 || beds < 0) throw new IllegalArgumentException("Tax bill out of range");
+            beds = Math.min(beds, MAX_BEDS);
+        }
+
+        /** Имущество в изумрудах до множителей. */
+        public int property() { return beds * BED_TAX; }
+
+        /** Налог за срок: ⌈(база + имущество) × множитель статуса × ставка / 100⌉. */
+        public int total() {
+            long sum = (long) (base + property()) * rank.multiplier() * rate.value();
+            return (int) Math.min(Integer.MAX_VALUE, (sum + 99) / 100);
+        }
+
+        /** Тот же налог без имущества — сколько долга остаётся, когда дома ушли деревне. */
+        public Bill withoutProperty() { return new Bill(base, 0, rank, rate); }
+    }
+
+    /** Налог члена деревни ({@code member}) или владельца дома не члена с {@code beds} кроватями купленных домов. */
+    public static Bill bill(boolean member, int beds, Rank rank, Rate rate) {
+        return new Bill(member ? BASE_TAX : 0, Math.max(0, beds), rank, rate);
     }
 
     /** Нужды из утреннего состояния поселения, которое видит мэр-житель ({@link MayorPolicy.Input}). */
@@ -125,6 +184,18 @@ public final class Taxation {
         }
 
         /**
+         * Долг не больше {@code limit} изумрудов — и просроченный, и текущий (P14: дома ушли деревне, долг за имущество
+         * прощается). Закрытая так просрочка обнуляет счёт сроков с долгом, как уплата.
+         */
+        public Due cap(int limit) {
+            int keep = Math.max(0, limit);
+            int arrearsLeft = Math.min(arrears, keep);
+            int owedLeft = Math.min(owed, keep);
+            return new Due(id, period, owedLeft, arrearsLeft, arrearsLeft > 0 ? strikes : 0, arrearsLeft > 0 ? overdue : -1,
+                    arrearsLeft > 0 && penalized, owedLeft + arrearsLeft > 0 ? change : 0);
+        }
+
+        /**
          * Запись вышедшего с долгом при повторном вступлении {@code today}: долг, счёт сроков с долгом и штраф сохраняются. Если
          * срок сменился, весь долг становится просроченным с сегодня (если не был раньше), без нового удара за сроки вне
          * деревни.
@@ -160,12 +231,12 @@ public final class Taxation {
     }
 
     /**
-     * Проверка записи на сегодня по ставке {@code rate}. На границе срока: долг становится просроченным (предупреждение,
+     * Проверка записи на сегодня с налогом за срок {@code amount} изумрудов ({@link Bill#total}). На границе срока: долг становится просроченным (предупреждение,
      * второй такой срок подряд — исключение), срок без долга обнуляет счёт, затем начисляется налог нового срока. Внутри
      * срока: просрочка дольше {@link #PENALTY_DAYS} дня — однократный штраф. День из «прошлого» (откат времени мира)
      * переводит запись на текущий срок без начисления.
      */
-    public static Step advance(Due due, long today, int rate) {
+    public static Step advance(Due due, long today, int amount) {
         Objects.requireNonNull(due, "due");
         long now = period(today);
         var events = new ArrayList<Event>();
@@ -181,7 +252,7 @@ public final class Taxation {
             } else {
                 next = new Due(due.id(), now, 0, 0, 0, -1, false, due.change());
             }
-            int value = clamp(rate);
+            int value = Math.max(0, amount);
             if (value > 0) {
                 next = new Due(next.id(), now, value, next.arrears(), next.strikes(), next.overdue(), next.penalized(), next.change());
                 events.add(Event.ASSESSED);

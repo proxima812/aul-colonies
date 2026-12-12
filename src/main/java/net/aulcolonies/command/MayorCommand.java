@@ -130,12 +130,12 @@ final class MayorCommand {
                 "• /aul mayor plan — the latest development plan decision");
         tell(player, ChatFormatting.WHITE, "• /aul mayor members — члены и заявки; mode open|application — режим вступления; accept|reject <игрок> — заявка; exclude <игрок> — исключить",
                 "• /aul mayor members — members and applications; mode open|application — admission mode; accept|reject <player> — an application; exclude <player> — expel");
-        tell(player, ChatFormatting.WHITE, "• /aul mayor tax — налог членов и их долги; /aul mayor tax <" + net.aulcolonies.governance.Taxation.MIN_RATE + ".."
-                        + net.aulcolonies.governance.Taxation.MAX_RATE + "> — ставка за " + net.aulcolonies.governance.Taxation.PERIOD_DAYS
-                        + " дн.; /aul mayor tax reset — правило заместителя-жителя",
-                "• /aul mayor tax — member tax and debts; /aul mayor tax <" + net.aulcolonies.governance.Taxation.MIN_RATE + ".."
-                        + net.aulcolonies.governance.Taxation.MAX_RATE + "> — the rate per " + net.aulcolonies.governance.Taxation.PERIOD_DAYS
-                        + " days; /aul mayor tax reset — the resident deputy's rule");
+        tell(player, ChatFormatting.WHITE, "• /aul mayor tax — формула налога, налог и долги членов; /aul mayor tax <" + net.aulcolonies.governance.Taxation.MIN_RATE + ".."
+                        + net.aulcolonies.governance.Taxation.MAX_RATE + "> — ставка в % (множитель налога за "
+                        + net.aulcolonies.governance.Taxation.PERIOD_DAYS + " дн.); /aul mayor tax reset — правило заместителя-жителя",
+                "• /aul mayor tax — the tax formula, members' tax and debts; /aul mayor tax <" + net.aulcolonies.governance.Taxation.MIN_RATE + ".."
+                        + net.aulcolonies.governance.Taxation.MAX_RATE + "> — the rate in % (multiplies the tax per "
+                        + net.aulcolonies.governance.Taxation.PERIOD_DAYS + " days); /aul mayor tax reset — the resident deputy's rule");
         tell(player, ChatFormatting.GRAY, "Ваши приоритеты — как у оператора; поправки заместителя-жителя добавляются сверху.",
                 "Your priorities work like an operator's; the resident deputy's adjustments are added on top.");
         tell(player, ChatFormatting.GRAY, "Если вас нет на сервере больше " + Election.ABSENCE_DAYS + " игровых дней, заместитель — и. о. мэра с вашими приоритетами; вернётесь — управляете снова.",

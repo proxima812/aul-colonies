@@ -10,7 +10,6 @@ import net.aulcolonies.construction.SiteCheck;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageNames;
-import net.aulcolonies.village.VillageTier;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -31,8 +30,10 @@ import java.util.Optional;
  * Дом игрока и налог (P8). Деньги — настоящие изумруды в сундуках склада: положенные игроком изумруды зачисляются на его
  * счёт в этой деревне (вложение {@code aul_colonies:account}, см. {@link VillageReputation}), а покупка и налог списываются
  * со счёта, не перемещая предметы. Купить можно дом, построенный модом (с меткой постройки), стоя внутри:
- * {@code /aul house buy}; цена — {@link #PRICE_PER_BED} изумрудов за кровать. Раз в {@link #TAX_DAYS} игровых дней налог —
- * кровать × (1 + номер уровня поселения); не хватает на счёте — дом через игровой день возвращается деревне.
+ * {@code /aul house buy}; цена — {@link #PRICE_PER_BED} изумрудов за кровать. Налог за дом (P14): у члена деревни кровати
+ * купленных домов входят в его единый налог ({@link VillageTaxes}); владелец не член раз в {@link #TAX_DAYS} игровых дней
+ * платит кровати × множитель статуса поселения × ставка мэра; не хватает на счёте — дом через игровой день возвращается
+ * деревне.
  */
 public final class PlayerHousing {
     public static final int PRICE_PER_BED = 8;
@@ -147,6 +148,34 @@ public final class PlayerHousing {
         return building.marker().getTags().stream().filter(tag -> tag.startsWith(OWNER)).map(tag -> tag.substring(OWNER.length())).findFirst();
     }
 
+    /** Кровати купленного дома для налога: по чертежу, не меньше 1 (чертёж пропал — 1). */
+    private static int beds(BlueprintLibrary.LoadResult library, BuildingMarkers.Building building) {
+        var blueprint = library.find(building.blueprint());
+        return blueprint == null ? 1 : Math.max(1, VillageDevelopment.beds(blueprint));
+    }
+
+    /** Имущество игроков в поселении (P14): кровати купленных домов по владельцу. Только загруженные метки построек. */
+    static Map<java.util.UUID, Integer> beds(ServerLevel level, Village village) {
+        var result = new HashMap<java.util.UUID, Integer>();
+        var library = BlueprintLibrary.load(level.getServer().getResourceManager());
+        for (var building : BuildingMarkers.of(level, village)) {
+            var owner = owner(building).map(PlayerHousing::uuid).orElse(null);
+            if (owner != null) result.merge(owner, beds(library, building), Integer::sum);
+        }
+        return result;
+    }
+
+    /** Вернуть деревне все купленные дома игрока {@code owner} в поселении (налог не уплачен, P14). Возвращает число домов. */
+    static int release(ServerLevel level, Village village, java.util.UUID owner) {
+        int houses = 0;
+        for (var building : BuildingMarkers.of(level, village)) {
+            if (owner(building).filter(owner.toString()::equals).isEmpty()) continue;
+            building.marker().getTags().removeIf(tag -> tag.startsWith(OWNER) || tag.startsWith(PAID) || tag.startsWith(OVERDUE));
+            houses++;
+        }
+        return houses;
+    }
+
     private static int buy(CommandSourceStack source, ModBootstrap bootstrap) {
         if (!(source.getEntity() instanceof ServerPlayer player)) {
             source.sendFailure(Component.literal("AUL Colonies: купить дом может только игрок."));
@@ -181,7 +210,8 @@ public final class PlayerHousing {
         marker.addTag(OWNER + player.getUUID());
         marker.addTag(PAID + day(player.level().getGameTime()));
         source.sendSuccess(() -> Component.literal(name + PlayerText.t(player, ": дом ваш за " + price + " изумрудов. Налог раз в " + TAX_DAYS
-                + " дней списывается со счёта.", ": the house is yours for " + price + " emeralds. Tax is charged every " + TAX_DAYS + " days."))
+                + " дней списывается со счёта; члену деревни дом входит в налог члена.", ": the house is yours for " + price
+                + " emeralds. Tax is charged every " + TAX_DAYS + " days; for a village member the house is part of the member tax."))
                 .withStyle(ChatFormatting.GREEN), false);
         return Command.SINGLE_SUCCESS;
     }
@@ -224,37 +254,53 @@ public final class PlayerHousing {
         }
     }
 
-    /** Налог с домов онлайн-игроков в загруженных деревнях: раз в {@link #TAX_DAYS} дней; долг больше дня — дом уходит деревне. */
+    /**
+     * Налог с домов в загруженных деревнях (P8, P14). Дом члена деревни налогом за дом не облагается — его кровати входят в
+     * налог члена ({@link VillageTaxes}); отметка оплаты такого дома держится на сегодня, чтобы после выхода из деревни налог
+     * за дом начался с нового срока, а не сразу. С владельца не члена, когда он в игре, раз в {@link #TAX_DAYS} дней — по
+     * формуле {@link net.aulcolonies.governance.Taxation#bill} без базы; долг больше дня — дом уходит деревне.
+     */
     private static void taxes(ModBootstrap bootstrap, MinecraftServer server) {
         var session = bootstrap.session(server);
         if (session.isEmpty()) return;
         for (var village : session.get().villages().villages()) {
             var level = CitizenController.level(server, village);
             if (level == null) continue;
+            // Без центра деревни не видно, кто член: дом члена не должен платить дважды, поэтому проверка ждёт загрузки центра.
+            var members = VillageTaxes.members(level, village);
+            if (members.isEmpty()) continue;
             long today = day(level.getGameTime());
-            int residents = -1;
+            net.aulcolonies.governance.Taxation.Rank rank = null;
             for (var building : BuildingMarkers.of(level, village)) {
                 var owner = owner(building);
                 if (owner.isEmpty()) continue;
                 var ownerId = uuid(owner.get());
+                var marker = building.marker();
+                if (ownerId != null && members.get().contains(ownerId)) {
+                    if (!marker.getTags().contains(PAID + today)) {
+                        marker.getTags().removeIf(tag -> tag.startsWith(PAID) || tag.startsWith(OVERDUE));
+                        marker.addTag(PAID + today);
+                    }
+                    continue;
+                }
                 var player = ownerId == null ? null : server.getPlayerList().getPlayer(ownerId);
                 if (player == null) continue;
-                var marker = building.marker();
                 long paid = marker.getTags().stream().filter(tag -> tag.startsWith(PAID)).mapToLong(tag -> number(tag.substring(PAID.length()), today))
                         .max().orElse(today);
                 if (today - paid < TAX_DAYS) continue;
-                if (residents < 0) residents = CitizenController.residents(level, village).size();
+                if (rank == null) rank = VillageTaxes.rank(level, village);
+                var rate = VillageTaxes.rate(level, village)
+                        .orElseGet(() -> net.aulcolonies.governance.Taxation.rule(java.util.Set.of()));
                 var library = BlueprintLibrary.load(server.getResourceManager());
-                var blueprint = library.find(building.blueprint());
-                int beds = blueprint == null ? 1 : Math.max(1, VillageDevelopment.beds(blueprint));
-                int tax = beds * (1 + VillageTier.of(residents, BuildingMarkers.of(level, village).size()).ordinal());
+                var bill = net.aulcolonies.governance.Taxation.bill(false, beds(library, building), rank, rate);
+                int tax = bill.total();
                 var name = PlayerText.village(player, village.id());
                 if (balance(player, village.id()) >= tax) {
                     adjust(player, village.id(), -tax);
                     marker.getTags().removeIf(tag -> tag.startsWith(PAID) || tag.startsWith(OVERDUE));
                     marker.addTag(PAID + today);
-                    player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог за дом " + tax + " изумрудов списан со счёта.",
-                            ": house tax of " + tax + " emeralds charged.")).withStyle(ChatFormatting.GRAY));
+                    player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог за дом списан со счёта: " + VillageTaxes.explain(bill, true) + ".",
+                            ": house tax charged: " + VillageTaxes.explain(bill, false) + ".")).withStyle(ChatFormatting.GRAY));
                 } else if (marker.getTags().stream().noneMatch(tag -> tag.startsWith(OVERDUE))) {
                     marker.addTag(OVERDUE + today);
                     player.sendSystemMessage(Component.literal(name + PlayerText.t(player, ": налог за дом " + tax
