@@ -177,7 +177,7 @@ public final class VillageCredit {
             return null;
         }
         var here = new Here(session.get(), level, village.get(), chunk, today(level));
-        settle(here.level(), here.village(), chunk);
+        if (session.get().villages().writable()) settle(here.level(), here.village(), chunk);
         return here;
     }
 
@@ -384,12 +384,18 @@ public final class VillageCredit {
 
     private static void check(ModBootstrap bootstrap, MinecraftServer server) {
         var session = bootstrap.session(server);
-        if (session.isEmpty() || !bootstrap.config().general().enabled()) return;
+        // Защитный режим сохранений (DECISIONS 010): данные деревень не меняются.
+        if (session.isEmpty() || !bootstrap.config().general().enabled() || !session.get().villages().writable()) return;
         for (var village : session.get().villages().villages()) {
             var level = CitizenController.level(server, village);
             if (level == null) continue;
             var chunk = chunk(level, village);
-            if (chunk != null && chunk.hasAttached(TYPE)) settle(level, village, chunk);
+            if (chunk == null || !chunk.hasAttached(TYPE)) continue;
+            try {
+                settle(level, village, chunk);
+            } catch (RuntimeException e) {
+                ModConstants.LOGGER.error("[AUL Colonies] Credit check failed for village {}", village.id().value(), e);
+            }
         }
     }
 
