@@ -2,6 +2,7 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.worldgen.GlassWarehousePiece;
 import net.aulcolonies.worldgen.WarehouseGeometry;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
@@ -12,13 +13,28 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 /** Вызывается только после проверки доступности всех чанков рамки; ничего не меняет и не читает предметы. */
 final class WarehouseInspection {
     private WarehouseInspection() {}
+    /**
+     * Журнал не хранит стиль склада: старые миры содержат стеклянные склады, новые — каркасные (B2).
+     * Слот исправен, если совпадает любой стиль; иначе причина берётся по стилю, который узнаётся по угловому столбу.
+     */
+    static String check(ServerLevel level, BlockPos origin, int turns, int slot, GlassWarehousePiece.Palette palette) {
+        var current = new GlassWarehousePiece(origin, turns, slot, palette, GlassWarehousePiece.Style.CURRENT);
+        var detail = check(level, current);
+        if (detail.equals("OK")) return detail;
+        var legacy = new GlassWarehousePiece(origin, turns, slot, palette, GlassWarehousePiece.Style.GLASS);
+        var legacyDetail = check(level, legacy);
+        if (legacyDetail.equals("OK") || level.getBlockState(legacy.worldPosition(0, 1, 0)).is(Blocks.GLASS)) return legacyDetail;
+        return detail;
+    }
     static String check(ServerLevel level, GlassWarehousePiece piece) {
         for (int x = 0; x < 7; x++) for (int z = 0; z < 7; z++) {
-            if (!level.getBlockState(piece.worldPosition(x, 0, z)).is(piece.palette().floor().getBlock())) return "FLOOR";
-            if (!level.getBlockState(piece.worldPosition(x, 4, z)).is(Blocks.GLASS)) return "ROOF";
-            if (x == 0 || x == 6 || z == 0 || z == 6) for (int y = 1; y <= 3; y++) {
-                var state = level.getBlockState(piece.worldPosition(x, y, z));
-                if (x == 3 && z == 0 && y <= 2 ? !state.isAir() : !state.is(Blocks.GLASS)) return "WALL_OR_DOOR";
+            for (int y = 0; y <= piece.top(); y++) {
+                var expected = piece.expectedState(x, y, z);
+                if (expected.isAir() || expected.is(Blocks.CHEST) || expected.is(Blocks.LANTERN)) continue;
+                if (!level.getBlockState(piece.worldPosition(x, y, z)).is(expected.getBlock())) return y == 0 ? "FLOOR" : y >= 4 ? "ROOF" : "WALL_OR_DOOR";
+            }
+            if (x == 3 && z == 0) for (int y = 1; y <= 2; y++) {
+                if (!level.getBlockState(piece.worldPosition(x, y, z)).isAir()) return "WALL_OR_DOOR";
             }
             if (x >= 2 && x <= 4 && z >= 1 && z <= 5) for (int y = 1; y <= 2; y++) {
                 if (!level.getBlockState(piece.worldPosition(x, y, z)).isAir()) return "AISLE";
