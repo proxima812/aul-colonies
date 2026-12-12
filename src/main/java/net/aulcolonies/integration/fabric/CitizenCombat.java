@@ -61,6 +61,7 @@ public final class CitizenCombat {
     static Optional<CombatStyle> style(Profession profession) {
         return switch (profession) {
             case WARRIOR -> Optional.of(MeleeStyle.INSTANCE);
+            case MAGE -> Optional.of(PotionStyle.INSTANCE);
             default -> Optional.empty();
         };
     }
