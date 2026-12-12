@@ -77,6 +77,38 @@ public final class VillageRequests {
 
     public Optional<Snapshot> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
 
+    /**
+     * Части разбивки запроса — склад, изготовление, добыча, игрок, только ненулевые: {@code /aul village requests} и книга
+     * планов ратуши (B4).
+     */
+    public static List<String> parts(RequestPlanner.Resolution resolution, boolean ru) {
+        var parts = new ArrayList<String>();
+        if (resolution.fromStock() > 0) parts.add((ru ? "склад " : "stock ") + resolution.fromStock()
+                + stockDetail(resolution.stock(), resolution.request().item().key()));
+        resolution.craft().ifPresent(craft -> parts.add((ru ? "изготовление " : "craft ") + resolution.crafted() + (ru ? " (рецепт " : " (recipe ")
+                + craft.recipe().id() + (ru ? ", изготовлений " : ", crafts ") + craft.crafts() + (ru ? ", можно начать " : ", ready ") + craft.ready() + ")"));
+        resolution.producer().ifPresent(profession -> parts.add((ru ? "добыча " : "gather ") + resolution.mined() + " — " + profession.id()));
+        if (resolution.player() > 0) parts.add((ru ? "игроку " : "player ") + resolution.player());
+        return parts;
+    }
+
+    /** Приоритет категории и надбавка за ожидание: {@code 100} или {@code 100 +50 за ожидание} (итог в плане — 150). */
+    public static String priority(int effective, int bonus, boolean ru) {
+        return bonus > 0 ? (effective - bonus) + " +" + bonus + (ru ? " за ожидание" : " for waiting") : String.valueOf(effective);
+    }
+
+    /** Состав со склада, если он не сводится к самому запрошенному предмету (тег, категория, варианты входа). */
+    private static String stockDetail(Map<String, Long> stock, String item) {
+        if (stock.size() == 1 && stock.containsKey(item)) return "";
+        return " (" + String.join(", ", stock.entrySet().stream().map(entry -> entry.getKey() + " " + entry.getValue()).toList()) + ")";
+    }
+
+    /** Заказ работы: {@code предмет ×N [приоритет] по рецепту}. */
+    public static String order(net.aulcolonies.economy.WorkOrder order, boolean ru) {
+        return order.item().key() + " ×" + order.count() + " [" + order.priority() + "]"
+                + (order.recipe().isEmpty() ? "" : (ru ? " по " : " via ") + order.recipe());
+    }
+
     /** Печи на территории нет, а план использовал бы рецепты печи — нужна мастерская (последний пересчёт). */
     public boolean workshopNeeded(VillageId village) { return workshops.contains(village); }
 

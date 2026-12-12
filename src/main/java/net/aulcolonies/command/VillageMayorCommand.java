@@ -98,9 +98,7 @@ final class VillageMayorCommand {
                 + ", еда " + input.food() + "/" + input.foodNorm() + ", брёвна " + input.logs() + "/" + input.logNorm()
                 + (input.constructionOpen() ? ", стройка открыта" + (input.constructionShortOfWood() ? " (не хватает брёвен)" : "") : "")
                 + (input.oldestPlayerRequestDays() > 0 ? ", запрос к игроку ждёт " + input.oldestPlayerRequestDays() + " дн." : "")), false);
-        String adjustments = decision.adjustments().isEmpty() ? "нет"
-                : decision.adjustments().entrySet().stream().map(entry -> entry.getKey().name().toLowerCase(java.util.Locale.ROOT) + " "
-                + (entry.getValue() > 0 ? "+" : "") + entry.getValue()).collect(Collectors.joining(", "));
+        String adjustments = VillageGovernance.adjustments(decision, true);
         source.sendSuccess(() -> Component.literal("поправки приоритетов: " + adjustments), false);
         for (var reason : decision.reasons()) source.sendSuccess(() -> Component.literal("— " + reason), false);
         districts(source, village.get(), value, today);
