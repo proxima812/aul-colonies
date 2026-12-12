@@ -144,6 +144,8 @@ public final class VillageRequests {
         var transit = new TreeMap<>(CraftingWork.inTransit(report.ledger(), now));
         SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> transit.merge(item, count, Long::sum));
         var stock = new HashMap<>(VillageEconomy.stockById(report.stock()));
+        long apples = stock.getOrDefault("minecraft:golden_apple", 0L);
+        session.citizens().healerNeeded(village.id(), HealerWork.needed(CitizenController.residents(level, village), apples));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).
@@ -224,7 +226,7 @@ public final class VillageRequests {
 
     /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец, переселенец, колокол. */
     private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX,
-            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX, BellWork.OWNER_PREFIX);
+            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX, BellWork.OWNER_PREFIX, JobSupply.OWNER);
 
     /**
      * Резервы жителей, которых нет среди живых загруженных (смерть, выгрузка, рестарт): снимаются, как сиротские резервы

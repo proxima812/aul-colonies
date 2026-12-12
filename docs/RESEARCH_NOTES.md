@@ -432,3 +432,7 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 ### Дорожное покрытие и мосты
 
 В [AbstractEntityAIStructure](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/AbstractEntityAIStructure.java) изучено поэтапное размещение блоков с запросами материалов. Для узкой дороги AUL Colonies достаточно курсора, повторной проверки поверхности и выдачи партии через склад. Используем собственный A* и последовательное строительство от берега.
+
+### Лекарь
+
+В локальном байткоде 1.21.11 `Villager` после обновления торговли есть регенерация I на 200 тиков. Не заменяем действующий эффект. В [EntityAIWorkHealer](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkHealer.java) выбор пациента учитывает здоровье и расположение. В собственной реализации ограничили помощь территорией и фактическим наличием золотого яблока. Моделируем лечебный эффект без поглощения урона.

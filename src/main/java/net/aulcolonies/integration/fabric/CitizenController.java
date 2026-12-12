@@ -112,7 +112,13 @@ public final class CitizenController {
         else housingNeeded.remove(village);
     }
 
-    /** Поселения, где план развития последним решением признал кроватей достаточно (ENOUGH_BEDS). */
+    private final Set<VillageId> healerNeeded = new HashSet<>();
+
+    void healerNeeded(VillageId village, boolean needed) {
+        if (needed) healerNeeded.add(village);
+        else healerNeeded.remove(village);
+    }
+
     private final Map<VillageId, Workplaces> workplaces = new HashMap<>();
 
     boolean updateWorkplaces(VillageId village, Workplaces capacity, int adults) {
@@ -121,6 +127,7 @@ public final class CitizenController {
         return orders.managed(village) && Math.min(quota, gatherers(village, Profession.LUMBERJACK)) > capacity.lumberjacks();
     }
 
+    /** Поселения, где по решению плана развития достаточно кроватей. */
     private final Set<VillageId> housed = new HashSet<>();
 
     public void housed(VillageId village, boolean value) {
@@ -194,6 +201,7 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
                         worker(quotas.craftersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0), worker(quotas.couriersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.HEALER, healerNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,

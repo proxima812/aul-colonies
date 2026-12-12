@@ -159,9 +159,9 @@
 - **Модули:** `MinePlanner`, чертёж-выемка шахты (как у каменотёса), `MinerWork`; образец — [EntityAIStructureMiner](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIStructureMiner.java).
 - **Приёмка:** уголь и железо на складе, жидкость не залила шахту, производительность в пределах бюджета тика.
 
-### 12. Лекарь (волна 7, сначала исследование)
+### 12. Лекарь (волна 7, первая версия реализована)
 
-- Нужно выяснить по коду 1.21.11, как и когда ванильный житель восстанавливает здоровье, и какие честные (не из воздуха) средства лечения доступны. Только после этого — модуль `HealerWork`. Образец — [EntityAIWorkHealer](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkHealer.java).
+- Реализован [HealerWork](PROFESSIONS.md#лекарь) с золотыми яблоками. Проверка в игре отложена. Образец — [EntityAIWorkHealer](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkHealer.java).
 
 ### 13. Животновод (волна 7)
 
