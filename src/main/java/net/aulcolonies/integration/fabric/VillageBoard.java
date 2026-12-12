@@ -174,6 +174,8 @@ public final class VillageBoard {
             }
             districtMayors(viewer, level, village, mayor.get(), ru).ifPresent(lines::add);
         }
+        // G15: государство, раис и открытые перевозки раиса.
+        lines.addAll(VillageStates.summary(viewer, level.getServer(), village, level.getGameTime() / VillageGovernance.DAY_TICKS));
 
         if (requests.isEmpty()) {
             lines.add(Component.literal(ru ? "Нужды ещё не посчитаны" : "Needs not calculated yet").withStyle(ChatFormatting.GRAY));

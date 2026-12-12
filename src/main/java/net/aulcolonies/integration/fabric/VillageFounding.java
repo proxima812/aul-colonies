@@ -160,6 +160,8 @@ public final class VillageFounding {
         }
         var centerChunk = level.getChunkSource().getChunkNow(site.x() >> 4, site.z() >> 4);
         if (centerChunk != null) centerChunk.setAttached(FOUNDED, true);
+        // G15: дочерняя деревня входит в государство основателя (у одиночного основателя оно появляется).
+        VillageStates.founded(level, session, economy, parent, child);
         // Роль переселенца закреплена: планировщик её не меняет, пока основание не закончится.
         CitizenRoles.set(settler, Profession.SETTLER);
         CitizenRoles.setPinned(settler, true);
