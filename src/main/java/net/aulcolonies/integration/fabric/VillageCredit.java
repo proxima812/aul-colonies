@@ -401,7 +401,8 @@ public final class VillageCredit {
 
     /**
      * Проценты на сегодня и последствия просрочки: штраф репутации должнику на сервере (один раз), после второго срока —
-     * изъятие купленного дома в счёт долга, а без дома — исключение члена деревни.
+     * изъятие купленного дома в счёт долга, а без дома — исключение члена деревни. Должник вне сервера получает штраф при
+     * первой проверке после входа, в том числе когда дом уже изъят ({@link PlayerCredit.Loan#penaltyPending}).
      */
     private static void settle(ServerLevel level, Village village, LevelChunk chunk) {
         long today = today(level);
@@ -411,6 +412,17 @@ public final class VillageCredit {
             if (stage == PlayerCredit.Stage.CURRENT) continue;
             var player = level.getServer().getPlayerList().getPlayer(loan.id());
             var next = loan;
+            if (next.penaltyPending()) {
+                // Дом изъят, пока должника не было на сервере: штраф просрочки — при первой проверке после его входа.
+                if (player == null) continue;
+                VillageReputation.add(player, level, village, PlayerCredit.OVERDUE_REPUTATION, PlayerText.t(player, "просрочка кредита", "overdue credit"));
+                tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": кредит не был возвращён в срок — репутация снижена, "
+                                + "дом забран в счёт долга, долг закрыт.",
+                        PlayerText.village(player, village.id()) + ": your credit was not repaid in time — reputation reduced, your house was taken "
+                                + "for the debt, the debt is closed.");
+                book = book.with(next.warn());
+                continue;
+            }
             if (!next.warned() && player != null) {
                 VillageReputation.add(player, level, village, PlayerCredit.OVERDUE_REPUTATION, PlayerText.t(player, "просрочка кредита", "overdue credit"));
                 tell(player, ChatFormatting.RED, PlayerText.village(player, village.id()) + ": долг просрочен. Новый кредит закрыт; если не вернуть до дня "
@@ -420,7 +432,7 @@ public final class VillageCredit {
                 next = next.warn();
             }
             if (stage == PlayerCredit.Stage.DEFAULTED && !next.collected()) next = collect(level, village, chunk, next, player);
-            // Погашенный изъятием дома долг book.with удаляет.
+            // Погашенный изъятием дома долг book.with удаляет; без применённого штрафа — оставляет до входа должника.
             if (next != loan) book = book.with(next);
         }
         write(chunk, book);

@@ -52,7 +52,8 @@ public final class PlayerCredit {
     /**
      * Долг одного игрока в одной деревне. {@code day} — день первого взятия (от него срок и проценты), {@code periods} —
      * сколько периодов процентов уже начислено, {@code warned} — штраф репутации за просрочку уже применён,
-     * {@code collected} — последствия дефолта уже применены (игрок исключён).
+     * {@code collected} — последствия дефолта уже применены (дом изъят или игрок исключён). Погашенный изъятием дома долг
+     * без применённого штрафа ({@link #penaltyPending}) остаётся в книге до входа должника, чтобы штраф применился один раз.
      */
     public record Loan(UUID id, String name, SortedMap<String, Long> items, long day, long periods, boolean warned, boolean collected) {
         public Loan {
@@ -71,6 +72,9 @@ public final class PlayerCredit {
 
         /** Долг погашен. */
         public boolean cleared() { return items.isEmpty(); }
+
+        /** Долг закрыт изъятием дома, пока должника не было на сервере: штраф просрочки ещё не применён. */
+        public boolean penaltyPending() { return cleared() && collected && !warned; }
 
         public long due() { return day + TERM_DAYS; }
 
@@ -120,11 +124,11 @@ public final class PlayerCredit {
 
         public boolean full() { return loans.size() >= MAX_LOANS; }
 
-        /** Заменяет долг игрока; погашенный долг удаляется. */
+        /** Заменяет долг игрока; погашенный долг удаляется, кроме ждущего штрафа ({@link Loan#penaltyPending}). */
         public Book with(Loan loan) {
             var next = new ArrayList<Loan>();
             for (var current : loans) if (!current.id().equals(loan.id())) next.add(current);
-            if (!loan.cleared()) next.add(loan);
+            if (!loan.cleared() || loan.penaltyPending()) next.add(loan);
             return new Book(next);
         }
 
