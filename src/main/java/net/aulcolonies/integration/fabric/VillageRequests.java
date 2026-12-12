@@ -141,8 +141,11 @@ public final class VillageRequests {
         requests.addAll(lighting(session, level, village, report, priorities));
         requests.addAll(bell(session, level, village, report, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
-        var development = net.aulcolonies.AulColoniesMod.bootstrap().development(server).flatMap(last -> last.plan(village.id()));
+        var developer = net.aulcolonies.AulColoniesMod.bootstrap().development(server);
+        var development = developer.flatMap(last -> last.plan(village.id()));
         if (VillageFounding.ready(level, village, development)) requests.add(NeedPolicy.expedition(priorities));
+        // Ратуша (B3): план развития ждёт только кафедру — норма одной кафедры, пока она не появится на складе.
+        if (developer.map(value -> value.lecternWanted(village.id())).orElse(false)) requests.add(NeedPolicy.townHall(priorities));
         long now = level.getGameTime();
         // Что работники сейчас не могут добыть (A30): план отдаёт это игроку, пока отметка не истечёт.
         var unavailable = session.citizens().orders().unavailable(village.id(), now);

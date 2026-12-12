@@ -38,6 +38,8 @@ public final class VillagePlots {
     public static final int MARGIN = 16;
     /** Фундамент склада уходит до восьми блоков ниже пола; рамка куска его не включает. */
     private static final int WAREHOUSE_FOUNDATION = 8;
+    /** Журнал хранит рамку прежнего склада; двускатная крыша каркасного склада (B2) выше на два блока. */
+    private static final int WAREHOUSE_ROOF = 2;
     private static final List<BlueprintTransform> TRANSFORMS = List.of(new BlueprintTransform(0, false), new BlueprintTransform(1, false),
             new BlueprintTransform(2, false), new BlueprintTransform(3, false), new BlueprintTransform(0, true),
             new BlueprintTransform(1, true), new BlueprintTransform(2, true), new BlueprintTransform(3, true));
@@ -115,7 +117,7 @@ public final class VillagePlots {
                 var box = site.box();
                 if (box.maxX() < minX || box.minX() > maxX || box.maxZ() < minZ || box.minZ() > maxZ) continue;
                 areas.add(new PlotPlanner.Area(PlotPlanner.Kind.WAREHOUSE, box.minX(), box.minY() - WAREHOUSE_FOUNDATION, box.minZ(),
-                        box.maxX(), box.maxY(), box.maxZ()));
+                        box.maxX(), box.maxY() + WAREHOUSE_ROOF, box.maxZ()));
             }
         }
         for (var container : journal.containers().containers()) {

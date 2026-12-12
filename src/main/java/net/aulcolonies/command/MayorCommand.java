@@ -89,6 +89,16 @@ final class MayorCommand {
             return null;
         }
         if (!OfficePowers.allows(VillageElections.playerMayor(level, village.get()), player.getUUID(), power)) {
+            // G13: мэр участка города без колокола — должность есть, но полномочия на весь город у мэра участка с колоколом.
+            var district = VillageElections.districtMayor(level, village.get(), player.getUUID());
+            if (district.isPresent()) {
+                tell(player, ChatFormatting.YELLOW, "Вы мэр участка №" + district.getAsInt() + " города " + PlayerText.village(player, village.get().id())
+                                + ". Приоритеты и члены пока общие для города: ими распоряжается мэр участка с колоколом (до совета мэров).",
+                        "You are the mayor of district #" + district.getAsInt() + " of " + PlayerText.village(player, village.get().id())
+                                + ". Priorities and members are shared by the city for now: the mayor of the bell district manages them (until the mayors' council).");
+                VillageElections.presence(level, village.get());
+                return null;
+            }
             tell(player, ChatFormatting.RED, "Вы не мэр деревни " + PlayerText.village(player, village.get().id()) + ": управлять ею нельзя. Мэра выбирают игроки и жители: /aul vote.",
                     "You are not the mayor of " + PlayerText.village(player, village.get().id()) + ": you cannot govern it. Players and residents elect the mayor: /aul vote.");
             return null;

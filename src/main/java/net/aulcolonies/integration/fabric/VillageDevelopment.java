@@ -43,16 +43,38 @@ public final class VillageDevelopment {
     public static final String BLUEPRINT = "aul_colonies:small_cottage";
     /** Мастерская с печами (A31): строится, когда печи нет, а плану нужна плавка. */
     public static final String WORKSHOP = "aul_colonies:small_workshop";
-    static final String WAREHOUSE = "aul_colonies:small_warehouse";
+    /** Малый склад (B1): каркасный склад с двускатной крышей; его заказывает план развития. */
+    static final String WAREHOUSE = "aul_colonies:timber_warehouse";
+    /**
+     * Прежний малый склад-навес. Новые стройки его не заказывают, но метки и открытые стройки старых миров ссылаются на
+     * него: такие склады достраиваются и чинятся по своему чертежу, а не перестраиваются в новый.
+     */
+    static final String LEGACY_WAREHOUSE = "aul_colonies:small_warehouse";
     private static final int WAREHOUSE_CHESTS = 4;
+
+    /** Чертёж малого склада (новый или прежний, с подстановкой породы или без): его сундуки строитель регистрирует. */
+    static boolean isWarehouse(String blueprint) {
+        for (var base : new String[] {WAREHOUSE, LEGACY_WAREHOUSE}) {
+            if (blueprint.equals(base) || blueprint.startsWith(base + ".wood.")) return true;
+        }
+        return false;
+    }
 
     /** Последнее решение: игровой тик, вход правила, решение и пояснение (результат выбора участка или старта). */
     public record Plan(long gameTick, HousingRule.Input input, HousingRule.Decision decision, String detail) {}
 
+    /** Решение о ратуше (B3) на одной проверке. */
+    private enum Hall { NONE, LECTERN, BUILD }
+
     private final Map<VillageId, Plan> plans = new LinkedHashMap<>();
+    /** Поселения, которым для ратуши не хватает только кафедры (B3): план запросов держит норму {@code need:town_hall}. */
+    private final java.util.Set<VillageId> lecterns = new java.util.HashSet<>();
     private long ticks;
 
     public Optional<Plan> plan(VillageId village) { return Optional.ofNullable(plans.get(village)); }
+
+    /** На последней проверке ратуша была бы заказана, но на складе нет свободной кафедры. Только память сессии. */
+    public boolean lecternWanted(VillageId village) { return lecterns.contains(village); }
 
     public void tick(MinecraftServer server, ServerSession session, VillageEconomy economy) {
         // Поиск пути дороги идёт порциями каждый тик (этап 7.2); решения плана — раз в интервал.
@@ -61,7 +83,10 @@ public final class VillageDevelopment {
         if (!session.citizens().enabled() || !session.villages().writable() || !session.warehouses().writable()) return;
         for (var village : session.villages().villages()) {
             if (village.state() == VillageState.ACTIVE) evaluate(server, session, economy, village);
-            else session.citizens().housingNeeded(village.id(), false);
+            else {
+                session.citizens().housingNeeded(village.id(), false);
+                lecterns.remove(village.id());
+            }
         }
     }
 
@@ -98,8 +123,14 @@ public final class VillageDevelopment {
         boolean warehouse = available && needsWarehouse(level, session, village);
         boolean road = available && !warehouse && !workshop && !sawmill
                 && constructions.roads().update(level, session, village);
+        // Ратуша (B3) — последней: жильё в норме и более срочных проектов (ремонт, склад, мастерская, лесопилка, дорога) нет.
+        var hall = available && !warehouse && !workshop && !sawmill && !road
+                ? townHall(level, session, economy, village, residents, adults) : Hall.NONE;
+        if (hall == Hall.LECTERN) lecterns.add(village.id());
+        else lecterns.remove(village.id());
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
-                || (decision == HousingRule.Decision.ENOUGH_BEDS && (warehouse || workshop || sawmill || repair != null || road)));
+                || (decision == HousingRule.Decision.ENOUGH_BEDS && (warehouse || workshop || sawmill || repair != null || road
+                || hall == Hall.BUILD)));
         String detail = switch (decision) {
             case BUILD -> {
                 // Жилые чертежи библиотеки (в том числе из датапаков) по нехватке кроватей с чередованием; первый, для
@@ -122,7 +153,12 @@ public final class VillageDevelopment {
                         : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
                 if (sawmill) yield builder ? "лесопилка: " + build(server, level, session, economy, village, Workplaces.SAWMILL)
                         : "нужна лесопилка: строителя назначит планировщик рабочей силы";
-                yield road ? "дорога " + constructions.roads().describe(village.id()) : "";
+                if (road) yield "дорога " + constructions.roads().describe(village.id());
+                if (hall == Hall.BUILD) yield builder ? "ратуша: " + build(server, level, session, economy, village, TownHall.BLUEPRINT)
+                        : "нужна ратуша: строителя назначит планировщик рабочей силы";
+                if (hall == Hall.LECTERN) yield "ратуша: нужна кафедра — жители её не делают (книги требуют кожи и бумаги), "
+                        + "принесите кафедру на склад";
+                yield "";
             }
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
                     ? "квота строителей citizens.buildersPerVillage = 0: дом не будет начат"
@@ -148,6 +184,21 @@ public final class VillageDevelopment {
         ModConstants.LOGGER.info("[AUL Colonies] Village {} opened quarry {} at {} {}", village.id().value(), places.quarries().size() + 1,
                 pit.x(), pit.z());
         return "новый карьер " + (places.quarries().size() + 1) + ": " + pit.x() + " " + pit.z();
+    }
+
+    /**
+     * Ратуша (B3): взрослых не меньше {@link TownHall#MIN_ADULTS}, есть мэр (житель с должностью или игрок), ратуши с меткой
+     * ещё нет (открытой стройки нет — это проверено раньше). Кафедра должна лежать на складе без чужого резерва: жители её
+     * не делают, и стройка, начатая без неё, держала бы деревню открытой стройкой до прихода игрока.
+     */
+    private static Hall townHall(ServerLevel level, ServerSession session, VillageEconomy economy, Village village,
+                                 java.util.List<Villager> residents, int adults) {
+        if (adults < TownHall.MIN_ADULTS) return Hall.NONE;
+        if (VillageGovernance.holder(residents).isEmpty() && VillageElections.playerMayor(level, village).isEmpty()) return Hall.NONE;
+        if (TownHall.built(level, village)) return Hall.NONE;
+        var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, session.warehouses()));
+        long free = stock.getOrDefault(TownHall.LECTERN_ITEM, 0L) - economy.ledger(village.id()).reserved(TownHall.LECTERN_ITEM);
+        return free > 0 ? Hall.BUILD : Hall.LECTERN;
     }
 
     /** Пересчитываем место перед выбором стройки: после работы кладовщика склад уже может быть не нужен. */
