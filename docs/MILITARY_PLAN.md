@@ -36,13 +36,26 @@ Status: done (60529e3)
 
 ### M2 защита от порчи мобами
 
-Status: ready-for-agent
-Blocked by: M1
+Status: done (0db1a36)
 
 Внутри территории: эндермены не берут блоки, зомби не выламывают двери, разорители не вытаптывают посевы и листву, огонь от молнии и огненных шаров (в том числе огненный шар ифрита, который не взрывается, а поджигает) не распространяется по постройкам, иссушитель не ломает блоки. Ванильное правило `mobGriefing` за пределами деревень не меняется. Настройка `protection.mobGriefing` (по умолчанию включена).
 
-- [ ] перечисленные виды порчи не происходят внутри территории
-- [ ] работа мода, которой нужно `mobGriefing` (рубка, стройка), не ломается
+- [x] перечисленные виды порчи не происходят внутри территории
+- [x] работа мода, которой нужно `mobGriefing` (рубка, стройка), не ломается
+
+Галочки — по коду; игровая проверка отложена в [план проверок](TEST_PLAN.md#m2--защита-от-порчи-мобами-отложено).
+
+#### Работающий код
+
+- **Подход.** Правило `mobGriefing` не трогается ни глобально, ни по позиции: мод не подменяет чтение правила, а перехватывает сами действия порчи в точке, где известна позиция блока. Поэтому работа жителей мода (лесоруб, строитель, фермер, пастух, шахтёр, дороги), которая проверяет `GameRules.MOB_GRIEFING`, не меняется. Проверка позиции — `VillageProtection.guardsFromGriefing(level, pos)` из [общего модуля M1](../src/main/java/net/aulcolonies/integration/fabric/VillageProtection.java): та же граница и то же правило ACTIVE-деревни; быстрый выход, если настройка выключена или в измерении нет деревень.
+- **Эндермен.** [EndermanTakeBlockGoalMixin](../src/main/java/net/aulcolonies/mixin/EndermanTakeBlockGoalMixin.java): в `tick` цели `EndermanTakeBlockGoal` чтение блока на охраняемой позиции возвращает воздух — тег `enderman_holdable` не совпадает, блок не снимается и не появляется у эндермена. [EndermanLeaveBlockGoalMixin](../src/main/java/net/aulcolonies/mixin/EndermanLeaveBlockGoalMixin.java): `canPlaceBlock` ложен внутри круга — принесённый блок не ставится на территории.
+- **Двери.** [BreakDoorGoalMixin](../src/main/java/net/aulcolonies/mixin/BreakDoorGoalMixin.java): `BreakDoorGoal.canUse` ложен, если найденная дверь (`doorPos`) внутри круга; поборник рейда (`VindicatorBreakDoorGoal`) идёт через тот же `super.canUse`.
+- **Разоритель и иссушитель.** [RavagerMixin](../src/main/java/net/aulcolonies/mixin/RavagerMixin.java) и [WitherBossMixin](../src/main/java/net/aulcolonies/mixin/WitherBossMixin.java) оборачивают `ServerLevel.destroyBlock` в `aiStep` (листва при столкновении) и `customServerAiStep` (блоки вокруг тела после урона): позиции внутри круга не ломаются.
+- **Пашня и посевы.** [FarmBlockMixin](../src/main/java/net/aulcolonies/mixin/FarmBlockMixin.java): в `FarmBlock.fallOn` вызов `turnToDirt` пропускается для любой сущности, кроме игрока, — посевы на пашне не вытаптывают разорители, зомби, животные и сами жители деревни. Посевы ломаются вместе с пашней, поэтому отдельной точки для них нет.
+- **Огонь.** [LightningBoltMixin](../src/main/java/net/aulcolonies/mixin/LightningBoltMixin.java): оба `setBlockAndUpdate` в `spawnFire` пропускают позиции внутри круга. [SmallFireballMixin](../src/main/java/net/aulcolonies/mixin/SmallFireballMixin.java): огненный шар ифрита или раздатчика не ставит огонь у места попадания. [FireBlockMixin](../src/main/java/net/aulcolonies/mixin/FireBlockMixin.java): в `FireBlock.tick` для охраняемых позиций отменяется `checkBurnOut` (сгорание и поджог соседнего блока, подрыв TNT огнём), а `getIgniteOdds(LevelReader, BlockPos)` возвращает 0 — огонь не перескакивает на позиции внутри круга. Огонь на территории живёт по ванильному возрасту и гаснет, ничего не сжигая; пожар снаружи не переходит границу. Огненный шар гаста взрывается — это M1.
+- **Настройка** `protection.mobGriefing` (по умолчанию `true`) в секции `protection` [конфигурации](DEVELOPMENT.md); `false` возвращает ванильную порчу.
+- **Сигнатуры** сверены `javap` по Mojang-маппингу 1.21.11 (Loom-артефакт) 2026-12-12; все внедрения обязательны (`defaultRequire: 1`).
+- **Ограничения.** Защищены только перечисленные виды порчи: овцы, поедающие траву, кролики и морковь, лисы и ягоды, чешуйница в камне, снежный голем, «вололо» призывателя, зомби и черепашьи яйца, пиглины — как в ванилле. Лава поджигает соседние блоки (этот огонь дальше не расходится). Огонь из взрыва (гаст, кровать, якорь) гасится только при `protection.explosions`. Игрок вытаптывает пашню и поджигает блоки как обычно; огонь, поставленный игроком, тоже не расходится по территории. Если две территории перекрываются, решает ближайшая деревня, как в M1.
 
 ### M3 воин: бой жителя
 

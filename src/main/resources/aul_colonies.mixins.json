@@ -2,7 +2,7 @@
   "required": true,
   "package": "net.aulcolonies.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["BlockItemMixin", "ChunkGeneratorMixin", "LevelChunkMixin", "MinecraftServerMixin", "ServerExplosionMixin", "VillagerAccessor"],
+  "mixins": ["BlockItemMixin", "BreakDoorGoalMixin", "ChunkGeneratorMixin", "EndermanLeaveBlockGoalMixin", "EndermanTakeBlockGoalMixin", "FarmBlockMixin", "FireBlockMixin", "LevelChunkMixin", "LightningBoltMixin", "MinecraftServerMixin", "RavagerMixin", "ServerExplosionMixin", "SmallFireballMixin", "VillagerAccessor", "WitherBossMixin"],
   "client": ["client.LanguageManagerMixin", "client.TextDisplayAccessor"],
   "injectors": {"defaultRequire": 1}
 }

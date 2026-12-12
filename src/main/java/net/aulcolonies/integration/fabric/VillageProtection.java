@@ -12,6 +12,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.Optional;
@@ -65,14 +66,36 @@ public final class VillageProtection {
         return session != null && guardingVillage(session, level, entity.blockPosition()).isPresent();
     }
 
+    /**
+     * Порча мобами и огнём (M2): блок на позиции охраняется — мобы его не берут, не ломают и не вытаптывают,
+     * огонь туда не ставится и его не сжигает. Ванильное правило {@code mobGriefing} не трогается, поэтому работа
+     * жителей мода (рубка, стройка, вспашка) идёт как прежде. Вызывается из серверного потока.
+     */
+    public static boolean guardsFromGriefing(ServerLevel level, BlockPos pos) {
+        var session = protectingSession(level, false);
+        return session != null && guardingVillage(session, level, pos).isPresent();
+    }
+
+    /** {@link #guardsFromGriefing(ServerLevel, BlockPos)} для мест, где уровень приходит как {@link Level}. */
+    public static boolean guardsFromGriefing(Level level, BlockPos pos) {
+        return level instanceof ServerLevel server && guardsFromGriefing(server, pos);
+    }
+
     /** Заряд ветра только нажимает кнопки и открывает двери; его мод не трогает. */
     private static boolean guardsExplosion(Explosion explosion) {
         return explosion.getBlockInteraction() != Explosion.BlockInteraction.TRIGGER_BLOCK;
     }
 
     private static ServerSession explosionSession(ServerLevel level) {
+        return protectingSession(level, true);
+    }
+
+    /** Сессия, если нужная защита включена и в измерении есть деревни; иначе {@code null} — быстрый выход. */
+    private static ServerSession protectingSession(ServerLevel level, boolean explosions) {
         var session = session(level);
-        if (session.isEmpty() || !session.get().config().protection().explosions()) return null;
+        if (session.isEmpty()) return null;
+        var protection = session.get().config().protection();
+        if (explosions ? !protection.explosions() : !protection.mobGriefing()) return null;
         return session.get().villages().count(level.dimension().identifier().toString()) == 0 ? null : session.get();
     }
 

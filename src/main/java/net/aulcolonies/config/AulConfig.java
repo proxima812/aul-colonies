@@ -159,10 +159,11 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     /**
      * Защита территории ACTIVE-деревень (M1): при {@code explosions} взрывы не разрушают блоки территории,
-     * не ломают рамки, картины и стойки и не ранят жителей на ней.
+     * не ломают рамки, картины и стойки и не ранят жителей на ней. При {@code mobGriefing} (M2) мобы не портят
+     * блоки территории, а огонь не поджигает и не сжигает их; ванильное правило {@code mobGriefing} не меняется.
      */
-    public record Protection(boolean explosions) {
-        public static Protection defaults() { return new Protection(true); }
+    public record Protection(boolean explosions, boolean mobGriefing) {
+        public static Protection defaults() { return new Protection(true, true); }
     }
     public record WorldGeneration(boolean glassWarehouses) {}
 
