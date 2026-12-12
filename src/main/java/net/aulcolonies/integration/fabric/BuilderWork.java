@@ -483,6 +483,16 @@ final class BuilderWork implements CitizenJob {
         if (site != null) site.unclaim(villager);
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return stage == Stage.FETCH || stage == Stage.DEPOSIT || bell.active(); }
+
+    /** На сходе строитель держит место на своей стройке: иначе захват истёк бы, и груз в руках выпал бы из резерва. */
+    @Override
+    public void hold(ServerLevel level, Villager villager) {
+        if (site != null && site.open()) site.claim(villager, level.getGameTime());
+    }
+
     @Override
     public String stage() { return stage == Stage.IDLE && bell.active() ? "BELL" : stage == Stage.IDLE && road.active() ? "ROAD" : stage.name(); }
 }

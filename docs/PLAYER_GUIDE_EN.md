@@ -198,7 +198,9 @@ The town hall is the largest public building of a village: a 13×7 hall with a s
 - **Villagers cannot make a lectern** (a bookshelf needs leather and paper). Until there is a free lectern in the warehouse, the town hall does not start: the village asks you for one lectern through the warehouse market, and the development plan (`/aul mayor plan` for a player mayor, `/aul village plan` for admins) says the town hall needs a lectern. The other materials (logs, planks, cobblestone, glass panes, torches) the village gathers and makes itself; the wood species follows its stock.
 - Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
 - The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.
-- The plan book on the lectern and villager meetings in the town hall are not implemented yet.
+- The plan book on the lectern is not implemented yet.
+
+**Villager assembly.** Once per in-game day, at a daytime moment of its own for each village, the adult villagers gather in the town hall (the mayor at the lectern, the rest in the hall in front of it), or at the bell if there is no town hall. An assembly lasts 30 to 60 seconds; then everyone goes back to work right where they stopped. A villager carrying goods to the warehouse or a construction site, busy at a furnace or crafting table, or away in another village finishes that first. If you stand on the village territory you get a message about the assembly, and once the villagers have gathered, the mayor announces the top item of the village plan (for English clients only the housing decision; the details are in Russian). There are no assemblies at night, during a raid or while the village is unloaded.
 
 ## 14. Commands
 
