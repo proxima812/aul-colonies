@@ -21,8 +21,12 @@ public enum Profession {
     MINER(0x8596B8, "Miner"),
     GUARD(0xAA0000, "Guard"),
     MERCHANT(0xFFD700, "Merchant"),
+    /** Алхимик (M6): варит ванильные зелья на варочной стойке территории. */
+    ALCHEMIST(0x9B59D0, "Alchemist"),
     /** Переселенец (P11): временная закреплённая роль основателя дочерней деревни. */
-    SETTLER(0xC08040, "Settler");
+    SETTLER(0xC08040, "Settler"),
+    /** Разведчик (J4): обходит окрестности и заполняет карту находок для нового поселения. */
+    SCOUT(0x7FB069, "Scout");
 
     private final int color;
     private final String englishName;

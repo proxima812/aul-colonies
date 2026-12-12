@@ -125,6 +125,7 @@ public final class VillageRequests {
         for (var site : open) site.freight.refresh(level, village, session.warehouses(), open, freeChests);
         session.citizens().keeperNeeded(village.id(), report.stockComplete() && report.stock().capacity().low()
                 && KeeperWork.canCompact(level, village, session.warehouses()));
+        session.citizens().scoutNeeded(village.id(), VillageSurvey.needed(level, village, residents.size()));
         if (!report.stockComplete()) {
             stale.put(village.id(), new Stale(level.getGameTime(), "склады загружены не полностью (выгружено " + report.stock().unloaded()
                     + "), заказы не пересчитаны"));
@@ -140,6 +141,7 @@ public final class VillageRequests {
         requests.addAll(breeding(session, level, village, report, priorities));
         requests.addAll(lighting(session, level, village, report, priorities));
         requests.addAll(bell(session, level, village, report, priorities));
+        requests.addAll(stable(session, level, village, report, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
         var developer = net.aulcolonies.AulColoniesMod.bootstrap().development(server);
         var development = developer.flatMap(last -> last.plan(village.id()));
@@ -152,6 +154,11 @@ public final class VillageRequests {
         requests.addAll(tools(level, village, report, priorities, unavailable,
                 !economy.construction(village.id()).isEmpty() || !session.citizens().housed(village.id()),
                 session.citizens().constructions().roads()));
+        // Алхимия (M6): зелья склада по виду, нормы входов варки (нехватку покажет план запросов) и спрос на алхимика.
+        var potions = AlchemistWork.potions(level, village, session.warehouses());
+        var alchemy = AlchemistWork.survey(level, village, VillageEconomy.stockById(report.stock()), potions, report.ledger());
+        session.citizens().alchemistNeeded(village.id(), alchemy.workable());
+        alchemy.norms().forEach((item, count) -> requests.add(NeedPolicy.alchemy(item, count, priorities)));
         var aged = aging(village.id()).apply(requests, now);
         // Рецепты печи — только если на территории есть печь (A31); иначе плавка недоступна, и план её не заказывает.
         int furnaces = SmelterWork.furnaceCount(level, village);
@@ -171,7 +178,8 @@ public final class VillageRequests {
         var stock = new HashMap<>(VillageEconomy.stockById(report.stock()));
         session.citizens().mineNeeded(village.id(), MinerWork.find(level, village) != null);
         long apples = stock.getOrDefault("minecraft:golden_apple", 0L);
-        session.citizens().healerNeeded(village.id(), HealerWork.needed(residents, apples));
+        long healing = potions.getOrDefault(HealerWork.HEALING_POTION, 0L);
+        session.citizens().healerNeeded(village.id(), HealerWork.needed(residents, apples, healing));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).
@@ -221,6 +229,31 @@ public final class VillageRequests {
     }
 
     /**
+     * Конюшня (M8): пока у деревни есть достроенная конюшня, нужен животновод, а склад держит сёдла — по одному на
+     * приручённую взрослую лошадь деревни без седла — и, пока стадо меньше предела, две золотые моркови на пару. Седло и
+     * морковь, которые жители уже несут, из нормы вычитаются. Изготовить их может ремесленник, иначе их приносит игрок.
+     */
+    private static List<Request> stable(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                        PriorityTable priorities) {
+        var stables = VillageHorses.stables(level, village);
+        session.citizens().herderNeeded(village.id(), !stables.isEmpty());
+        if (stables.isEmpty()) return List.of();
+        var herd = VillageHorses.herd(level, village);
+        var residents = CitizenController.residents(level, village);
+        long carriedSaddles = residents.stream().mapToLong(v -> v.getInventory().countItem(net.minecraft.world.item.Items.SADDLE)).sum();
+        long carriedFood = residents.stream().mapToLong(v -> v.getInventory().countItem(net.minecraft.world.item.Items.GOLDEN_CARROT)).sum();
+        var result = new ArrayList<Request>();
+        long saddles = herd.stream().filter(horse -> horse.isTamed() && !horse.isBaby() && !horse.isSaddled()).count() - carriedSaddles;
+        if (saddles > 0) result.add(NeedPolicy.stable("minecraft:saddle", saddles, priorities));
+        long tamed = herd.stream().filter(horse -> horse.isTamed() && !horse.isBaby()).count();
+        long food = 2 - carriedFood;
+        if (herd.size() < VillageHorses.capacity(stables) && tamed >= 2 && food > 0) {
+            result.add(NeedPolicy.stable("minecraft:golden_carrot", food, priorities));
+        }
+        return result;
+    }
+
+    /**
      * Освещение (стражник): пока на территории есть тёмные места, норма запаса факелов — по одному на место, не больше партии
      * стражника. Факел изготавливает ремесленник из палки и угля или древесного угля. Стражник нужен, когда есть тёмные места
      * и факелы на складе или в руках стражников.
@@ -258,7 +291,7 @@ public final class VillageRequests {
 
     /** Владельцы резервов работ, которые держит один житель: стражник, поход за инструментом, торговец, переселенец, колокол. */
     private static final List<String> WORKER_OWNERS = List.of(GuardWork.OWNER_PREFIX, ToolSupply.OWNER_PREFIX, MerchantWork.OWNER_PREFIX,
-            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX, BellWork.OWNER_PREFIX, JobSupply.OWNER);
+            SettlerWork.OWNER_PREFIX, RoadWork.OWNER_PREFIX, BellWork.OWNER_PREFIX, JobSupply.OWNER, AlchemistWork.OWNER_PREFIX);
 
     /**
      * Резервы жителей, которых нет среди живых загруженных (смерть, выгрузка, рестарт): снимаются, как сиротские резервы

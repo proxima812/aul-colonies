@@ -53,7 +53,7 @@ public final class VillageFounding {
     /** Расстояния от центра родителя до центра нового поселения. */
     static final int[] DISTANCES = {176, 192, 208};
     /** Запас от чужих территорий для центра нового поселения. */
-    private static final int MARGIN = 32;
+    static final int MARGIN = 32;
     /** Выборов участка за одну проверку: выбор дорогой, остальные направления — на следующей проверке. */
     private static final int MAX_PLOT_ATTEMPTS = 4;
     private static final int MAX_MIGRANTS = 2;
@@ -237,7 +237,7 @@ public final class VillageFounding {
     }
 
     /** Точка внутри территории какого-либо поселения этого измерения или ближе {@link #MARGIN} к её краю. */
-    private static boolean claimed(List<Village> villages, String dimension, int x, int z) {
+    static boolean claimed(List<Village> villages, String dimension, int x, int z) {
         for (var village : villages) {
             if (!village.center().dimension().equals(dimension)) continue;
             long dx = (long) village.center().x() - x, dz = (long) village.center().z() - z;

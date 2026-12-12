@@ -18,9 +18,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Set;
 
-/** Назначается вручную. Держит малое стадо, забирает свободные яйца и сдаёт их на склад. */
+/**
+ * Держит малое стадо, забирает свободные яйца и сдаёт их на склад. Назначается вручную или планировщиком, когда у деревни
+ * есть конюшня; тогда сначала занимается лошадьми ({@link StableWork}, M8).
+ */
 final class HerderWork implements CitizenJob {
     private final ConstructionSites sites;
+    private final StableWork stable;
     private final JobSupply supply = new JobSupply();
     private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> stack.is(Items.EGG), stack -> 0);
     private final WalkProgress walk = new WalkProgress();
@@ -28,7 +32,10 @@ final class HerderWork implements CitizenJob {
     private Animal mate;
     private long retry;
 
-    HerderWork(ConstructionSites sites) { this.sites = sites; }
+    HerderWork(ConstructionSites sites) {
+        this.sites = sites;
+        this.stable = new StableWork(sites);
+    }
 
     private static Item feed(Animal animal) {
         if (animal.getType() == EntityType.COW) return Items.WHEAT;
@@ -67,6 +74,7 @@ final class HerderWork implements CitizenJob {
             return;
         }
         if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) return;
+        if (target == null && stable.tick(level, worker, village, warehouses)) return;
         if (target == null) {
             retry = now + 100;
             if (delivery.needed(worker, 1)) {
@@ -134,6 +142,7 @@ final class HerderWork implements CitizenJob {
     }
 
     public void release(Villager worker) {
+        stable.release(worker);
         supply.release();
         delivery.clear();
         target = null;
@@ -146,6 +155,7 @@ final class HerderWork implements CitizenJob {
     public boolean urgent() { return delivery.target() != null; }
 
     public String stage() {
+        if (!stable.stage().isEmpty()) return stable.stage();
         return supply.walking() ? "SUPPLY" : delivery.target() != null ? "DEPOSIT"
                 : target == null ? "SEARCH" : mate == null ? "COLLECT" : "FEED";
     }

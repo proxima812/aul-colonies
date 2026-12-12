@@ -23,6 +23,7 @@ The summary shows:
 - the current construction with progress or the reason it is paused;
 - the road to a neighbouring village with its progress (or "repair" while a finished road is re-checked), and roads already finished;
 - the mayor and its main decision;
+- scouting: how many chunks around the scout has surveyed and the best site for a new settlement;
 - up to five items the village needs from you;
 - your reputation with this village.
 
@@ -102,6 +103,7 @@ When a village has an open construction site (it is shown in the summary), you c
 - `/aul village order deliver` — stand within 6 blocks of a village warehouse chest: matching items (no names, enchantments or wear) move from your inventory into storage. The village takes no more than is left on the order and than it still needs: if villagers got there first, the rest stays with you.
 - A delivery gives +1 reputation per emerald of value, a completed order another +3; deliveries show up in the village statistics as player contribution. `/aul village order` also shows your current reputation.
 - `/aul village order drop` — give up. Without deliveries the order is released after 2 game days; leaving the village releases it too.
+- A village member pays a tax (see [section 7](#7-account-house-and-tax)): order deliveries pay off tax debt at market prices; `/aul village order` shows the rate, the debt and the deadline.
 
 ## 7. Account, house and tax
 
@@ -117,6 +119,21 @@ When a village has an open construction site (it is shown in the summary), you c
 - If the tax is still unpaid one in-game day after the warning, the house returns to the village. After a long absence of the owner, one day remains.
 
 Beds in a bought house do not count as village beds: the village does not build new houses based on them and does not repair your house. Villagers may take a bed in a bought house.
+
+**Member tax.** A village member (`/aul village join`) pays a tax every 7 in-game days, separate from the house tax. Terms are shared by the whole village; a term's tax is assessed at its start and is due before the next term starts. A new member pays from the first full term.
+- The player mayor (`/aul mayor tax <0..8>`) or an operator sets the rate; otherwise the resident mayor's rule applies: 1 emerald plus 1 for each village need (short of food, no free beds, construction short of logs).
+- The tax is charged from your account automatically. No emeralds — deliver what the village needs (`/aul village order deliver`): deliveries pay off the debt at market prices (a quarter stack = 1 emerald).
+- Unpaid at the end of the term — a warning; one in-game day later — reputation −10; still in debt at the end of the next term — expulsion from the village (like expulsion by the mayor: order, vote and candidacy are withdrawn, for 7 days you may rejoin only by application).
+- The tax is checked while you are online and the village center is loaded; missed terms do not pile up. Paid tax becomes the village's free emeralds, which the market uses to pay players.
+- The rate, debt and deadline are shown by `/aul village order` and in the bell summary.
+
+**Credit in goods.** A village member can borrow from the warehouse what the village does not need right now.
+- `/aul village credit` — your debt and deadline, your limit and what you can take. Only free surplus beyond the village's norms and reservations can be borrowed (no emeralds, no items with durability).
+- `/aul village credit take <item> <count>` — stand within 6 blocks of a warehouse chest holding the item: it moves into your inventory (up to 64 at a time). This is not theft.
+- Limit in emeralds: 4 for neutral, 8 for a friend of the village, 16 for an honored guest, plus 2 per week of membership (up to +8). Suspects and outcasts get no credit. Value is counted at the market price: an eighth of a stack per emerald.
+- Every 7 in-game days the debt for each item grows by 10% (at least 1). The term is 14 days from the first loan.
+- `/aul village credit repay` — repay: first the same items from your inventory into nearby warehouse chests, then emeralds from your account, then emeralds from your inventory (one emerald covers an eighth of a stack).
+- Overdue: −10 reputation (when you are online) and no new credit. Not repaid 14 days later — the village takes your bought house for the debt, or expels you if you have none; the debt then remains.
 
 ## 8. Zone banners
 
@@ -144,11 +161,15 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
-| Healer | helps injured adult villagers | golden apples from storage |
-| Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
+| Healer | helps injured adult villagers | golden apples or healing potions from storage |
+| Alchemist | brews healing, strength, fire resistance and regeneration potions on a brewing stand and stores them | a brewing stand in the village or in storage (it gets placed next to a workshop furnace), a water source near the stand; glass bottles, nether wart, blaze powder and ingredients — the village asks for what is missing |
+| Herder | breeds cows, chickens and pigs and collects regular eggs; with a stable, tames, saddles and breeds the village horses | manual assignment by an operator or a stable; wheat, wheat seeds or carrots; for horses, saddles and golden carrots or golden apples |
+| Scout | walks the surroundings up to 224 blocks from the centre and records forest, sand, stone, water and flat ground; the best sites for a new settlement appear in the bell summary | a village of 6 or more villagers; walks only where the terrain is already loaded |
 | Unassigned | a villager with no work yet | — |
 
 To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging. Without a banner, an assigned miner digs its own spiral staircase down on flat ground between the village core and its edge, then a gallery with side branches at the bottom, lit with torches from storage. A branch stops before water or lava.
+
+A village with 8 or more adults builds a stable on its own. The herder claims and tames free horses on the territory, saddles them from storage and breeds up to 4 horses per stable. The village crafts saddles and golden carrots or asks the player for them. Village horses stay near the stable.
 
 A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 
@@ -164,11 +185,12 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 - **Candidates:** the current mayor, up to three adult villagers with the best rating, and players who declared themselves with `/aul candidate`. You can declare at any time during the term if you have been a village member for at least 1 game day ([section 6](#6-construction-work-and-pay)) and your reputation with the village is 20 or higher ("friend of the village", [section 5](#5-reputation)).
 - **Player voting** is open for one game day — the last day of the term, until dawn. Village members on its territory can vote: `/aul vote` without a name lists the candidates, `/aul vote <name>` casts a vote; voting again changes your vote. One vote per player, worth one villager's vote.
 - **If a player wins**, they become the village mayor: the bell summary and `/aul village mayor` show their name. They set the village priorities themselves (see below), and the daily adjustments on top are still made by an NPC deputy, the villager who came second in the vote.
-- **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision; `/aul mayor members` — village members, applications and recently expelled players; `/aul mayor members mode open|application` — open admission or by application; `/aul mayor members accept|reject <player>` — accept or reject an application (a player who is online joins at once); `/aul mayor members exclude <player>` — expel a member (like leaving: their order, vote and candidacy are withdrawn). Electing a new mayor takes the powers away at once. A player mayor who leaves the village hands the office to the NPC deputy.
+- **Player mayor powers** (no operator rights needed, only on the territory of your own village — you cannot govern another one): `/aul mayor` — what you can do; `/aul mayor priority` — the village priorities (food, logs, construction and others); `/aul mayor priority <category> <0..1000>` — set a priority (higher goes first); `/aul mayor priority reset` — back to the defaults; `/aul mayor plan` — the latest development plan decision; `/aul mayor members` — village members, applications and recently expelled players; `/aul mayor members mode open|application` — open admission or by application; `/aul mayor members accept|reject <player>` — accept or reject an application (a player who is online joins at once); `/aul mayor members exclude <player>` — expel a member (like leaving: their order, vote and candidacy are withdrawn); `/aul mayor tax` — member tax, the rate with its explanation, and debts; `/aul mayor tax <0..8>` — the rate per 7 days (from the next term); `/aul mayor tax reset` — back to the resident mayor's rule. Electing a new mayor takes the powers away at once. A player mayor who leaves the village hands the office to the NPC deputy.
 - **Recall.** Once per game day the mayor's approval is measured: the share of adult villagers with at least 2 of 3 indicators in order — enough food in the warehouse, a bed of their own, and an order queue that is not piling up with no player request waiting longer than 3 days. If approval stays below 30% for three days in a row, the mayor (villager or player) is recalled: voting opens the same day and an early election is held at the next dawn under the usual rules. A recalled mayor may win again, but without the tenure bonus. `/aul village mayor` shows the reason for the recall.
 - **If the player mayor is away.** If the elected player has not been on the server for more than 3 in-game days, the resident deputy becomes the acting mayor: it decides for the village, and the priorities the player set stay in force. The bell summary and `/aul village mayor` show the acting mayor and how many days the mayor has been away. When the player comes back to the server, they govern the village again (`/aul mayor`), and players on the territory get a message. Presence is noted while the village territory is loaded or when the mayor uses `/aul mayor`.
 - Players on the village territory get the election result in chat; the bell summary shows when the election is (including an early one) and whether voting is open.
 - **Cities and districts.** In a settlement with 30 or more adults every district has its own election, mayor and deputy under the same rules. The district's villagers (by their bed) and village members standing in the district vote: `/aul vote` and `/aul candidate` apply to the district you stand in. A player has one vote and one candidacy per city — voting in another district withdraws the earlier vote. Approval and recall are measured over the district's villagers. Priorities and members are still shared by the city: the mayor of the bell district manages them (for another district's mayor `/aul mayor` replies that they are a district mayor). When districts are redrawn (the city grew or shrank), elections of the districts without the bell start over.
+- **City council of mayors.** When there are enough beds and the city can start a new building — a small warehouse, a workshop with furnaces or a sawmill — the district mayors choose it by majority. Each mayor votes by character: the steward for the workshop, the builder for the sawmill, the cautious one for the warehouse, the trader for whatever comes first in the plan. A tie is decided by the mayor of the bell district. The votes and the outcome are shown (in Russian) by `/aul village plan` and `/aul mayor plan`. A player mayor's NPC deputy votes for them. A village has no council: buildings follow the plan order as before.
 
 ## 11. Roads
 
@@ -194,7 +216,7 @@ Explosions do not damage a village's territory: creepers, TNT and TNT minecarts,
 
 The town hall is the largest public building of a village: a 13×7 hall with a stone plinth, a log frame, light walls, a tall spruce roof and a pediment over the door. Inside are an aisle to the lectern, benches along the walls and torches.
 
-- The village orders the town hall itself when it has a mayor and at least 10 adult villagers, there are enough beds and nothing more urgent is waiting (repair, warehouse, workshop, sawmill, road). One town hall per village, built as close to the centre as possible.
+- The village orders the town hall itself when it has a mayor and at least 10 adult villagers, there are enough beds and nothing more urgent is waiting (repair, warehouse, workshop, sawmill, stable, road). One town hall per village, built as close to the centre as possible.
 - **Villagers cannot make a lectern** (a bookshelf needs leather and paper). Until there is a free lectern in the warehouse, the town hall does not start: the village asks you for one lectern through the warehouse market, and the development plan (`/aul mayor plan` for a player mayor, `/aul village plan` for admins) says the town hall needs a lectern. The other materials (logs, planks, cobblestone, glass panes, torches) the village gathers and makes itself; the wood species follows its stock.
 - Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
 - The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.
@@ -209,14 +231,15 @@ For players:
 - `/aul version` — mod version;
 - `/aul house buy` and `/aul house info` — house and account (see [section 7](#7-account-house-and-tax));
 - `/aul village join` and `/aul village leave` — join and leave a village; `/aul village order [take|deliver|drop]` — village orders (see [section 6](#6-construction-work-and-pay));
+- `/aul village credit [take <item> <count>|repay]` — credit in goods from the warehouse (see [section 7](#7-account-house-and-tax));
 - `/aul vote [name]` and `/aul candidate` — mayor elections (see [section 10](#10-mayor-elections));
-- `/aul mayor [priority|plan|members]` — the powers of an elected player mayor on their own village's territory (members — admitting and expelling players).
+- `/aul mayor [priority|plan|members|tax]` — the powers of an elected player mayor on their own village's territory (members — admitting and expelling players, tax — member tax).
 
 The other `/aul` commands are for server administrators.
 
 ## Not in 1.0 yet
 
-- Player mayor powers beyond priorities and the plan.
+- Player mayor powers beyond priorities, the plan, admitting members and the tax rate.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.
 - Barrels as warehouses.

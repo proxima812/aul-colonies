@@ -88,11 +88,30 @@ public final class NeedPolicy {
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /** Норма конюшни (M8): сёдла и корм для разведения лошадей, {@code need:stable/<предмет>}, приоритет категории стройки. */
+    public static Request stable(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Stable norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "stable/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма материалов голема: {@code need:golem/<предмет>}, приоритет категории стройки. */
     public static Request golem(String item, long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");
         if (count <= 0) throw new IllegalArgumentException("Golem norm must be positive");
         return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "golem/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /**
+     * Норма входа варки зелий (M6): {@code need:alchemy/<предмет>}, точный предмет, приоритет категории стройки. Адский
+     * нарост и стержень ифрита не изготавливаются — их план запросов просит у игрока.
+     */
+    public static Request alchemy(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Alchemy norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "alchemy/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
     }
 

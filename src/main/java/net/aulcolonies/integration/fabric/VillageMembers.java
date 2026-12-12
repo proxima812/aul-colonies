@@ -415,12 +415,27 @@ public final class VillageMembers {
         var roster = chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY);
         var member = Admission.byName(roster.members(), Membership.Member::name, query);
         if (member.isEmpty()) return Change.of(Outcome.UNKNOWN);
-        var id = member.get().id();
-        if (self.filter(id::equals).isPresent()) return new Change(Outcome.SELF, member.get().name(), false, false);
+        if (self.filter(member.get().id()::equals).isPresent()) return new Change(Outcome.SELF, member.get().name(), false, false);
+        return exclude(level, village, chunk, roster, member.get(), today, actor);
+    }
+
+    /** Исключить члена по UUID — за неуплату налога (P12); последствия те же, что у {@link #exclude}. */
+    static Change expel(ServerLevel level, Village village, UUID player, String actor) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Change.of(Outcome.UNLOADED);
+        var roster = chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY);
+        var member = roster.member(player);
+        if (member.isEmpty()) return Change.of(Outcome.UNKNOWN);
+        return exclude(level, village, chunk, roster, member.get(), level.getGameTime() / VillageGovernance.DAY_TICKS, actor);
+    }
+
+    private static Change exclude(ServerLevel level, Village village, LevelChunk chunk, Membership.Roster roster, Membership.Member target,
+                                  long today, String actor) {
+        var id = target.id();
         write(chunk, roster.without(id));
-        write(chunk, admission(chunk, today).exclude(id, member.get().name(), today));
-        boolean mayor = VillageElections.resign(level, village, id, member.get().name());
-        boolean released = member.get().claim().isPresent();
+        write(chunk, admission(chunk, today).exclude(id, target.name(), today));
+        boolean mayor = VillageElections.resign(level, village, id, target.name());
+        boolean released = target.claim().isPresent();
         ModConstants.LOGGER.info("[AUL Colonies] {} expelled player {} from village {}{}", actor, id, village.id().value(),
                 mayor ? " (mayor office vacated)" : "");
         var online = level.getServer().getPlayerList().getPlayer(id);
@@ -432,7 +447,7 @@ public final class VillageMembers {
                     "You were expelled from " + PlayerText.village(online, village.id()) + (released ? "; your order is released" : "")
                             + "; your vote and candidacy are withdrawn. For the next " + Admission.EXCLUSION_DAYS + " day(s) you may return only by application.");
         }
-        return new Change(Outcome.DONE, member.get().name(), released, mayor);
+        return new Change(Outcome.DONE, target.name(), released, mayor);
     }
 
     /**
@@ -546,6 +561,9 @@ public final class VillageMembers {
                 + " day(s); contribution — delivered " + member.delivered() + ", orders completed " + member.completed() + "; reputation "
                 + VillageReputation.describe(player, here.village().id()) + "."))
                 .withStyle(ChatFormatting.GOLD));
+        // P12: налог члена — ставка, долг и срок, счёт.
+        VillageTaxes.status(here.level(), here.village(), member.id()).ifPresent(tax -> player.sendSystemMessage(Component.literal(
+                VillageTaxes.describe(tax, ru)).withStyle(tax.due().arrears() > 0 ? ChatFormatting.RED : ChatFormatting.GRAY)));
         if (member.claim().isPresent()) {
             showClaim(player, here, member.claim().get(), orders);
             return 1;
@@ -683,11 +701,14 @@ public final class VillageMembers {
         var credited = member.credit(total, here.today());
         write(here.chunk(), here.roster().with(credited));
         boolean done = credited.claim().isEmpty();
+        // P12: сданное закрывает долг по налогу по цене покупки прилавка.
+        int tax = VillageTaxes.credit(here.level(), here.village(), member.id(), moved);
         ModConstants.LOGGER.info("[AUL Colonies] Player {} delivered {} for order {} in village {}{}", member.id(), total, claim.order(),
                 here.village().id().value(), done ? " (completed)" : "");
         player.sendSystemMessage(Component.literal(PlayerText.t(player, "Сдано на склад: ", "Delivered to storage: ")).append(item(player, claim.item()))
                 .append(" ×" + total + (done ? PlayerText.t(player, ". Заказ выполнен — спасибо!", ". Order completed — thank you!")
-                        : PlayerText.t(player, ". Осталось " + (claim.remaining() - total) + ".", ". " + (claim.remaining() - total) + " to go.")))
+                        : PlayerText.t(player, ". Осталось " + (claim.remaining() - total) + ".", ". " + (claim.remaining() - total) + " to go."))
+                        + (tax > 0 ? PlayerText.t(player, " В счёт налога: " + tax + " изум.", " Counted towards your tax: " + tax + " emerald(s).") : ""))
                 .withStyle(done ? ChatFormatting.GOLD : ChatFormatting.GREEN));
         // G8: репутация соразмерно стоимости сданного (нарастающим итогом по заявке) и бонус за выполненный заказ.
         int stack = moved.keySet().stream().mapToInt(VillageMarket::maxStack).max().orElse(64);
