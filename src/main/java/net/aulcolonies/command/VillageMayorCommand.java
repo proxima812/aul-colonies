@@ -5,6 +5,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.governance.Approval;
 import net.aulcolonies.governance.Election;
+import net.aulcolonies.integration.fabric.TownHall;
 import net.aulcolonies.integration.fabric.VillageElections;
 import net.aulcolonies.integration.fabric.VillageGovernance;
 import net.aulcolonies.village.VillageId;
@@ -90,6 +91,9 @@ final class VillageMayorCommand {
         term.flatMap(VillageElections.Data::recalledBefore).ifPresent(recall -> source.sendSuccess(() -> Component.literal("срок "
                 + (recall.term() + 1) + " начался досрочными выборами: мэр срока " + recall.term() + " отозван в день " + recall.state().day()
                 + " при одобрении " + recall.state().percent() + "% (" + survey(recall.state().survey()) + ")"), false));
+        var residence = TownHall.residence(source.getServer(), village.get());
+        source.sendSuccess(() -> Component.literal("резиденция мэра (B3): " + residence.map(place -> (place.hall() ? "ратуша, место сбора "
+                : "колокол ") + place.pos().getX() + " " + place.pos().getY() + " " + place.pos().getZ()).orElse("нет — ни ратуши, ни колокола у центра (или чанки не загружены)")), false);
         source.sendSuccess(() -> Component.literal("жителей " + input.residents() + ", свободных кроватей " + input.freeBeds()
                 + ", еда " + input.food() + "/" + input.foodNorm() + ", брёвна " + input.logs() + "/" + input.logNorm()
                 + (input.constructionOpen() ? ", стройка открыта" + (input.constructionShortOfWood() ? " (не хватает брёвен)" : "") : "")

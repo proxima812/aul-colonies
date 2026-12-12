@@ -190,7 +190,17 @@ Explosions do not damage a village's territory: creepers, TNT and TNT minecarts,
 - Players, other mobs and animals take explosion damage as usual; wind charges work as in vanilla.
 - A server administrator can turn the protection off with the `protection.explosions` setting.
 
-## 13. Commands
+## 13. Town hall
+
+The town hall is the largest public building of a village: a 13×7 hall with a stone plinth, a log frame, light walls, a tall spruce roof and a pediment over the door. Inside are an aisle to the lectern, benches along the walls and torches.
+
+- The village orders the town hall itself when it has a mayor and at least 10 adult villagers, there are enough beds and nothing more urgent is waiting (repair, warehouse, workshop, sawmill, road). One town hall per village, built as close to the centre as possible.
+- **Villagers cannot make a lectern** (a bookshelf needs leather and paper). Until there is a free lectern in the warehouse, the town hall does not start: the village asks you for one lectern through the warehouse market, and the development plan (`/aul mayor plan` for a player mayor, `/aul village plan` for admins) says the town hall needs a lectern. The other materials (logs, planks, cobblestone, glass panes, torches) the village gathers and makes itself; the wood species follows its stock.
+- Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
+- The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.
+- The plan book on the lectern and villager meetings in the town hall are not implemented yet.
+
+## 14. Commands
 
 For players:
 - `/aul help` — command list;
