@@ -1,6 +1,9 @@
 package net.aulcolonies.config;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.Objects;
+import java.util.Optional;
 
 /** Валидированный снимок настроек одной серверной сессии. */
 public record AulConfig(int schemaVersion, General general, Villages villages,
@@ -141,15 +144,47 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
     /**
      * Удержание загруженными областей ACTIVE-поселений без игроков рядом. Выключено по умолчанию:
      * это постоянная нагрузка на сервер, а при паузе пустого сервера тики всё равно не идут.
+     * {@code rotationIntervalTicks} — длина очереди при нехватке бюджета (0 — без ротации, старшие первыми);
+     * {@code preventEmptyServerPause} — не давать выделенному серверу засыпать, пока есть ACTIVE-поселения.
      */
-    public record Simulation(boolean keepActiveVillagesLoaded, int maxLoadedVillages, int tickingRadiusChunks,
-                             int maxLoadedChunks) {
-        public static Simulation defaults() { return new Simulation(false, 4, 2, 324); }
+    public record Simulation(Activation activation, int maxLoadedVillages, int tickingRadiusChunks,
+                             int maxLoadedChunks, int rotationIntervalTicks, boolean preventEmptyServerPause) {
+        public static final int DEFAULT_ROTATION_TICKS = 6000;
+        public static final int MIN_ROTATION_TICKS = 1200;
+
+        /** Когда мод держит области поселений: никогда, только при нуле подключённых игроков, всегда. */
+        public enum Activation {
+            @SerializedName("off") OFF("off"),
+            @SerializedName("no_players") NO_PLAYERS("no_players"),
+            @SerializedName("always") ALWAYS("always");
+
+            private final String id;
+            Activation(String id) { this.id = id; }
+            public String id() { return id; }
+            public static Optional<Activation> byId(String id) {
+                for (var value : values()) if (value.id.equals(id)) return Optional.of(value);
+                return Optional.empty();
+            }
+        }
+
+        public static Simulation defaults() {
+            return new Simulation(Activation.OFF, 4, 2, 324, DEFAULT_ROTATION_TICKS, false);
+        }
+
+        /** Прежняя форма секции: {@code keepActiveVillagesLoaded=true} соответствует {@code activation=always}. */
+        public Simulation(boolean keepActiveVillagesLoaded, int maxLoadedVillages, int tickingRadiusChunks, int maxLoadedChunks) {
+            this(keepActiveVillagesLoaded ? Activation.ALWAYS : Activation.OFF, maxLoadedVillages, tickingRadiusChunks,
+                    maxLoadedChunks, DEFAULT_ROTATION_TICKS, false);
+        }
+
         public Simulation {
+            Objects.requireNonNull(activation, "activation");
             requireRange(maxLoadedVillages, 1, 64, "maxLoadedVillages");
             requireRange(tickingRadiusChunks, 0, 4, "tickingRadiusChunks");
             requireRange(maxLoadedChunks, 1, 4096, "maxLoadedChunks");
+            if (rotationIntervalTicks != 0) requireRange(rotationIntervalTicks, MIN_ROTATION_TICKS, 72000, "rotationIntervalTicks");
         }
+        public boolean keepActiveVillagesLoaded() { return activation != Activation.OFF; }
         /** Радиус тикета: сущности тикают на расстоянии до радиус−2 от центрального чанка. */
         public int ticketRadius() { return tickingRadiusChunks + 2; }
         /** Число полностью загруженных (FULL) чанков одной области. */

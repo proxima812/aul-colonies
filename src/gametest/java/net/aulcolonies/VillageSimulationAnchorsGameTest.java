@@ -29,7 +29,7 @@ public final class VillageSimulationAnchorsGameTest {
         var manager = new VillageManager();
         var oldest = village(1, dimension, baseX + 2, y, baseZ + 2, VillageState.ACTIVE, 0);
         var sameChunk = village(2, dimension, baseX + 3, y, baseZ + 3, VillageState.ACTIVE, 5);
-        var dormant = village(3, dimension, baseX + 4, y, baseZ + 4, VillageState.DORMANT, 0);
+        var dormant = village(3, dimension, baseX + 4, y, baseZ + 4, VillageState.ABANDONED, 0);
         var far = new ChunkPos(origin.x + 2000, origin.z);
         var unloaded = village(4, dimension, far.getMinBlockX(), y, far.getMinBlockZ(), VillageState.ACTIVE, 0);
         for (var village : new Village[]{oldest, sameChunk, dormant, unloaded}) manager.register(village);
@@ -81,10 +81,10 @@ public final class VillageSimulationAnchorsGameTest {
                     var plan = shared[0].update(server, manager);
                     helper.assertTrue(plan.held().keySet().equals(Set.of(sameChunk.id())) && plan.removed().isEmpty() && tickets(level, origin) == 1,
                             "Remaining village keeps the shared ticket");
-                    manager.changeState(sameChunk.id(), VillageState.DORMANT);
+                    manager.changeState(sameChunk.id(), VillageState.ABANDONED);
                     plan = shared[0].update(server, manager);
                     helper.assertTrue(plan.held().isEmpty() && plan.removed().size() == 1 && tickets(level, origin) == 0,
-                            "Last inactive village must remove the ticket");
+                            "Last abandoned village must remove the ticket");
                     helper.assertTrue(level.getChunkSource().getChunkNow(far.x, far.z) == null, "Far chunk must stay unloaded");
                     helper.succeed();
                 }

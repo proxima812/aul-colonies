@@ -57,6 +57,6 @@ Windows PowerShell: `.\gradlew.bat clean build`.
 
 Корневая команда — `/aul`: `help`, `version`, `status`, `villages [страница]`, `villages here`, `warehouses [страница]`, `warehouses detail <UUID>`, `warehouses stock <поселение>`, `warehouses containers add|remove|list`, `citizen role`, `build start|auto|status|cancel`, `blueprint list|import`, `debug perf` (время подсистем в тике), `house buy|info`, `vote [имя]`, `candidate` (для всех игроков) и группа `village`: `needs`, `requests`, `priority [reset]`, `plan`, `plot`, `stats`, `mayor`. Административные команды требуют прав модератора (уровень 1+); подробности — в `/aul help` и [документации](docs/DEVELOPMENT.md).
 
-Конфигурация: `config/aul_colonies.json` — обнаружение деревень, квоты профессий `citizens.*PerVillage` (верх; действующую квоту ограничивает население), генерация складов, удержание симуляции ([описание полей](docs/DEVELOPMENT.md)).
+Конфигурация: `config/aul_colonies.json` — обнаружение деревень, квоты профессий `citizens.*PerVillage` (верх; действующую квоту ограничивает население), генерация складов, удержание симуляции без игроков для выделенного сервера (`simulation.activation`: `off`/`no_players`/`always`, бюджет поселений и чанков с очередью, по выбору отмена паузы пустого сервера без правки `server.properties`; [описание полей](docs/DEVELOPMENT.md)).
 
 Проект имеет независимую кодовую базу. Исходники и ресурсы сторонних модов не используются. Неофициальный мод; не связан с Mojang или Microsoft.

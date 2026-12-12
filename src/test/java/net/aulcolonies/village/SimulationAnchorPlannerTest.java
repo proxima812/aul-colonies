@@ -18,7 +18,7 @@ class SimulationAnchorPlannerTest {
         return new Village(new VillageId(new UUID(0, id)), new VillageLocation(OVERWORLD, x, 64, z), 64, Set.of(), state, created);
     }
 
-    @Test void selectsOnlyActiveVillagesWithLoadedAreaOldestFirstWithinVillageBudget() {
+    @Test void selectsNonAbandonedVillagesWithSafeAreaOldestFirstWithinVillageBudget() {
         var newest = village(1, 0, 0, VillageState.ACTIVE, 30);
         var oldest = village(2, 1000, 0, VillageState.ACTIVE, 10);
         var middle = village(3, 2000, 0, VillageState.ACTIVE, 20);
@@ -26,7 +26,7 @@ class SimulationAnchorPlannerTest {
         var abandoned = village(5, 4000, 0, VillageState.ABANDONED, 0);
         var unloaded = village(6, 5000, 0, VillageState.ACTIVE, 0);
         var plan = SimulationAnchorPlanner.plan(List.of(newest, oldest, middle, dormant, abandoned, unloaded), Map.of(),
-                new Budget(2, 1000, 25), anchor -> anchor.chunkX() != Math.floorDiv(5000, 16));
+                new Budget(2, 1000, 25), anchor -> anchor.chunkX() != Math.floorDiv(5000, 16) && anchor.chunkX() != Math.floorDiv(3000, 16));
         assertEquals(Set.of(oldest.id(), middle.id()), plan.held().keySet());
         assertEquals(Set.of(Anchor.of(oldest), Anchor.of(middle)), plan.added());
         assertTrue(plan.removed().isEmpty());
@@ -56,12 +56,12 @@ class SimulationAnchorPlannerTest {
         assertEquals(Set.of(held.id()), notLoaded.held().keySet(), "Held area stays; a new unloaded area is not taken");
     }
 
-    @Test void releasesInactiveMissingAndOverBudgetVillagesButKeepsSharedTicket() {
-        var dormant = village(1, 0, 0, VillageState.DORMANT, 0);
+    @Test void releasesAbandonedMissingAndOverBudgetVillagesButKeepsSharedTicket() {
+        var abandoned = village(1, 0, 0, VillageState.ABANDONED, 0);
         var sharing = village(2, 5, 5, VillageState.ACTIVE, 1);
         var missing = village(3, 1000, 0, VillageState.ACTIVE, 2);
-        var current = Map.of(dormant.id(), Anchor.of(dormant), sharing.id(), Anchor.of(sharing), missing.id(), Anchor.of(missing));
-        var plan = SimulationAnchorPlanner.plan(List.of(dormant, sharing), current, new Budget(4, 1000, 25), anchor -> true);
+        var current = Map.of(abandoned.id(), Anchor.of(abandoned), sharing.id(), Anchor.of(sharing), missing.id(), Anchor.of(missing));
+        var plan = SimulationAnchorPlanner.plan(List.of(abandoned, sharing), current, new Budget(4, 1000, 25), anchor -> true);
         assertEquals(Set.of(sharing.id()), plan.held().keySet());
         assertEquals(Set.of(Anchor.of(missing)), plan.removed(), "Shared anchor must stay while one village still uses it");
         var none = SimulationAnchorPlanner.plan(List.of(sharing), plan.held(), new Budget(0, 0, 25), anchor -> true);

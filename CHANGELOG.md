@@ -50,6 +50,7 @@
 **Команды и настройки**
 - `/aul`: `help`, `version`, `status`, `villages`, `warehouses`, `village` (`needs`, `requests`, `priority`, `plan`, `plot`, `stats`, `mayor`), `citizen role`, `build`, `blueprint`, `debug perf`, `house`, `vote`, `candidate`, `mayor`.
 - Конфигурация `config/aul_colonies.json`: обнаружение, квоты профессий, склады, удержание симуляции.
+- Выделенный сервер без игроков (по умолчанию выключено): политика `simulation.activation`, бюджет областей с очередью по времени симуляции, возврат сохранённых на диске областей после рестарта, по выбору отмена паузы пустого сервера.
 
 ### Ограничения 1.0
 

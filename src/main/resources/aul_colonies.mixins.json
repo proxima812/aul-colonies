@@ -2,7 +2,7 @@
   "required": true,
   "package": "net.aulcolonies.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["BlockItemMixin", "ChunkGeneratorMixin", "LevelChunkMixin", "VillagerAccessor"],
+  "mixins": ["BlockItemMixin", "ChunkGeneratorMixin", "LevelChunkMixin", "MinecraftServerMixin", "VillagerAccessor"],
   "client": ["client.LanguageManagerMixin", "client.TextDisplayAccessor"],
   "injectors": {"defaultRequire": 1}
 }

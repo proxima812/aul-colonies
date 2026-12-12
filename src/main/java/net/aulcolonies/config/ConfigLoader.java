@@ -97,11 +97,36 @@ public final class ConfigLoader {
                 new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())),
                 new AulConfig.WorldGeneration(bool(worldGeneration, "glassWarehouses",
                         defaults.worldGeneration().glassWarehouses(), false)),
-                new AulConfig.Simulation(bool(simulation, "keepActiveVillagesLoaded",
-                        defaults.simulation().keepActiveVillagesLoaded(), false),
+                new AulConfig.Simulation(activation(simulation, defaults.simulation().activation()),
                         integer(simulation, "maxLoadedVillages", 1, 64, defaults.simulation().maxLoadedVillages()),
                         integer(simulation, "tickingRadiusChunks", 0, 4, defaults.simulation().tickingRadiusChunks()),
-                        integer(simulation, "maxLoadedChunks", 1, 4096, defaults.simulation().maxLoadedChunks())));
+                        integer(simulation, "maxLoadedChunks", 1, 4096, defaults.simulation().maxLoadedChunks()),
+                        rotation(simulation, defaults.simulation().rotationIntervalTicks()),
+                        bool(simulation, "preventEmptyServerPause", defaults.simulation().preventEmptyServerPause(), false)));
+    }
+
+    /** {@code activation} главнее прежнего {@code keepActiveVillagesLoaded}; неверное значение выключает удержание. */
+    private AulConfig.Simulation.Activation activation(JsonObject simulation, AulConfig.Simulation.Activation fallback) {
+        if (!simulation.has("activation")) {
+            if (!simulation.has("keepActiveVillagesLoaded")) return fallback;
+            return bool(simulation, "keepActiveVillagesLoaded", false, false)
+                    ? AulConfig.Simulation.Activation.ALWAYS : AulConfig.Simulation.Activation.OFF;
+        }
+        JsonElement value = simulation.get("activation");
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            var parsed = AulConfig.Simulation.Activation.byId(value.getAsString());
+            if (parsed.isPresent()) return parsed.get();
+        }
+        warning.accept("Поле activation должно быть off, no_players или always; используется off");
+        return AulConfig.Simulation.Activation.OFF;
+    }
+
+    private int rotation(JsonObject simulation, int fallback) {
+        int value = integer(simulation, "rotationIntervalTicks", 0, 72000, fallback);
+        if (value == 0 || value >= AulConfig.Simulation.MIN_ROTATION_TICKS) return value;
+        warning.accept("Поле rotationIntervalTicks должно быть 0 или " + AulConfig.Simulation.MIN_ROTATION_TICKS
+                + "–72000; используется " + fallback);
+        return fallback;
     }
 
     private JsonObject section(JsonObject root, String key) {

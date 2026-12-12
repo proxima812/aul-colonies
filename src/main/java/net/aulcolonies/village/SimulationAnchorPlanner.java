@@ -9,9 +9,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
 
 /**
- * Чистый выбор поселений, чьи области удерживаются загруженными без игроков. Не зависит от Minecraft:
+ * Чистый выбор поселений, чьи области удерживаются загруженными без игроков (бюджет поселений и чанков,
+ * очередь по накопленному времени симуляции). Не зависит от Minecraft:
  * интеграция передаёт проверку «область уже загружена» и применяет разницу тикетов.
  */
 public final class SimulationAnchorPlanner {
@@ -44,18 +46,29 @@ public final class SimulationAnchorPlanner {
         public Set<Anchor> anchors() { return Set.copyOf(held.values()); }
     }
 
-    /**
-     * Уже удерживаемые ACTIVE-поселения сохраняют место (без повторной проверки загрузки: их держит наш тикет).
-     * Новые кандидаты — только ACTIVE с полностью загруженной сейчас областью, старшие первыми; так тикет
-     * не заставляет генерировать новые чанки.
-     */
+    /** Прежний режим без ротации: удерживаемые сохраняют место, новые — старшие первыми. */
     public static Plan plan(Collection<Village> villages, Map<VillageId, Anchor> current, Budget budget,
                             Predicate<Anchor> areaLoaded) {
+        return plan(villages, current, budget, areaLoaded, id -> 0L, false);
+    }
+
+    /**
+     * Участвуют все поселения, кроме ABANDONED. Без ротации уже удерживаемые сохраняют место (без повторной проверки: их держит наш тикет),
+     * затем свободный бюджет получают кандидаты с безопасной областью ({@code eligible}: загружена сейчас или
+     * подтверждена на диске полностью сгенерированной) — так тикет не заставляет генерировать новые чанки.
+     * При {@code rotate} весь бюджет распределяется заново: удерживаемые и кандидаты вместе, сначала поселения
+     * с наименьшим накопленным временем симуляции ({@code served}), при равенстве старшие. Так при нехватке
+     * бюджета поселения сменяют друг друга по очереди, а когда бюджета хватает всем, набор не меняется.
+     */
+    public static Plan plan(Collection<Village> villages, Map<VillageId, Anchor> current, Budget budget,
+                            Predicate<Anchor> eligible, ToLongFunction<VillageId> served, boolean rotate) {
         Objects.requireNonNull(villages, "villages");
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(budget, "budget");
-        Objects.requireNonNull(areaLoaded, "areaLoaded");
-        var active = villages.stream().filter(village -> village.state() == VillageState.ACTIVE).sorted(PRIORITY).toList();
+        Objects.requireNonNull(eligible, "eligible");
+        Objects.requireNonNull(served, "served");
+        // DORMANT значит лишь «центр сейчас не загружен»: такое поселение можно вернуть в симуляцию по сохранённой области.
+        var candidates = villages.stream().filter(village -> village.state() != VillageState.ABANDONED).sorted(PRIORITY).toList();
         var held = new LinkedHashMap<VillageId, Anchor>();
         var used = new HashMap<Anchor, Integer>();
         int[] chunks = {0};
@@ -67,11 +80,13 @@ public final class SimulationAnchorPlanner {
             held.put(village.id(), anchor);
             return true;
         };
-        for (var village : active) if (current.containsKey(village.id())) tryHold.test(village);
-        for (var village : active) {
-            if (held.containsKey(village.id()) || current.containsKey(village.id())) continue;
+        if (!rotate) for (var village : candidates) if (current.containsKey(village.id())) tryHold.test(village);
+        var fair = Comparator.<Village>comparingLong(village -> served.applyAsLong(village.id())).thenComparing(PRIORITY);
+        for (var village : candidates.stream().sorted(fair).toList()) {
+            if (held.containsKey(village.id()) || (current.containsKey(village.id()) && !rotate)) continue;
             var anchor = Anchor.of(village);
-            if (used.containsKey(anchor) || areaLoaded.test(anchor)) tryHold.test(village);
+            // Область под нашим тикетом загружена им самим: повторная проверка не нужна.
+            if (anchor.equals(current.get(village.id())) || used.containsKey(anchor) || eligible.test(anchor)) tryHold.test(village);
         }
         var previous = new LinkedHashSet<>(current.values());
         var next = new LinkedHashSet<>(held.values());
