@@ -7,7 +7,9 @@ import net.aulcolonies.economy.PriorityTable;
 import net.aulcolonies.governance.Election;
 import net.aulcolonies.integration.fabric.VillageElections;
 import net.aulcolonies.integration.fabric.VillageGovernance;
+import net.aulcolonies.integration.fabric.VillageMembers;
 import net.aulcolonies.integration.fabric.VillageReputation;
+import net.aulcolonies.governance.Membership;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
@@ -76,6 +78,7 @@ public final class GovernanceGameTest {
             helper.assertTrue(names.size() == 4 && names.containsAll(List.of(NAMES)) && !names.contains("Eve"),
                     "The ballot is the four adults: " + names);
             helper.assertTrue(scene.command(candidate, "aul vote") == 1, "The list is shown at any time");
+            scene.member(candidate, voter);
 
             // Окно закрыто: срок только начался.
             helper.assertTrue(scene.command(voter, "aul vote Alpha") == 0 && scene.data().votes().isEmpty(), "Voting is closed on the first day");
@@ -156,6 +159,7 @@ public final class GovernanceGameTest {
                 var chosen = adults.stream().filter(villager -> !villager.getUUID().equals(incumbent)).findFirst().orElseThrow();
                 String name = chosen.getCustomName().getString();
                 scene.rewind(6);
+                scene.member(voters.toArray(ServerPlayer[]::new));
                 for (var voter : voters) helper.assertTrue(scene.command(voter, "aul vote " + name) == 1, "Vote for " + name);
                 english.take();
                 russian.take();
@@ -198,6 +202,7 @@ public final class GovernanceGameTest {
             var chosen = adults.stream().filter(villager -> !villager.getUUID().equals(incumbent)).findFirst().orElseThrow();
             String name = chosen.getCustomName().getString();
             scene.rewind(6);
+            scene.member(players.toArray(ServerPlayer[]::new));
             for (var player : players) helper.assertTrue(scene.command(player, "aul vote " + name) == 1, "Vote for " + name);
             helper.assertTrue(scene.data().votes().size() == 5, "Five votes: " + scene.data().votes());
             scene.rewind(7);
@@ -232,6 +237,8 @@ public final class GovernanceGameTest {
         scene.at(5, () -> {
             scene.evaluate();
             VillageReputation.add(winner, scene.level, village, 30, "test");
+            scene.member(winner);
+            scene.member(voters.toArray(ServerPlayer[]::new));
             helper.assertTrue(scene.command(winner, "aul candidate") == 1, "The player stands");
             scene.rewind(6);
             String name = winner.getName().getString();
@@ -467,6 +474,16 @@ public final class GovernanceGameTest {
         }
 
         Optional<UUID> vote(ServerPlayer player) { return Optional.ofNullable(data().votes().get(player.getUUID())); }
+
+        /** Игроки — члены деревни со стажем для кандидатуры (G2), как после {@code /aul village join} днём раньше. */
+        void member(ServerPlayer... players) {
+            var roster = chunk(village).getAttachedOrElse(VillageMembers.TYPE, Membership.Roster.EMPTY);
+            for (var player : players) {
+                roster = roster.with(Membership.Member.joined(player.getUUID(), player.getName().getString(), today() - Membership.CANDIDATE_DAYS));
+                player.setAttached(VillageMembers.PLAYER, village.id().value());
+            }
+            chunk(village).setAttached(VillageMembers.TYPE, roster);
+        }
 
         /** Игрок — избранный мэр деревни: как после выборов, состояние на чанке центра. */
         void elect(Village target, ServerPlayer player) {
