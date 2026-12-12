@@ -135,7 +135,9 @@ public final class VillageStates {
             uuid().fieldOf("to").forGetter(State.Transport::to),
             Codec.STRING.fieldOf("item").forGetter(State.Transport::item),
             Codec.INT.fieldOf("count").forGetter(State.Transport::count),
-            Codec.INT.fieldOf("delivered").forGetter(State.Transport::delivered)).apply(instance, State.Transport::new));
+            Codec.INT.fieldOf("delivered").forGetter(State.Transport::delivered),
+            uuid().optionalFieldOf("carrier").forGetter(State.Transport::carrier),
+            Codec.INT.optionalFieldOf("loaded", 0).forGetter(State.Transport::loaded)).apply(instance, State.Transport::new));
     static final Codec<State> STATE = RecordCodecBuilder.create(instance -> instance.group(
             uuid().fieldOf("id").forGetter(State::id),
             Codec.LONG.fieldOf("created").forGetter(State::created),
@@ -378,14 +380,31 @@ public final class VillageStates {
         return read(server).of(from.value()).map(state -> state.open(from.value())).orElse(List.of());
     }
 
-    /** Торговец доставил груз по заказу раиса: засчитывается в заказ перевозки. */
-    static void delivered(MinecraftServer server, VillageId from, VillageId to, String item, int count) {
+    /** Торговец {@code carrier} доставил груз по заказу раиса: засчитывается в заказ перевозки, отметка груза снимается. */
+    static void delivered(MinecraftServer server, VillageId from, VillageId to, String item, int count, UUID carrier) {
         var before = read(server);
-        var after = before.update(from.value(), state -> state.delivered(from.value(), to.value(), item, count));
+        var after = before.update(from.value(), state -> state.delivered(from.value(), to.value(), item, count, Optional.of(carrier)));
         write(server, before, after);
         if (!after.equals(before)) {
             ModConstants.LOGGER.info("[AUL Colonies] State transport {} -> {}: {} x{} delivered", from.value(), to.value(), item, count);
         }
+    }
+
+    /** Торговец {@code carrier} забрал груз по заказу раиса: заказ отмечается грузом в пути и не выдаётся второй раз. */
+    static void loaded(MinecraftServer server, VillageId from, VillageId to, String item, int count, UUID carrier) {
+        var before = read(server);
+        write(server, before, before.update(from.value(), state -> state.load(from.value(), to.value(), item, count, carrier)));
+    }
+
+    /** Торговец {@code carrier} вернул груз домой: заказы, которые он вёз, снова свободны. */
+    static void unloaded(MinecraftServer server, VillageId from, UUID carrier) {
+        var before = read(server);
+        write(server, before, before.update(from.value(), state -> state.unload(carrier)));
+    }
+
+    /** Заказ перевозки поселения {@code from}, груз которого везёт торговец {@code carrier}. */
+    static Optional<State.Transport> carried(MinecraftServer server, VillageId from, UUID carrier) {
+        return read(server).of(from.value()).flatMap(state -> state.carried(carrier));
     }
 
     // ---- Текст ----
