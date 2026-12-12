@@ -26,18 +26,33 @@ final class BellPost {
 
     /** Колокола у центра нет; {@code false} также, когда чанки вокруг центра не загружены и ответить нельзя. */
     static boolean missing(ServerLevel level, Village village) {
+        return loaded(level, village) && find(level, village).isEmpty();
+    }
+
+    /**
+     * Колокол у центра (B3: резиденция мэра до постройки ратуши) — первый по чанкам и порядку POI; пусто, если его нет или
+     * чанки вокруг центра не загружены.
+     */
+    static java.util.Optional<BlockPos> find(ServerLevel level, Village village) {
+        if (!loaded(level, village)) return java.util.Optional.empty();
         var center = village.center();
-        for (int chunkZ = (center.z() - REACH) >> 4; chunkZ <= (center.z() + REACH) >> 4; chunkZ++) {
-            for (int chunkX = (center.x() - REACH) >> 4; chunkX <= (center.x() + REACH) >> 4; chunkX++) {
-                if (level.getChunkSource().getChunkNow(chunkX, chunkZ) == null) return false;
-            }
-        }
         var poi = level.getPoiManager();
         for (int chunkZ = (center.z() - REACH) >> 4; chunkZ <= (center.z() + REACH) >> 4; chunkZ++) {
             for (int chunkX = (center.x() - REACH) >> 4; chunkX <= (center.x() + REACH) >> 4; chunkX++) {
                 var found = poi.getInChunk(type -> type.is(PoiTypes.MEETING), new net.minecraft.world.level.ChunkPos(chunkX, chunkZ), PoiManager.Occupancy.ANY)
-                        .anyMatch(record -> near(center.x(), center.y(), center.z(), record.getPos()));
-                if (found) return false;
+                        .map(record -> record.getPos().immutable())
+                        .filter(pos -> near(center.x(), center.y(), center.z(), pos)).findFirst();
+                if (found.isPresent()) return found;
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    private static boolean loaded(ServerLevel level, Village village) {
+        var center = village.center();
+        for (int chunkZ = (center.z() - REACH) >> 4; chunkZ <= (center.z() + REACH) >> 4; chunkZ++) {
+            for (int chunkX = (center.x() - REACH) >> 4; chunkX <= (center.x() + REACH) >> 4; chunkX++) {
+                if (level.getChunkSource().getChunkNow(chunkX, chunkZ) == null) return false;
             }
         }
         return true;
