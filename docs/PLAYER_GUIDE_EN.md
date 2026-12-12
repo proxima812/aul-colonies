@@ -116,7 +116,7 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 
 | Role | What it does | What it needs |
 | --- | --- | --- |
-| Builder | builds houses and the workshop from blueprints using warehouse materials; repairs damaged houses; lays roads to neighbouring villages | a shovel for roads |
+| Builder | builds houses, sawmills and workshops from blueprints using warehouse materials; repairs damaged houses; lays roads to neighbouring villages | a shovel for roads |
 | Crafter | makes orders with the real crafting-table recipes | materials from the warehouse |
 | Courier | feeds villagers bread, carrots, potatoes and beetroot while a bed is free | food in the warehouse |
 | Smelter | smelts orders in an ordinary furnace in the territory (glass, charcoal and more) | a furnace in the territory |
@@ -126,7 +126,14 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Shepherd | shears sheep for wool orders | shears; without them it does not shear |
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
+| Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner | a pickaxe capable of mining iron ore and torches |
+| Healer | helps injured adult villagers | golden apples from storage |
+| Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
 | Unassigned | a villager with no work yet | — |
+
+To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging.
+
+A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 
 A homeless villager, or a surplus villager from an overcrowded village, moves on their own to a place with free beds and food.
 
@@ -148,7 +155,7 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 When a village has enough beds and nothing to build, its builder lays a road to the nearest neighbouring village within 208 blocks (for example a child village or the neighbour its merchant visits), if there is no road between them yet.
 
 - A road is a one-block-wide vanilla dirt path from the edge of the village territory to the edge of the neighbour's. The builder makes it with a real shovel from the warehouse: grass and dirt become path and the shovel wears out. Sand, gravel and stone are left as they are.
-- The route avoids water, drops higher than one block, buildings, farmland and player zone banners; there are no bridges over water.
+- The builder first looks for a dry route around cliffs, buildings, farmland and banner zones. If that fails, a bridge can cross open water at a cost of one cobblestone per block. During repairs, villages with at least 64 cobblestone in storage can pave paths using unreserved stock.
 - A hole one block deep can be crossed when going around is longer: the builder fills it with a real block of dirt from the warehouse and turns it into path at once. Holes deeper than one block are avoided.
 - Without a shovel the road waits: the village orders one from its crafter or asks you for one through the warehouse market. The road also waits at a hole when the warehouse has no dirt: the village asks its quarryman (from the quarry) or you (through the warehouse market) for dirt.
 - The village re-checks a finished road every three game days (72,000 ticks; never more often than once per 24,000 ticks per road): if a tile turned back into grass or dirt, or you broke it, the builder makes it a path again. Tiles with your building, protected blocks or inside zone banners are skipped and the route is not changed; only loaded tiles are checked.
@@ -169,7 +176,6 @@ The other `/aul` commands are for server administrators.
 ## Not in 1.0 yet
 
 - Player mayor powers beyond priorities and the plan.
-- Paved roads and bridges over water: a road is only a dirt path for now.
 - Expelling a player from a village (entry ban).
 - Trading with a player through merchant caravans.
 - Barrels as warehouses.
