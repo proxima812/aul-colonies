@@ -219,6 +219,9 @@ public final class VillageRequests {
         // Воины (M3): спрос не больше оружия ближнего боя на складе и в руках воинов.
         session.citizens().weapons(village.id(), session.config().citizens().warriorsPerVillage() > 0
                 ? CombatWork.weapons(Profession.WARRIOR, stock, residents) : 0);
+        // Маг (M7): нужен, пока его взрывные зелья есть на складе (учёт по видам) или в руках мага.
+        session.citizens().mageNeeded(village.id(), PotionStyle.stocked(potions) > 0 || residents.stream().anyMatch(
+                v -> CitizenRoles.get(v).orElse(null) == Profession.MAGE && PotionStyle.INSTANCE.armed(v)));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).

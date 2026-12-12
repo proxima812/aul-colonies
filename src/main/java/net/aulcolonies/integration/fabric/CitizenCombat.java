@@ -62,6 +62,7 @@ public final class CitizenCombat {
         return switch (profession) {
             case WARRIOR -> Optional.of(MeleeStyle.INSTANCE);
             case ARCHER -> Optional.of(BowStyle.INSTANCE);
+            case MAGE -> Optional.of(PotionStyle.INSTANCE);
             default -> Optional.empty();
         };
     }

@@ -61,8 +61,7 @@ interface CitizenJob {
             case ALCHEMIST -> Optional.of(new AlchemistWork(sites));
             case SETTLER -> Optional.of(new SettlerWork(sites));
             case SCOUT -> Optional.of(new ScoutWork(sites));
-            case WARRIOR -> CitizenCombat.style(profession).map(style -> new CombatWork(sites, style));
-            case ARCHER -> CitizenCombat.style(profession).map(style -> new CombatWork(sites, style));
+            case WARRIOR, ARCHER, MAGE -> CitizenCombat.style(profession).map(style -> new CombatWork(sites, style));
             default -> Optional.empty();
         };
     }
