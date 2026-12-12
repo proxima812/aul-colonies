@@ -132,6 +132,20 @@ public final class CitizenController {
         else healerNeeded.remove(village);
     }
 
+    private final Set<VillageId> alchemistNeeded = new HashSet<>();
+
+    /** План запросов сообщает, может ли алхимик (M6) сейчас варить или ставить стойку: спрос на него. */
+    void alchemistNeeded(VillageId village, boolean needed) {
+        if (needed) alchemistNeeded.add(village);
+        else alchemistNeeded.remove(village);
+    }
+
+    /** Алхимик деревни посреди варки или установки стойки: роль не снимается, пока стойка не разгружена. */
+    private boolean alchemistBusy(VillageId village) {
+        return workers.values().stream().anyMatch(worker -> worker.village().equals(village)
+                && worker.job() instanceof AlchemistWork job && job.busy());
+    }
+
     /** Порядок UUID не зависит от порядка загрузки чанков. Первая лесозаготовка остаётся свободной. */
     private void assignWorkplaces(VillageId id, List<Villager> residents) {
         var places = orders.managed(id) ? workplaces.getOrDefault(id, Workplaces.INITIAL) : Workplaces.INITIAL;
@@ -260,6 +274,7 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0) + pickups
                         + (int) open.stream().filter(site -> site.freight.needed()).count(), worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.HEALER, healerNeeded.contains(village) ? 1 : 0, 1),
+                new WorkforcePlanner.Demand(Profession.ALCHEMIST, alchemistNeeded.contains(village) || alchemistBusy(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.KEEPER, keeperNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),

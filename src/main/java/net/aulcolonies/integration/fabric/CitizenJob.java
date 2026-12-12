@@ -46,6 +46,7 @@ interface CitizenJob {
             case MINER -> Optional.of(new MinerWork(sites));
             case GUARD -> Optional.of(new GuardWork(sites));
             case MERCHANT -> Optional.of(new MerchantWork(sites));
+            case ALCHEMIST -> Optional.of(new AlchemistWork(sites));
             case SETTLER -> Optional.of(new SettlerWork(sites));
             default -> Optional.empty();
         };
