@@ -213,7 +213,7 @@ public final class CitizenController {
      * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → курьер → плавильщик → лесоруб → фермер →
      * каменотёс → пастух (обоснование — docs/PROFESSIONS.md, «Назначение ролей по спросу»). Строитель нужен, когда у поселения
      * открыта стройка или план развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске.
-     * Курьер — когда есть кого и чем кормить ({@link #feedingNeeded}). Плавильщик (A27), каменотёс (A28) и пастух (A29) —
+     * Курьер — кормление и доставка со склада к стройке. Плавильщик (A27), каменотёс (A28) и пастух (A29) —
      * когда на доске есть заказы их профессии. В управляемом поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed})
      * лесорубы и фермеры — по объёму заказов своей профессии: без заказов спроса нет, и работник становится резервом для
      * других профессий. В неуправляемом поселении лесорубы и фермеры, как раньше, равны квотам. Одна строка — одна
@@ -238,7 +238,8 @@ public final class CitizenController {
         return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builders, worker(quotas.buildersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
                         worker(quotas.craftersPerVillage(), adults)),
-                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0), worker(quotas.couriersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0)
+                        + (int) open.stream().filter(site -> site.freight.needed()).count(), worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.HEALER, healerNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.KEEPER, keeperNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),

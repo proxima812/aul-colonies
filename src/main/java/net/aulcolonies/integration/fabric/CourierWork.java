@@ -26,7 +26,8 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 /**
- * Рабочий цикл курьера ({@code COURIER}): днём кормит жителей поселения, чтобы ванильное размножение дало нового жителя.
+ * Рабочий цикл курьера ({@code COURIER}): днём кормит жителей поселения, между кормлениями доставляет
+ * материалы к стройкам через зарегистрированные контейнеры ({@link SiteFreight}).
  * Перепись ({@link FeedingCensus}) и правило кормления ({@link FeedingRule}) выбирают поездку — пару голодных жителей
  * или одного, который дополнит уже готового, — и ровно столько еды размножения, сколько им не хватает до порога.
  *
@@ -45,7 +46,7 @@ import java.util.UUID;
  *   <li>Что не удалось отдать, возвращается на склад. Без свободной кровати еда не раздаётся.</li>
  * </ol>
  *
- * Взятое и возвращённое попадает в суточную статистику складов от имени курьера, поэтому «взято минус сдано» у курьера —
+ * Взятое и возвращённое при кормлении попадает в суточную статистику складов от имени курьера, поэтому «взято минус сдано» у курьера —
  * расход еды на кормление. Резерв курьера без живого курьера (после рестарта, смерти или смены роли) снимает любой
  * курьер поселения. Пауза — с причиной в {@link #stage()}.
  */
@@ -78,7 +79,8 @@ final class CourierWork implements CitizenJob {
     private SortedMap<String, Long> wants = new TreeMap<>();
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
-    private final WarehouseDelivery delivery = new WarehouseDelivery(CourierWork::isFood, stack -> 0);
+    private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> RoleHandover.isCargo(Profession.COURIER, stack), stack -> 0);
+    private SiteFreight freight;
     private final WalkProgress walk = new WalkProgress();
 
     CourierWork(ConstructionSites sites) {
@@ -97,6 +99,13 @@ final class CourierWork implements CitizenJob {
         if (CitizenJob.offDuty(level, villager)) return;
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
+        if (freight != null) {
+            if (!freight.tick(level, villager, village, warehouses, sites.open(village.id()))) {
+                freight = null;
+                CitizenJob.super.release(villager);
+            }
+            return;
+        }
         switch (stage) {
             case IDLE -> idle(level, villager, village, warehouses, now);
             case WAIT -> {
@@ -125,9 +134,11 @@ final class CourierWork implements CitizenJob {
             waitFor(now, "журнал складов в защитном режиме", Stage.IDLE);
             return;
         }
+        SiteFreight.unmark(villager);
         releaseStale(level);
         var census = FeedingCensus.take(level, village);
         if (census.isEmpty()) {
+            if (startFreight(level, villager, village, warehouses)) return;
             waitFor(now, "территория поселения загружена не полностью", Stage.IDLE);
             return;
         }
@@ -142,6 +153,7 @@ final class CourierWork implements CitizenJob {
         int freeBeds = Math.max(0, census.get().freeBeds() - claims.size());
         var plan = FeedingRule.plan(new FeedingRule.Input(residents, freeBeds, available(stock)));
         if (plan.batches().isEmpty()) {
+            if (startFreight(level, villager, village, warehouses)) return;
             waitFor(now, claims.isEmpty() ? plan.reason() : plan.reason() + " (других поездок курьеров: " + claims.size() + ")", Stage.IDLE);
             return;
         }
@@ -417,6 +429,8 @@ final class CourierWork implements CitizenJob {
     @Override
     public void release(Villager villager) {
         CitizenJob.super.release(villager);
+        if (freight != null) freight.release(villager);
+        freight = null;
         withdrawal.clear();
         delivery.clear();
         if (task != null) task.ledger().releaseOwner(task.owner());
@@ -430,6 +444,18 @@ final class CourierWork implements CitizenJob {
     private void unclaim() {
         if (claimed != null && task != null) claimed.remove(task.owner());
         claimed = null;
+    }
+
+    private boolean startFreight(ServerLevel level, Villager worker, Village village, WarehouseJournal journal) {
+        var open = sites.open(village.id());
+        for (var candidate : open.stream().map(site -> site.freight).filter(route -> route.waitingSince() >= 0)
+                .sorted(java.util.Comparator.comparingLong(SiteFreight::waitingSince)).toList()) {
+            if (candidate.start(level, worker, village, journal, open)) {
+                freight = candidate;
+                return true;
+            }
+        }
+        return false;
     }
 
     // --- инвентарь ---
@@ -450,6 +476,7 @@ final class CourierWork implements CitizenJob {
 
     @Override
     public String stage() {
+        if (freight != null) return freight.stage();
         var text = new StringBuilder(stage.name());
         if (batch != null) text.append(' ').append(next).append('/').append(batch.gifts().size());
         if (!reason.isEmpty()) text.append(": ").append(reason);

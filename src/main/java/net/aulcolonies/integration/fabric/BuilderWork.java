@@ -99,7 +99,7 @@ final class BuilderWork implements CitizenJob {
                 site = current;
                 if (stage != Stage.DEPOSIT) stage = Stage.BUILD;
                 // Новый строитель (или та же стройка после рестарта): резерв учитывает то, что уже у него в руках.
-                if (site.loaded(level)) site.sync(level, village, warehouses, carried(villager));
+                if (site.loaded(level)) site.sync(level, village, warehouses);
             }
         }
         switch (stage) {
@@ -225,7 +225,7 @@ final class BuilderWork implements CitizenJob {
         for (var name : remaining.keySet()) addWant(name, remaining, carried);
         if (!obtainable(level, village, warehouses, item)) {
             // Текущий блок поставить нечем: стройка ждёт, а не ходит за материалами для следующих шагов.
-            var missing = site.sync(level, village, warehouses, carried);
+            var missing = site.sync(level, village, warehouses);
             if (missing.isEmpty()) missing = new java.util.TreeMap<>(Map.of(item, (long) remaining.getOrDefault(item, 0)));
             wait(villager, now, "не хватает: " + describe(missing));
             return;
@@ -241,7 +241,7 @@ final class BuilderWork implements CitizenJob {
             stage = Stage.FETCH;
             return;
         }
-        site.sync(level, village, warehouses, carried);
+        site.sync(level, village, warehouses);
         wait(villager, now, "склад с материалами недоступен");
     }
 
@@ -264,7 +264,7 @@ final class BuilderWork implements CitizenJob {
         switch (withdrawal.tick(level, villager, village, warehouses, site, wants)) {
             case WALKING -> {}
             case TOOK -> {
-                site.sync(level, village, warehouses, carried(villager));
+                site.sync(level, village, warehouses);
                 stage = Stage.BUILD;
             }
             case NOTHING -> {

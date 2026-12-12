@@ -115,6 +115,8 @@ public final class VillageRequests {
         // Приоритеты поселения (переопределения игрока) с дневными поправками мэра (G1).
         var priorities = economy.governance().apply(village.id(), session.priorities().table(village.id()));
         var report = economy.evaluate(level, village, session.warehouses(), priorities);
+        var open = session.citizens().constructions().open(village.id());
+        for (var site : open) site.freight.refresh(level, village, session.warehouses(), open);
         session.citizens().keeperNeeded(village.id(), report.stockComplete() && report.stock().capacity().low()
                 && KeeperWork.canCompact(level, village, session.warehouses()));
         if (!report.stockComplete()) {

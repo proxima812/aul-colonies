@@ -165,7 +165,7 @@ public final class ConstructionSites {
         sites.add(site);
         unresolved.remove(village.id());
         this.journal.put(saved(site));
-        site.sync(level, village, journal, Map.of());
+        site.sync(level, village, journal);
         return new Start(true, "стройка " + site.id() + " начата: " + blueprint.id() + ", материалов " + blueprint.materials().total()
                 + (site.missing().isEmpty() ? "" : ", не хватает " + site.missing()));
     }
@@ -250,7 +250,7 @@ public final class ConstructionSites {
         sites.removeIf(other -> other.village().equals(village.id()) && !other.open());
         sites.add(site);
         this.journal.put(saved(site));
-        site.sync(level, village, journal, Map.of());
+        site.sync(level, village, journal);
         return new Start(true, "ремонт " + site.id() + " начат: " + blueprint.id() + (site.missing().isEmpty() ? "" : ", не хватает " + site.missing()));
     }
 

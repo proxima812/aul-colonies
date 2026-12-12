@@ -54,6 +54,7 @@ final class RoleHandover implements CitizenJob {
     /** Роли, груз которых житель ещё не сдал (теги {@link #TAG_PREFIX}). */
     static Set<Profession> pending(Villager villager) {
         var result = EnumSet.noneOf(Profession.class);
+        if (SiteFreight.internal(villager)) result.add(Profession.COURIER);
         for (var tag : villager.getTags()) {
             if (tag.startsWith(TAG_PREFIX)) Profession.byId(tag.substring(TAG_PREFIX.length())).ifPresent(result::add);
         }
@@ -135,6 +136,7 @@ final class RoleHandover implements CitizenJob {
     }
 
     private void finish(Villager villager) {
+        SiteFreight.unmark(villager);
         for (var tag : List.copyOf(villager.getTags())) {
             if (tag.startsWith(TAG_PREFIX)) villager.removeTag(tag);
         }

@@ -448,3 +448,7 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 ## Кладовщик и вместимость
 
 В [BuildingWareHouse.java](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingWareHouse.java) MineColonies проверка позиции контейнера, разрешение сортировки (`canSort`) и расширение стеллажей (`upgradeContainers`) разделены. В AUL Colonies адреса и доступ проверяет `WarehouseContainers`, ёмкость определяется ванильными ячейками, а кладовщик меняет только две стопки одного доступного контейнера. Порог 20% задан планом AUL Colonies. Код и ресурсы MineColonies не переносились.
+
+## Рейсы курьера
+
+В [JobDeliveryman](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/jobs/JobDeliveryman.java) выбор учитывает приоритет и расстояние, ожидание повышает приоритет пропущенной заявки, а задачи с одинаковыми точками объединяются. В AUL Colonies рейс объединяет несколько видов материалов из одного сундука, между стройками учитывается время ожидания. Все перемещения проходят через собственные складские операции. Исходники и ресурсы не переносились.

@@ -62,6 +62,7 @@ final class BuildSite implements WarehouseWithdrawal.Task {
     private final Map<UUID, Long> builders = new java.util.LinkedHashMap<>();
     /** Шаг, который сейчас делает каждый строитель: другие строители берут следующие шаги того же этапа. */
     private final Map<UUID, Integer> held = new java.util.HashMap<>();
+    final SiteFreight freight = new SiteFreight(this);
     /** Незавершённых шагов на последней сверке резерва — для спроса на строителей. */
     private int remainingSteps;
     private SortedMap<String, Long> missing = new TreeMap<>();
@@ -209,10 +210,18 @@ final class BuildSite implements WarehouseWithdrawal.Task {
     int completed(ServerLevel level) { return BuildProgress.completed(steps, step -> done(level, step)); }
 
     /**
-     * Доводит резерв задачи до {@code оставшиеся материалы − что уже несёт строитель} и сообщает экономике нехватку.
+     * Учитывает груз всех закреплённых строителей и один рейс курьера. В сундуке у стройки материал
+     * снова входит в общий остаток, поэтому после разгрузки резерв восстанавливается.
      * @return недостающее после резервирования
      */
-    SortedMap<String, Long> sync(ServerLevel level, Village village, WarehouseJournal journal, Map<String, Integer> carried) {
+    SortedMap<String, Long> sync(ServerLevel level, Village village, WarehouseJournal journal) {
+        var carried = new HashMap<String, Integer>();
+        builders.forEach((id, last) -> {
+            if (level.getGameTime() - last <= CLAIM_TIMEOUT && level.getEntity(id) instanceof Villager builder && builder.isAlive()) {
+                BuilderWork.carried(builder).forEach((item, count) -> carried.merge(item, count, Integer::sum));
+            }
+        });
+        freight.inTransit(level).forEach((item, count) -> carried.merge(item, count, Integer::sum));
         var want = new HashMap<String, Long>();
         remaining(level).forEach((item, count) -> {
             long rest = count - carried.getOrDefault(item, 0);
@@ -252,6 +261,7 @@ final class BuildSite implements WarehouseWithdrawal.Task {
         economy.submitConstruction(village, id, List.of());
         builders.clear();
         held.clear();
+        freight.clear();
     }
 
     /** Строителей на одной стройке не больше этого числа (R4); их число ограничивает и квота профессии. */

@@ -146,7 +146,9 @@ final class WarehouseWithdrawal {
             }
             if (moved > 0) {
                 TaskReservations.consume(task.ledger(), task.owner(), itemId, moved);
-                journal.statistics().withdrawn(village.id(), level.getGameTime(), CitizenRoles.get(villager).orElse(Profession.UNASSIGNED), itemId, moved);
+                if (!SiteFreight.internal(villager)) {
+                    journal.statistics().withdrawn(village.id(), level.getGameTime(), CitizenRoles.get(villager).orElse(Profession.UNASSIGNED), itemId, moved);
+                }
                 total += moved;
             }
         }

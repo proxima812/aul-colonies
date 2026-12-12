@@ -36,6 +36,7 @@ final class WarehouseDelivery {
     private final ToIntFunction<ItemStack> keep;
     private final Function<Villager, Profession> source;
     private BlockPos target;
+    private WarehouseContainers.Pair destination;
     private final WalkProgress walk = new WalkProgress();
 
     /**
@@ -82,15 +83,22 @@ final class WarehouseDelivery {
     }
 
     boolean start(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, Set<BlockPos> skip) {
+        destination = null;
         target = nearestFree(level, villager.blockPosition(), village, warehouses, skip);
         walk.start(level);
         return target != null;
     }
 
+    void start(ServerLevel level, WarehouseContainers.Pair pair) {
+        destination = pair;
+        target = pair.left();
+        walk.start(level);
+    }
+
     Result tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
         if (target == null) return Result.FAILED;
         if (CitizenJob.close(villager, target, 2.5)) {
-            var container = atDestination(level, target, village, warehouses);
+            var container = atDestination(level, target, village, warehouses, SiteFreight.internal(villager));
             if (container == null || !deposit(level, villager, village, warehouses, container)) return Result.FAILED;
             CitizenJob.look(villager, target);
             villager.swing(InteractionHand.MAIN_HAND);
@@ -107,7 +115,7 @@ final class WarehouseDelivery {
         return Result.WALKING;
     }
 
-    void clear() { target = null; }
+    void clear() { target = null; destination = null; }
 
     /** Груз сверх нормы уходит в сундук; что не влезло, остаётся у жителя. Сданное попадает в суточную статистику. */
     private boolean deposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, Container container) {
@@ -130,7 +138,9 @@ final class WarehouseDelivery {
                 else stack.grow(rest.getCount());
             }
             int count = before - inventory.getItem(slot).getCount();
-            if (count > 0) warehouses.statistics().delivered(village.id(), level.getGameTime(), source.apply(villager), item, count);
+            if (count > 0 && !SiteFreight.internal(villager)) {
+                warehouses.statistics().delivered(village.id(), level.getGameTime(), source.apply(villager), item, count);
+            }
             delivered |= count > 0;
         }
         if (delivered) {
@@ -186,9 +196,11 @@ final class WarehouseDelivery {
                 && skip.contains(pos.relative(ChestBlock.getConnectedDirection(state)));
     }
 
-    private static Container atDestination(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal) {
+    private Container atDestination(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal, boolean internal) {
         if (!journal.writable()) return null;
         var storage = WarehouseContainers.forVillage(village, journal);
+        if (destination != null) return storage.pairs().contains(destination) ? storage.open(level, destination).container() : null;
+        if (internal && storage.pairs().isEmpty()) return null;
         if (!storage.pairs().isEmpty()) {
             for (var pair : storage.pairs()) {
                 if (pair.includes(pos)) return storage.open(level, pair).container();
