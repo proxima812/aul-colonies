@@ -8,8 +8,13 @@ import java.util.Optional;
 /** Валидированный снимок настроек одной серверной сессии. */
 public record AulConfig(int schemaVersion, General general, Villages villages,
                         Citizens citizens, Feature economy, Feature construction, WorldGeneration worldGeneration,
-                        Simulation simulation) {
+                        Simulation simulation, Protection protection) {
     public static final int SCHEMA_VERSION = 1;
+
+    public AulConfig(int schemaVersion, General general, Villages villages, Citizens citizens,
+                     Feature economy, Feature construction, WorldGeneration worldGeneration, Simulation simulation) {
+        this(schemaVersion, general, villages, citizens, economy, construction, worldGeneration, simulation, Protection.defaults());
+    }
 
     public AulConfig(int schemaVersion, General general, Villages villages, Citizens citizens,
                      Feature economy, Feature construction, WorldGeneration worldGeneration) {
@@ -32,6 +37,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
         Objects.requireNonNull(construction, "construction");
         Objects.requireNonNull(worldGeneration, "worldGeneration");
         Objects.requireNonNull(simulation, "simulation");
+        Objects.requireNonNull(protection, "protection");
     }
 
     public static AulConfig defaults() {
@@ -139,6 +145,14 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
     }
 
     public record Feature(boolean enabled) {}
+
+    /**
+     * Защита территории ACTIVE-деревень (M1): при {@code explosions} взрывы не разрушают блоки территории,
+     * не ломают рамки, картины и стойки и не ранят жителей на ней.
+     */
+    public record Protection(boolean explosions) {
+        public static Protection defaults() { return new Protection(true); }
+    }
     public record WorldGeneration(boolean glassWarehouses) {}
 
     /**

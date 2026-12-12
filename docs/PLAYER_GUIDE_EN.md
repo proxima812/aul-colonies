@@ -181,7 +181,15 @@ When a village has enough beds and nothing to build, its builder lays a road to 
 - Roads are laid only through loaded terrain: stay between the villages for the road to grow.
 - Progress is shown in the bell summary: "Road to "Name" — 40%"; a finished road is shown as "done".
 
-## 12. Commands
+## 12. Explosion protection
+
+Explosions do not damage a village's territory: creepers, TNT and TNT minecarts, ghast fireballs, wither skulls, end crystals, beds and respawn anchors neither break nor set fire to blocks there, knock down item frames and paintings, break armor stands or hurt villagers. An explosion outside the edge only breaks blocks outside; the border is the territory circle, block by block.
+
+- Only a loaded village protects (its center is near players or kept loaded by the server). A distant unloaded village protects nothing.
+- Players, other mobs and animals take explosion damage as usual; wind charges work as in vanilla.
+- A server administrator can turn the protection off with the `protection.explosions` setting.
+
+## 13. Commands
 
 For players:
 - `/aul help` — command list;
