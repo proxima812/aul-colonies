@@ -126,6 +126,31 @@ public final class CitizenController {
         else healerNeeded.remove(village);
     }
 
+    /** Порядок UUID не зависит от порядка загрузки чанков. Первая лесозаготовка остаётся свободной. */
+    private void assignWorkplaces(VillageId id, List<Villager> residents) {
+        var places = orders.managed(id) ? workplaces.getOrDefault(id, Workplaces.INITIAL) : Workplaces.INITIAL;
+        int farmer = 0;
+        int logger = 0;
+        for (var v : residents.stream().sorted(java.util.Comparator.comparing(Villager::getUUID)).toList()) {
+            var worker = workers.get(v.getUUID());
+            if (worker == null || !worker.village.equals(id)) continue;
+            if (worker.job instanceof FarmerWork job) {
+                job.field(farmer < places.fields().size() ? places.fields().get(farmer) : null);
+                farmer++;
+            } else if (worker.job instanceof LumberjackWork job) {
+                int mill = (logger - 1) / 2;
+                job.mill(logger > 0 && mill < places.mills().size() ? places.mills().get(mill) : null);
+                logger++;
+            }
+        }
+    }
+
+    private final Map<VillageId, Integer> furnaces = new HashMap<>();
+
+    void furnaces(VillageId id, int count) { furnaces.put(id, count); }
+
+    int smelterQuota(int adults) { return worker(config.citizens().smeltersPerVillage(), adults); }
+
     private final Map<VillageId, Workplaces> workplaces = new HashMap<>();
 
     boolean updateWorkplaces(VillageId village, Workplaces capacity, int adults) {
@@ -211,8 +236,8 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.HEALER, healerNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
-                new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).isEmpty() ? 0 : 1,
-                        worker(quotas.smeltersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).size(),
+                        Math.min(furnaces.getOrDefault(village, 1), smelterQuota(adults))),
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK) : lumberjacks,
                         lumberjacks),
                 new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER) : farmers, farmers),
@@ -303,6 +328,7 @@ public final class CitizenController {
             updateDisplay(level, villager);
             if (!workers.containsKey(villager.getUUID())) start(level.dimension(), village.id(), villager);
         }
+        assignWorkplaces(village.id(), residents);
         removeOrphanDisplays(level, village);
     }
 

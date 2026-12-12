@@ -70,7 +70,7 @@ final class FarmerWork implements CitizenJob {
     /** Открытый заказ: культуры, урожай которых ему подходит, в порядке {@link #CROPS}. */
     private record Want(WorkOrder order, List<Crop> crops) {}
 
-    private enum Stage { SEARCH, WALK_TO_FIELD, WORK, WALK_TO_CHEST, TILL, TOOL }
+    private enum Stage { SEARCH, WALK_TO_FIELD, WORK, WALK_TO_CHEST, TILL, TOOL, SEED }
 
     private final WorkOrderSource orders;
     private Stage stage = Stage.SEARCH;
@@ -90,7 +90,16 @@ final class FarmerWork implements CitizenJob {
     private final ConstructionSites sites;
     /** Мотыга для новых грядок (2026-12-09); без неё фермер только собирает и засевает готовые грядки. */
     private final ToolSupply hoe = new ToolSupply(ToolSupply.Kind.HOE);
+    private final JobSupply seeds = new JobSupply();
+    private long seedRetryAt;
     private long hoeRetryAt;
+    private BlockPos field;
+
+    void field(BlockPos center) { field = center; }
+
+    private BlockPos origin(ServerLevel level, Villager villager) {
+        return field != null && level.isLoaded(field) ? field : villager.blockPosition();
+    }
 
     FarmerWork(ConstructionSites sites, WorkOrderSource orders) {
         this.sites = sites;
@@ -113,7 +122,11 @@ final class FarmerWork implements CitizenJob {
             case WALK_TO_FIELD -> walkToField(level, villager);
             case WORK -> work(level, villager, village);
             case WALK_TO_CHEST -> walkToChest(level, villager, village, warehouses);
-            case TILL -> till(level, villager);
+            case TILL -> till(level, villager, village);
+            case SEED -> {
+                seeds.tick(level, villager, village, warehouses);
+                if (!seeds.walking()) next();
+            }
             case TOOL -> { if (hoe.tick(level, villager, village, warehouses) != ToolSupply.Result.WALKING) next(); }
         }
     }
@@ -148,6 +161,7 @@ final class FarmerWork implements CitizenJob {
     public void release(Villager villager) {
         CitizenJob.super.release(villager);
         hoe.release();
+        seeds.release();
     }
 
     private void walkToField(ServerLevel level, Villager villager) {
@@ -194,7 +208,21 @@ final class FarmerWork implements CitizenJob {
      * Поле растёт от ванильных полей деревни; зоны знамён «Не рубить» не трогаются. Мотыга изнашивается за каждую грядку.
      */
     private boolean startTilling(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
-        if (wanted == null || wanted.isEmpty() || !hasWantedSeed(villager)) return false;
+        if (wanted == null || wanted.isEmpty()) return false;
+        if (!hasWantedSeed(villager)) {
+            long now = level.getGameTime();
+            if (sites == null || now < seedRetryAt) return false;
+            seedRetryAt = now + 1200;
+            if (ZoneBanners.of(level, village).stream().noneMatch(z -> ZoneBanners.field(level, z))) return false;
+            var tried = new java.util.HashSet<Item>();
+            for (var want : wanted) for (var crop : want.crops()) {
+                if (tried.add(crop.seed()) && seeds.start(level, villager, village, warehouses, sites, crop.seed(), 1)) {
+                    stage = Stage.SEED;
+                    return true;
+                }
+            }
+            return false;
+        }
         if (hoe.held(villager).isEmpty()) {
             if (sites != null && sites.economy() != null && level.getGameTime() >= hoeRetryAt) {
                 hoeRetryAt = level.getGameTime() + 1200;
@@ -230,7 +258,7 @@ final class FarmerWork implements CitizenJob {
 
     /** Ближайшая земля рядом с грядкой, с водой в 4 блоках, свободная сверху, на территории и вне зон «Не рубить». */
     private BlockPos tillable(ServerLevel level, Villager villager, Village village) {
-        var origin = villager.blockPosition();
+        var origin = origin(level, villager);
         var zones = ZoneBanners.of(level, village);
         BlockPos best = null;
         long bestDistance = Long.MAX_VALUE;
@@ -244,7 +272,7 @@ final class FarmerWork implements CitizenJob {
                     long distance = (long) dx * dx + (long) dz * dz + (long) dy * dy;
                     if (distance >= bestDistance) continue;
                     cursor.set(x, origin.getY() + dy, z);
-                    if (blacklist.containsKey(cursor) || !canTill(level, cursor)) continue;
+                    if (blacklist.containsKey(cursor) || !canTill(level, cursor, zones)) continue;
                     best = cursor.immutable();
                     bestDistance = distance;
                 }
@@ -254,7 +282,8 @@ final class FarmerWork implements CitizenJob {
     }
 
     /** {@code ground} — блок, который станет грядкой: трава или земля, сверху воздух, рядом грядка, в 4 блоках вода. */
-    private static boolean canTill(ServerLevel level, BlockPos ground) {
+    private static boolean canTill(ServerLevel level, BlockPos ground, List<net.aulcolonies.village.Zone> zones) {
+        if (!level.isLoaded(ground) || net.aulcolonies.village.Zone.noCut(zones, ground.getX(), ground.getZ())) return false;
         var state = level.getBlockState(ground);
         if (!(state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT)) || !level.getBlockState(ground.above()).isAir()) return false;
         if (ProtectedBlocks.isProtected(level, ground)) return false;
@@ -262,7 +291,11 @@ final class FarmerWork implements CitizenJob {
         for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
             var next = ground.relative(direction);
             // Соседний чанк может быть не загружен: читать его нельзя (иначе синхронная загрузка).
-            if (level.isLoaded(next) && level.getBlockState(next).is(Blocks.FARMLAND)) nextToField = true;
+            if (!level.isLoaded(next)) continue;
+            if (level.getBlockState(next).is(Blocks.FARMLAND)) nextToField = true;
+            // Игрок может указать начало отдельного поля у открытой воды знаменем «Поле».
+            if (level.getBlockState(next).is(Blocks.WATER) && zones.stream().anyMatch(zone ->
+                    zone.covers(ground.getX(), ground.getZ()) && ZoneBanners.field(level, zone))) return true;
         }
         if (!nextToField) return false;
         for (var pos : BlockPos.betweenClosed(ground.offset(-4, 0, -4), ground.offset(4, 1, 4))) {
@@ -272,8 +305,8 @@ final class FarmerWork implements CitizenJob {
     }
 
     /** Подходит к земле и вспахивает её мотыгой: ванильная грядка; дальше обычный поиск засеет её. */
-    private void till(ServerLevel level, Villager villager) {
-        if (target == null || !canTill(level, target) || hoe.held(villager).isEmpty()) { next(); return; }
+    private void till(ServerLevel level, Villager villager, Village village) {
+        if (target == null || !canTill(level, target, ZoneBanners.of(level, village)) || hoe.held(villager).isEmpty()) { next(); return; }
         var above = target.above();
         if (!CitizenJob.close(villager, above, 1.5)) {
             if (++timer > WALK_TIMEOUT) { giveUp(level, target); return; }
@@ -388,7 +421,7 @@ final class FarmerWork implements CitizenJob {
     // --- поле ---
 
     private BlockPos findPlot(ServerLevel level, Villager villager, Village village) {
-        var origin = villager.blockPosition();
+        var origin = origin(level, villager);
         BlockPos best = null;
         long bestDistance = Long.MAX_VALUE;
         var cursor = new BlockPos.MutableBlockPos();
@@ -411,8 +444,8 @@ final class FarmerWork implements CitizenJob {
     }
 
     /** Растущие культуры по видам в той же области, где фермер ищет грядки: урожай, который уже идёт по заказам. */
-    private static Map<Crop, Integer> growing(ServerLevel level, Villager villager, Village village) {
-        var origin = villager.blockPosition();
+    private Map<Crop, Integer> growing(ServerLevel level, Villager villager, Village village) {
+        var origin = origin(level, villager);
         var result = new HashMap<Crop, Integer>();
         var cursor = new BlockPos.MutableBlockPos();
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {

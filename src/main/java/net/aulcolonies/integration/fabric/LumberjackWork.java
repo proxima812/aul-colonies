@@ -144,7 +144,7 @@ final class LumberjackWork implements CitizenJob {
             else if (open.isEmpty()) idle = "груз покрывает заказы, сдать некуда";
             species = open.stream().<Predicate<String>>map(order -> id -> order.item().matches(id, VillageEconomy.CATALOG)).toList();
         }
-        var tree = mayHarvest && !species.isEmpty() ? findTree(level, villager.blockPosition(), village, species) : null;
+        var tree = mayHarvest && !species.isEmpty() ? findTree(level, mill != null && level.isLoaded(mill) ? mill : villager.blockPosition(), village, species) : null;
         if (tree != null) { target = tree; walk.start(level); stage = Stage.WALK_TO_TREE; return; }
         // Рядом деревьев нет: раз в FOREST_COOLDOWN тиков — дальний поиск по всей территории и 24 блокам вокруг (A33).
         if (mayHarvest && !species.isEmpty() && now >= forestRetryAt && !delivery.needed(villager, 1)) {
@@ -301,6 +301,10 @@ final class LumberjackWork implements CitizenJob {
     }
 
     private static String itemId(Item item) { return BuiltInRegistries.ITEM.getKey(item).toString(); }
+
+    private BlockPos mill;
+
+    void mill(BlockPos bench) { mill = bench; }
 
     // --- деревья ---
 

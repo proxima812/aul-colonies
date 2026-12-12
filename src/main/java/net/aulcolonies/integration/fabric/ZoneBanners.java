@@ -28,6 +28,21 @@ public final class ZoneBanners {
 
     private ZoneBanners() {}
 
+    /** «Не строить» само по себе не разрешает закладку нового поля. */
+    static boolean field(ServerLevel level, Zone zone) {
+        if (zone.kind() != Zone.Kind.NO_BUILD) return false;
+        var chunk = level.getChunkSource().getChunkNow(zone.x() >> 4, zone.z() >> 4);
+        if (chunk == null) return false;
+        for (var entity : chunk.getBlockEntities().values()) {
+            if (!(entity instanceof BannerBlockEntity banner) || banner.getCustomName() == null) continue;
+            var pos = banner.getBlockPos();
+            if (pos.getX() != zone.x() || pos.getZ() != zone.z()) continue;
+            var name = banner.getCustomName().getString().strip();
+            if (name.equalsIgnoreCase("поле") || name.equalsIgnoreCase("field")) return true;
+        }
+        return false;
+    }
+
     /** Сбрасывает кэш при остановке сервера, чтобы зоны одного мира не попали в другой. */
     public static void register() {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> CACHE.clear());

@@ -82,7 +82,7 @@ public final class VillageDevelopment {
         session.citizens().housed(village.id(), decision == HousingRule.Decision.ENOUGH_BEDS);
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         // Мастерская (A31): печи нет, а плану понадобилась бы плавка; строится, когда кроватей хватает.
-        boolean workshop = loaded && economy.requests().workshopNeeded(village.id());
+        boolean workshop = loaded && open.isEmpty() && economy.requests().workshopNeeded(village.id());
         boolean sawmill = loaded && session.citizens().updateWorkplaces(village.id(), Workplaces.survey(level, village),
                 (int) residents.stream().filter(v -> !CitizenController.isNitwit(v) && !VillageMigration.migrating(v)).count())
                 && open.isEmpty() && !workshop;

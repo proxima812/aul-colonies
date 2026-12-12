@@ -136,7 +136,9 @@ public final class VillageRequests {
                 session.citizens().constructions().roads()));
         var aged = aging(village.id()).apply(requests, now);
         // Рецепты печи — только если на территории есть печь (A31); иначе плавка недоступна, и план её не заказывает.
-        boolean furnace = SmelterWork.anyFurnace(level, village);
+        int furnaces = SmelterWork.furnaceCount(level, village);
+        boolean furnace = furnaces > 0;
+        session.citizens().furnaces(village.id(), furnaces);
         var recipes = furnace ? economy.recipes() : RecipeBook.only(economy.recipes(), Recipe.Station.CRAFTING);
         var settings = new RequestPlanner.Settings(recipes, ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
                 Profession.SMELTER, unavailable.keySet());
@@ -155,6 +157,12 @@ public final class VillageRequests {
             var full = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
                     Profession.SMELTER, unavailable.keySet());
             workshop = RequestPlanner.plan(aged.requests(), stock, report.ledger(), full).requests().stream().anyMatch(VillageRequests::smelts);
+        }
+        if (furnace && furnaces < session.config().citizens().smeltersPerVillage()) {
+            int adults = (int) CitizenController.residents(level, village).stream()
+                    .filter(v -> !CitizenController.isNitwit(v) && !VillageMigration.migrating(v)).count();
+            long orders = plan.orders().stream().filter(order -> order.profession() == Profession.SMELTER).count();
+            workshop = Math.min(orders, session.citizens().smelterQuota(adults)) > furnaces;
         }
         if (workshop) workshops.add(village.id());
         else workshops.remove(village.id());
