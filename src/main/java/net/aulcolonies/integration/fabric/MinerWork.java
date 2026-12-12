@@ -1,7 +1,6 @@
 package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.construction.MinePlanner;
-import net.aulcolonies.construction.PlotPlanner;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.Zone;
 import net.aulcolonies.warehouse.WarehouseJournal;
@@ -157,14 +156,14 @@ final class MinerWork implements CitizenJob {
 
     /**
      * Запреты для входа: куски структур, склады, контейнеры, защищённые блоки и зоны знамён ({@link VillagePlots#survey}),
-     * открытые стройки и начатый карьер.
+     * открытые стройки и все карьеры на территории (R10: их может быть несколько).
      */
     static Optional<MinePlanner.Shaft> select(ServerLevel level, Village village, WarehouseJournal warehouses, ConstructionSites sites) {
         var center = village.center();
-        var forbidden = new ArrayList<>(VillagePlots.survey(level, center.x(), center.z(), village.radius(), warehouses)
+        int radius = village.radius();
+        var forbidden = new ArrayList<>(VillagePlots.survey(level, center.x(), center.z(), radius, warehouses)
                 .with(sites.openAreas(level.dimension().identifier().toString())).forbidden());
-        QuarryWork.current(level, village).ifPresent(pit -> forbidden.add(new PlotPlanner.Area(PlotPlanner.Kind.ZONE,
-                pit.x(), level.getMinY(), pit.z(), pit.x() + pit.size() - 1, level.getMaxY(), pit.z() + pit.size() - 1)));
+        forbidden.addAll(QuarryWork.areas(level, center.x() - radius, center.z() - radius, center.x() + radius, center.z() + radius));
         return MinePlanner.select(center.x(), center.z(), village.radius(), ground(level), forbidden);
     }
 

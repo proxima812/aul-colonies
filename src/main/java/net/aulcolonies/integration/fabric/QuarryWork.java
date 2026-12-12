@@ -2,6 +2,7 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.construction.MinePlanner;
+import net.aulcolonies.construction.PlotPlanner;
 import net.aulcolonies.construction.QuarryPit;
 import net.aulcolonies.economy.ItemSpec;
 import net.aulcolonies.economy.WorkOrderSource;
@@ -38,9 +39,12 @@ import java.util.Set;
  * по таблице лута (камень — булыжник), добытое сдаётся на склад. Без заказов (или в неуправляемом поселении) каменотёс не копает.
  *
  * <p>Место карьера — ровная (перепад верха не больше блока) естественная земля {@link #SIZE}×{@link #SIZE} в кольце
- * вокруг ядра поселения, в загруженных чанках, без жидкостей рядом, вне открытых строек; выбирается при первой нужде и
- * хранится в памяти сессии. Колонка, у которой рядом с выемкой оказалась вода или лава, дальше не копается: карьер не
- * затапливается. Блоки с block entity, отмеченные как постройка, неразрушимые и не природные не трогаются.
+ * вокруг ядра поселения, в загруженных чанках, без жидкостей рядом, вне открытых строек, зон знамён и других карьеров
+ * (с зазором {@link #GAP}). Первый карьер выбирает сам каменотёс при первой нужде, следующие открывает план развития
+ * (R10, {@link #open}). У поселения может быть несколько карьеров: каждому — своё место каменотёса, номер места задаёт
+ * {@link CitizenController} по порядку UUID ({@link #place(int)}). Колонка, у которой рядом с выемкой оказалась вода
+ * или лава, дальше не копается: карьер не затапливается. Блоки с block entity, отмеченные как постройка, неразрушимые
+ * и не природные не трогаются.
  * При {@code mob_griefing=false} работа стоит. Работает днём. Серверный поток.
  */
 final class QuarryWork implements CitizenJob {
@@ -56,6 +60,8 @@ final class QuarryWork implements CitizenJob {
     /** Насколько дальше территории может лежать карьер. */
     private static final int OUTER_MARGIN = 16;
     private static final int SITE_STEP = 4;
+    /** Зазор между карьером и другими карьерами, стройками и зонами (R10). */
+    static final int GAP = 2;
     /** Природные блоки, которые снимает каменотёс; остальное (постройки, дороги, руды тоже — да) решает {@link #natural}. */
     private static final Set<Block> GROUND = Set.of(Blocks.GRASS_BLOCK, Blocks.DIRT, Blocks.COARSE_DIRT, Blocks.PODZOL, Blocks.ROOTED_DIRT,
             Blocks.MYCELIUM, Blocks.STONE, Blocks.GRANITE, Blocks.DIORITE, Blocks.ANDESITE, Blocks.DEEPSLATE, Blocks.TUFF, Blocks.CALCITE,
@@ -74,10 +80,18 @@ final class QuarryWork implements CitizenJob {
             // Земля для засыпки ям дороги: блок земли и то, что даёт землю (трава, подзол, мицелий); каменистая земля — свой предмет.
             "minecraft:dirt", Set.of(Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.PODZOL, Blocks.MYCELIUM));
 
-    /** Карьеры поселений: место выбирается один раз за сессию. */
-    private static final Map<VillageId, QuarryPit> SITES = new HashMap<>();
+    /** Карьеры поселений в порядке открытия (R10): кэш меток мира, обновляется обходом мест ({@link #quarries}). */
+    private static final Map<VillageId, List<QuarryPit>> SITES = new HashMap<>();
     /** Колонки, которые нельзя копать дальше (вода или лава рядом): поселение → упакованные x/z. */
     private static final Map<VillageId, Set<Long>> BLOCKED = new HashMap<>();
+
+    /** Сбрасывает кэши при остановке сервера, чтобы карьеры одного мира не попали в другой. */
+    static void register() {
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            SITES.clear();
+            BLOCKED.clear();
+        });
+    }
 
     private enum Stage { SEARCH, TOOL, WALK, DIG, DEPOSIT, WAIT }
 
@@ -89,6 +103,10 @@ final class QuarryWork implements CitizenJob {
     private int timer;
     private BlockPos target;
     private final Set<Item> dug = new HashSet<>();
+    /** Номер места каменотёса (R10): индекс карьера поселения в порядке открытия. */
+    private int place;
+    /** Последний обход выемки упёрся в незагруженный чанк: карьер не выработан, а недоступен. */
+    private boolean unloaded;
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> dug.contains(stack.getItem()), stack -> 0);
     private final WalkProgress walk = new WalkProgress();
@@ -151,7 +169,17 @@ final class QuarryWork implements CitizenJob {
             for (var order : open) orders.unavailable(village.id(), order.item(), ToolSupply.Kind.PICKAXE.missing, now);
             return;
         }
-        var pit = site(level, village);
+        var pits = pits(level, village);
+        if (place > 0 && place >= pits.size()) {
+            // Свободного карьера для этого места нет: план развития откроет его или планировщик снимет лишнюю роль.
+            waitFor(now, "нет свободного карьера", Stage.SEARCH);
+            return;
+        }
+        if (pits.isEmpty() && !markersLoaded(level, village)) {
+            waitFor(now, "метки карьеров ещё не загружены", Stage.SEARCH);
+            return;
+        }
+        var pit = place < pits.size() ? pits.get(place) : first(level, village);
         if (pit == null) {
             for (var order : open) orders.unavailable(village.id(), order.item(), "нет места для карьера", now);
             waitFor(now, "нет места для карьера", Stage.SEARCH);
@@ -171,9 +199,13 @@ final class QuarryWork implements CitizenJob {
             return;
         }
         var next = next(level, village, pit);
+        if (next == null && unloaded) {
+            waitFor(now, "карьер в незагруженных чанках", Stage.SEARCH);
+            return;
+        }
         if (next == null) {
-            // Карьер выработан: метка снимается, через игровой день (отметка «не добыть») будет выбран новый.
-            unmark(level, village);
+            // Карьер выработан: его метка снимается, через игровой день (отметка «не добыть») будет выбран новый.
+            unmark(level, village, pit);
             for (var order : open) orders.unavailable(village.id(), order.item(), "карьер выработан", now);
             if (delivery.needed(villager, 1) && startDeposit(level, villager, village, warehouses)) return;
             reason = "карьер выработан";
@@ -187,6 +219,7 @@ final class QuarryWork implements CitizenJob {
 
     /** Следующий блок карьера: слои сверху вниз, в слое — колонки по порядку, в колонке — сверху. */
     private BlockPos next(ServerLevel level, Village village, QuarryPit pit) {
+        unloaded = false;
         var blocked = BLOCKED.computeIfAbsent(village.id(), ignored -> new HashSet<>());
         var cursor = new BlockPos.MutableBlockPos();
         for (int k = 0; k < pit.depth(); k++) {
@@ -195,7 +228,7 @@ final class QuarryWork implements CitizenJob {
                 if (blocked.contains(key)) continue;
                 for (int y = pit.top(); y >= column.floor(); y--) {
                     cursor.set(column.x(), y, column.z());
-                    if (!level.isLoaded(cursor)) return null;
+                    if (!level.isLoaded(cursor)) { unloaded = true; return null; }
                     var state = level.getBlockState(cursor);
                     if (state.isAir()) continue;
                     var pos = cursor.immutable();
@@ -286,26 +319,59 @@ final class QuarryWork implements CitizenJob {
     // --- место карьера ---
 
     /**
-     * Карьер поселения: из памяти, иначе по метке в мире, иначе новое место с меткой. Метка — невидимая сущность
-     * {@code minecraft:marker} в северо-западном углу над карьером с тегами поселения и высоты верха: она хранится вместе
-     * с чанком, поэтому начатый карьер переживает рестарт без новой схемы сохранения (A32).
+     * Карьеры поселения в порядке открытия: из памяти, иначе по меткам в мире. Метка — невидимая сущность
+     * {@code minecraft:marker} в северо-западном углу над карьером с тегами поселения, высоты верха и игрового времени
+     * открытия: она хранится вместе с чанком, поэтому начатые карьеры переживают рестарт без новой схемы сохранения (A32).
      */
-    private static QuarryPit site(ServerLevel level, Village village) {
-        var pit = SITES.get(village.id());
-        if (pit != null) return pit;
-        pit = marked(level, village).orElse(null);
-        if (pit == null) {
-            pit = select(level, village).orElse(null);
-            if (pit == null) return null;
-            mark(level, village, pit);
+    private static List<QuarryPit> pits(ServerLevel level, Village village) {
+        var pits = SITES.get(village.id());
+        return pits != null ? pits : quarries(level, village);
+    }
+
+    /** Перечитывает метки карьеров поселения и обновляет кэш; вызывается обходом мест ({@link Workplaces#survey}). */
+    static List<QuarryPit> quarries(ServerLevel level, Village village) {
+        var pits = marked(level, village);
+        SITES.put(village.id(), pits);
+        return pits;
+    }
+
+    /** Первый карьер поселения выбирает каменотёс сам, как до R10; перед выбором метки перечитываются из мира. */
+    private QuarryPit first(ServerLevel level, Village village) {
+        var pits = quarries(level, village);
+        if (!pits.isEmpty()) return pits.get(0);
+        return open(level, village, sites.openAreas(level.dimension().identifier().toString())).orElse(null);
+    }
+
+    /**
+     * Сущности загружены во всех чанках области меток, где загружены блоки. После рестарта блоки появляются раньше
+     * сущностей: без этой проверки метка начатого карьера не видна, и каменотёс открыл бы второй карьер рядом.
+     */
+    private static boolean markersLoaded(ServerLevel level, Village village) {
+        var center = village.center();
+        long reach = (long) village.radius() + OUTER_MARGIN + SIZE;
+        for (long chunkX = (center.x() - reach) >> 4; chunkX <= (center.x() + reach) >> 4; chunkX++) {
+            for (long chunkZ = (center.z() - reach) >> 4; chunkZ <= (center.z() + reach) >> 4; chunkZ++) {
+                if (level.getChunkSource().getChunkNow((int) chunkX, (int) chunkZ) == null) continue;
+                if (!level.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong((int) chunkX, (int) chunkZ))) return false;
+            }
         }
-        SITES.put(village.id(), pit);
+        return true;
+    }
+
+    /**
+     * Открывает карьер поселения: новое место вне имеющихся карьеров, открытых строек ({@code forbidden}) и зон знамён,
+     * с меткой в мире. Пусто — подходящего места нет. Следующие карьеры (R10) открывает план развития.
+     */
+    static Optional<QuarryPit> open(ServerLevel level, Village village, List<PlotPlanner.Area> forbidden) {
+        var pit = select(level, village, forbidden);
+        pit.ifPresent(found -> mark(level, village, found));
         return pit;
     }
 
     static final String MARKER_TAG = "aul_colonies.quarry";
     private static final String VILLAGE_TAG = MARKER_TAG + ".village.";
     private static final String TOP_TAG = MARKER_TAG + ".top.";
+    private static final String OPENED_TAG = MARKER_TAG + ".opened.";
 
     private static List<net.minecraft.world.entity.Marker> markers(ServerLevel level, Village village) {
         var center = village.center();
@@ -316,29 +382,38 @@ final class QuarryWork implements CitizenJob {
         return level.getEntities(net.minecraft.world.entity.EntityType.MARKER, box, marker -> marker.getTags().contains(villageTag));
     }
 
-    /** Карьер по метке поселения (первая по UUID метки, если их несколько). */
-    private static Optional<QuarryPit> marked(ServerLevel level, Village village) {
-        var found = markers(level, village).stream().sorted(java.util.Comparator.comparing(net.minecraft.world.entity.Entity::getUUID)).toList();
-        for (var marker : found) {
+    /**
+     * Карьеры по меткам поселения: по времени открытия, затем по UUID метки (у меток до R10 времени нет — они первые).
+     * Новый карьер встаёт в конец списка, поэтому номера мест уже работающих каменотёсов не меняются. Метки с одним углом
+     * считаются одним карьером; метки в незагруженных чанках не видны до загрузки.
+     */
+    private static List<QuarryPit> marked(ServerLevel level, Village village) {
+        record Found(long opened, java.util.UUID id, QuarryPit pit) {}
+        var found = new java.util.ArrayList<Found>();
+        for (var marker : markers(level, village)) {
+            Integer top = null;
+            long opened = 0;
             for (var tag : marker.getTags()) {
-                if (!tag.startsWith(TOP_TAG)) continue;
                 try {
-                    int top = Integer.parseInt(tag.substring(TOP_TAG.length()));
-                    var pos = marker.blockPosition();
-                    return Optional.of(new QuarryPit(pos.getX(), pos.getZ(), top, SIZE, DEPTH));
+                    if (tag.startsWith(TOP_TAG)) top = Integer.parseInt(tag.substring(TOP_TAG.length()));
+                    else if (tag.startsWith(OPENED_TAG)) opened = Long.parseLong(tag.substring(OPENED_TAG.length()));
                 } catch (IllegalArgumentException ignored) {
-                    // Испорченная метка: пропускаем, место выберется заново.
+                    // Испорченный тег: метка без верха пропускается, без времени — считается старой.
                 }
             }
+            if (top == null) continue;
+            var pos = marker.blockPosition();
+            found.add(new Found(opened, marker.getUUID(), new QuarryPit(pos.getX(), pos.getZ(), top, SIZE, DEPTH)));
         }
-        return Optional.empty();
+        found.sort(java.util.Comparator.comparingLong(Found::opened).thenComparing(Found::id));
+        var result = new java.util.ArrayList<QuarryPit>();
+        for (var entry : found) {
+            if (result.stream().noneMatch(pit -> same(pit, entry.pit()))) result.add(entry.pit());
+        }
+        return List.copyOf(result);
     }
 
-    /** Начатый карьер поселения (из памяти или по метке) без выбора нового места: запрет для входа шахты (J1). */
-    static Optional<QuarryPit> current(ServerLevel level, Village village) {
-        var pit = SITES.get(village.id());
-        return pit != null ? Optional.of(pit) : marked(level, village);
-    }
+    private static boolean same(QuarryPit a, QuarryPit b) { return a.x() == b.x() && a.z() == b.z(); }
 
     private static void mark(ServerLevel level, Village village, QuarryPit pit) {
         var marker = net.minecraft.world.entity.EntityType.MARKER.create(level, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
@@ -347,22 +422,50 @@ final class QuarryWork implements CitizenJob {
         marker.addTag(MARKER_TAG);
         marker.addTag(VILLAGE_TAG + village.id().value());
         marker.addTag(TOP_TAG + pit.top());
+        marker.addTag(OPENED_TAG + level.getGameTime());
         level.addFreshEntity(marker);
+        var pits = new java.util.ArrayList<>(pits(level, village));
+        if (pits.stream().noneMatch(other -> same(other, pit))) pits.add(pit);
+        SITES.put(village.id(), List.copyOf(pits));
     }
 
-    private static void unmark(ServerLevel level, Village village) {
-        markers(level, village).forEach(net.minecraft.world.entity.Entity::discard);
-        SITES.remove(village.id());
-        BLOCKED.remove(village.id());
+    /** Снимает метку выработанного карьера; остальные карьеры поселения остаются. */
+    private static void unmark(ServerLevel level, Village village, QuarryPit pit) {
+        for (var marker : markers(level, village)) {
+            var pos = marker.blockPosition();
+            if (pos.getX() == pit.x() && pos.getZ() == pit.z()) marker.discard();
+        }
+        var pits = new java.util.ArrayList<>(pits(level, village));
+        pits.removeIf(other -> same(other, pit));
+        SITES.put(village.id(), List.copyOf(pits));
+        var blocked = BLOCKED.get(village.id());
+        if (blocked != null) blocked.removeIf(key -> pit.contains(BlockPos.getX(key), BlockPos.getZ(key)));
+    }
+
+    /**
+     * Площади карьеров любых поселений, задевающие прямоугольник, с зазором {@link #GAP}: запреты выбора участка
+     * стройки (дом не ляжет на котлован) и выбора нового карьера (R10).
+     */
+    static List<PlotPlanner.Area> areas(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
+        var box = new net.minecraft.world.phys.AABB(minX - SIZE - GAP, level.getMinY(), minZ - SIZE - GAP, maxX + GAP + 1,
+                level.getMaxY(), maxZ + GAP + 1);
+        var areas = new java.util.ArrayList<PlotPlanner.Area>();
+        for (var marker : level.getEntities(net.minecraft.world.entity.EntityType.MARKER, box, m -> m.getTags().contains(MARKER_TAG))) {
+            var pos = marker.blockPosition();
+            areas.add(new PlotPlanner.Area(PlotPlanner.Kind.ZONE, pos.getX() - GAP, level.getMinY(), pos.getZ() - GAP,
+                    pos.getX() + SIZE - 1 + GAP, level.getMaxY(), pos.getZ() + SIZE - 1 + GAP));
+        }
+        return areas;
     }
 
     /**
      * Место карьера: квадрат {@link #SIZE}×{@link #SIZE} в кольце от {@link #INNER} радиуса до радиуса плюс
      * {@link #OUTER_MARGIN}, все колонки загружены, верх — природная земля, перепад верха не больше блока, жидкостей нет
-     * на верхних двух уровнях и вокруг, нет открытых строек и лестницы шахтёра. Из подходящих — ближайший к центру, при равенстве — по
-     * координатам.
+     * на верхних двух уровнях и вокруг. Квадрат с зазором {@link #GAP} не задевает зоны знамён, другие карьеры и
+     * {@code forbidden} (открытые стройки), с отступом в блок — лестницу шахтёра (J1). Из подходящих — ближайший к центру,
+     * при равенстве — по координатам.
      */
-    static Optional<QuarryPit> select(ServerLevel level, Village village) {
+    static Optional<QuarryPit> select(ServerLevel level, Village village, List<PlotPlanner.Area> forbidden) {
         var center = village.center();
         int radius = village.radius();
         long inner = Math.round(radius * INNER);
@@ -371,14 +474,19 @@ final class QuarryWork implements CitizenJob {
         long bestDistance = Long.MAX_VALUE;
         // Зоны знамён игрока (P4) — не копать.
         var zones = ZoneBanners.of(level, village);
+        int fromX = (int) (center.x() - outer), toX = (int) (center.x() + outer);
+        int fromZ = (int) (center.z() - outer), toZ = (int) (center.z() + outer);
+        var taken = new java.util.ArrayList<>(forbidden);
+        taken.addAll(areas(level, fromX, fromZ, toX, toZ));
         // Лестница шахтёра (J1) с отступом в блок: карьер её не подрезает.
         var mine = MinerWork.marked(level, village).orElse(null);
-        for (int x = (int) (center.x() - outer); x <= center.x() + outer - SIZE; x += SITE_STEP) {
-            for (int z = (int) (center.z() - outer); z <= center.z() + outer - SIZE; z += SITE_STEP) {
+        for (int x = fromX; x <= toX - SIZE; x += SITE_STEP) {
+            for (int z = fromZ; z <= toZ - SIZE; z += SITE_STEP) {
                 long cx = x + SIZE / 2 - center.x(), cz = z + SIZE / 2 - center.z();
                 long distance = cx * cx + cz * cz;
                 if (distance < inner * inner || distance > outer * outer || distance >= bestDistance) continue;
-                if (Zone.blocksWork(zones, x - 1, z - 1, x + SIZE, z + SIZE)) continue;
+                if (Zone.blocksWork(zones, x - GAP, z - GAP, x + SIZE - 1 + GAP, z + SIZE - 1 + GAP)) continue;
+                if (overlaps(taken, x, z)) continue;
                 if (mine != null && mine.x() <= x + SIZE && mine.x() + MinePlanner.SIZE >= x
                         && mine.z() <= z + SIZE && mine.z() + MinePlanner.SIZE >= z) continue;
                 var pit = site(level, x, z);
@@ -388,6 +496,15 @@ final class QuarryWork implements CitizenJob {
             }
         }
         return Optional.ofNullable(best);
+    }
+
+    /** Квадрат карьера с углом {@code (x, z)} задевает запретную площадь по XZ (у площадей карьеров зазор уже учтён). */
+    private static boolean overlaps(List<PlotPlanner.Area> areas, int x, int z) {
+        int x1 = x + SIZE - 1, z1 = z + SIZE - 1;
+        for (var area : areas) {
+            if (area.minX() <= x1 + GAP && area.maxX() >= x - GAP && area.minZ() <= z1 + GAP && area.maxZ() >= z - GAP) return true;
+        }
+        return false;
     }
 
     private static Optional<QuarryPit> site(ServerLevel level, int x, int z) {
@@ -481,6 +598,16 @@ final class QuarryWork implements CitizenJob {
     }
 
     private static String itemId(Item item) { return BuiltInRegistries.ITEM.getKey(item).toString(); }
+
+    /** Номер места каменотёса — индекс карьера поселения (R10); задаёт {@link CitizenController} по порядку UUID. */
+    void place(int index) {
+        if (index == place) return;
+        place = index;
+        if (stage == Stage.WALK || stage == Stage.DIG) {
+            target = null;
+            stage = Stage.SEARCH;
+        }
+    }
 
     @Override
     public void release(Villager villager) {

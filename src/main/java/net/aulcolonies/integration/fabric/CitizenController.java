@@ -137,6 +137,7 @@ public final class CitizenController {
         var places = orders.managed(id) ? workplaces.getOrDefault(id, Workplaces.INITIAL) : Workplaces.INITIAL;
         int farmer = 0;
         int logger = 0;
+        int quarryman = 0;
         for (var v : residents.stream().sorted(java.util.Comparator.comparing(Villager::getUUID)).toList()) {
             var worker = workers.get(v.getUUID());
             if (worker == null || !worker.village.equals(id)) continue;
@@ -147,6 +148,9 @@ public final class CitizenController {
                 int mill = (logger - 1) / 2;
                 job.mill(logger > 0 && mill < places.mills().size() ? places.mills().get(mill) : null);
                 logger++;
+            } else if (worker.job instanceof QuarryWork job) {
+                // R10: каменотёс по порядку UUID получает карьер с тем же номером в порядке открытия.
+                job.place(quarryman++);
             }
         }
     }
@@ -163,6 +167,17 @@ public final class CitizenController {
         workplaces.put(village, capacity);
         int quota = WorkforcePlanner.quota(config.citizens().lumberjacksPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
         return orders.managed(village) && Math.min(quota, gatherers(village, Profession.LUMBERJACK)) > capacity.lumberjacks();
+    }
+
+    /**
+     * Нужен ли ещё один карьер (R10): в управляемом поселении заказов каменотёса больше, чем на имеющиеся карьеры, квота
+     * от населения позволяет ещё одного работника и все карьеры заняты — каменотёсов не меньше, чем карьеров. Первый
+     * карьер выбирает сам каменотёс, поэтому без карьеров ответ — нет.
+     */
+    boolean quarryNeeded(VillageId village, Workplaces capacity, int adults, int quarrymen) {
+        int quarries = capacity.quarries().size();
+        if (!orders.managed(village) || quarries == 0 || quarrymen < quarries) return false;
+        return Math.min(worker(config.citizens().quarrymenPerVillage(), adults), gatherers(village, Profession.QUARRYMAN)) > quarries;
     }
 
     /** Поселения, где по решению плана развития достаточно кроватей. */
@@ -213,8 +228,9 @@ public final class CitizenController {
      * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → курьер → плавильщик → лесоруб → фермер →
      * каменотёс → пастух (обоснование — docs/PROFESSIONS.md, «Назначение ролей по спросу»). Строитель нужен, когда у поселения
      * открыта стройка или план развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске.
-     * Курьер — кормление, доставка со склада к стройке и сбор груза. Плавильщик (A27), каменотёс (A28) и пастух (A29) —
-     * когда на доске есть заказы их профессии. В управляемом поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed})
+     * Курьер — кормление, доставка со склада к стройке и сбор груза. Плавильщик (A27) и пастух (A29) —
+     * когда на доске есть заказы их профессии. Каменотёсы (A28, R10) — по объёму заказов карьера, как лесорубы, но не
+     * больше числа карьеров (одно место без карьера: его выбирает сам каменотёс). В управляемом поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed})
      * лесорубы и фермеры — по объёму заказов своей профессии: без заказов спроса нет, и работник становится резервом для
      * других профессий. В неуправляемом поселении лесорубы и фермеры, как раньше, равны квотам. Одна строка — одна
      * профессия; верх каждой — квота от населения (R2, {@link WorkforcePlanner#quota}): лесорубы и фермеры — один на
@@ -231,11 +247,13 @@ public final class CitizenController {
                 : housingNeeded.contains(village) || bellNeeded.contains(village) ? 1 : 0;
         int lumberjacks = WorkforcePlanner.quota(quotas.lumberjacksPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
         int farmers = WorkforcePlanner.quota(quotas.farmersPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
+        var capacity = managed ? workplaces.getOrDefault(village, Workplaces.INITIAL) : Workplaces.INITIAL;
         if (managed) {
-            var capacity = workplaces.getOrDefault(village, Workplaces.INITIAL);
             farmers = Math.min(farmers, capacity.farmers());
             lumberjacks = Math.min(lumberjacks, capacity.lumberjacks());
         }
+        // R10: каменотёсы — по объёму заказов карьера, но не больше мест (по одному на карьер) и квоты.
+        int quarrymen = Math.min(worker(quotas.quarrymenPerVillage(), adults), capacity.quarrymen());
         return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builders, worker(quotas.buildersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
                         worker(quotas.craftersPerVillage(), adults)),
@@ -250,8 +268,7 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.LUMBERJACK, managed ? gatherers(village, Profession.LUMBERJACK) : lumberjacks,
                         lumberjacks),
                 new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER) : farmers, farmers),
-                new WorkforcePlanner.Demand(Profession.QUARRYMAN, orders.orders(village, Profession.QUARRYMAN).isEmpty() ? 0 : 1,
-                        worker(quotas.quarrymenPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.QUARRYMAN, gatherers(village, Profession.QUARRYMAN), quarrymen),
                 new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
                         worker(quotas.shepherdsPerVillage(), adults)));

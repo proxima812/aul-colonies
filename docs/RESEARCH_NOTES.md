@@ -431,6 +431,8 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 
 В MineColonies [WorkerBuildingModule](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/modules/WorkerBuildingModule.java) проверяет занятость и повторное назначение, [BuildingFarmer](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingFarmer.java) связывает предел участков с уровнем здания. Для AUL Colonies используем вместимость как дополнительную границу квоты, уже существующие метки и фактическую площадь посевов. Исходники и ресурсы не переносились.
 
+R10 (2026-12-12). В MineColonies каменотёс ([EntityAIQuarrier](https://github.com/ldtteam/minecolonies/blob/d31c34dce1a7d7397db862f407ac0ac6681cc99d/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIQuarrier.java)) работает от здания карьера, и рабочее место — это само здание. Отсюда идея «одно место на карьер». В AUL Colonies карьер — метка в мире без здания, поэтому места считаются по меткам, а новый карьер открывает план развития без стройки. Исходники не переносились.
+
 ### Дорожное покрытие и мосты
 
 В [AbstractEntityAIStructure](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/AbstractEntityAIStructure.java) изучено поэтапное размещение блоков с запросами материалов. Для узкой дороги AUL Colonies достаточно курсора, повторной проверки поверхности и выдачи партии через склад. Используем собственный A* и последовательное строительство от берега.
