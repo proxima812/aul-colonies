@@ -2,7 +2,6 @@ package net.aulcolonies.command;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import net.aulcolonies.construction.HousingRule;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.integration.fabric.VillageDevelopment;
@@ -49,12 +48,11 @@ final class VillagePlanCommand {
         String counts = input.territoryLoaded() ? "жителей " + input.residents() + ", кроватей " + input.beds() + ", свободных " + input.freeBeds()
                 + " (нужно не меньше " + input.spareBeds() + ")" : "территория загружена не полностью";
         source.sendSuccess(() -> Component.literal("AUL Colonies: план поселения " + id + " на тике " + last.gameTick() + ": жильё — "
-                + label(last.decision()) + " | " + counts + (last.detail().isEmpty() ? "" : " | " + last.detail())
+                + VillageDevelopment.label(last.decision(), true) + " | " + counts + (last.detail().isEmpty() ? "" : " | " + last.detail())
                 + " | проверка раз в " + VillageDevelopment.INTERVAL_TICKS + " тиков"), false);
         survey(source, session.get(), village.get());
         return Command.SINGLE_SUCCESS;
     }
-
     /** Карта разведчика (J4): сколько чанков осмотрено и лучшие места для нового поселения. */
     private static void survey(CommandSourceStack source, ServerSession session, Village village) {
         var map = VillageSurvey.read(source.getServer(), village);
@@ -78,15 +76,5 @@ final class VillagePlanCommand {
                     .append(", песок ").append(site.sand()).append(", вода ").append(site.water()).append(')');
         }
         source.sendSuccess(() -> Component.literal(text.toString()), false);
-    }
-
-    private static String label(HousingRule.Decision decision) {
-        return switch (decision) {
-            case BUILD -> "строить дом";
-            case SITE_OPEN -> "ждать: стройка уже идёт";
-            case NO_BUILDER -> "ждать: нет жителя-строителя";
-            case UNLOADED -> "ждать: территория не загружена";
-            case ENOUGH_BEDS -> "кроватей хватает";
-        };
     }
 }
