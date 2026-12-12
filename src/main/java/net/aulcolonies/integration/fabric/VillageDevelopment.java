@@ -43,8 +43,22 @@ public final class VillageDevelopment {
     public static final String BLUEPRINT = "aul_colonies:small_cottage";
     /** Мастерская с печами (A31): строится, когда печи нет, а плану нужна плавка. */
     public static final String WORKSHOP = "aul_colonies:small_workshop";
-    static final String WAREHOUSE = "aul_colonies:small_warehouse";
+    /** Малый склад (B1): каркасный склад с двускатной крышей; его заказывает план развития. */
+    static final String WAREHOUSE = "aul_colonies:timber_warehouse";
+    /**
+     * Прежний малый склад-навес. Новые стройки его не заказывают, но метки и открытые стройки старых миров ссылаются на
+     * него: такие склады достраиваются и чинятся по своему чертежу, а не перестраиваются в новый.
+     */
+    static final String LEGACY_WAREHOUSE = "aul_colonies:small_warehouse";
     private static final int WAREHOUSE_CHESTS = 4;
+
+    /** Чертёж малого склада (новый или прежний, с подстановкой породы или без): его сундуки строитель регистрирует. */
+    static boolean isWarehouse(String blueprint) {
+        for (var base : new String[] {WAREHOUSE, LEGACY_WAREHOUSE}) {
+            if (blueprint.equals(base) || blueprint.startsWith(base + ".wood.")) return true;
+        }
+        return false;
+    }
 
     /** Последнее решение: игровой тик, вход правила, решение и пояснение (результат выбора участка или старта). */
     public record Plan(long gameTick, HousingRule.Input input, HousingRule.Decision decision, String detail) {}
