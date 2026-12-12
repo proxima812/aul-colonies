@@ -56,8 +56,8 @@ import java.util.function.Supplier;
  * <p><b>Заказ.</b> Член берёт с доски поселения ({@code WorkOrderBoard}) верхний заказ, не захваченный другим членом
  * (не больше стопки), и сдаёт предметы командой у склада своей деревни: предметы переносятся из инвентаря в сундук склада,
  * сданное пишется в суточную статистику под источником {@link #STATISTICS_SOURCE} — так же, как сдача жителя. Принимается
- * не больше остатка заявки и текущей нужды заказа на доске, поэтому одну нужду нельзя закрыть дважды. Выполненный заказ даёт
- * {@link Reputation#ORDER_DONE} репутации. Заявка освобождается при выходе, отказе, исчезновении заказа с доски и без сдачи
+ * не больше остатка заявки и текущей нужды заказа на доске, поэтому одну нужду нельзя закрыть дважды. Сдача даёт репутацию
+ * соразмерно стоимости ({@link Reputation#contribution}, G8), выполненный заказ — ещё {@link Reputation#ORDER_DONE}. Заявка освобождается при выходе, отказе, исчезновении заказа с доски и без сдачи
  * дольше {@link Membership#CLAIM_DAYS} дней (проверяется при чтении, как снятие захвата в MineColonies). Серверный поток.
  *
  * <p><b>Приём и исключение (G11).</b> Режим вступления, заявки и недавно исключённые ({@link Admission}) лежат во вложении
@@ -541,8 +541,10 @@ public final class VillageMembers {
         boolean ru = PlayerText.russian(player);
         var name = PlayerText.village(player, here.village().id());
         player.sendSystemMessage(Component.literal(name + (ru ? ": вы член деревни " + member.days(here.today()) + " дн.; вклад — сдано "
-                + member.delivered() + ", выполнено заказов " + member.completed() + "." : ": member for " + member.days(here.today())
-                + " day(s); contribution — delivered " + member.delivered() + ", orders completed " + member.completed() + "."))
+                + member.delivered() + ", выполнено заказов " + member.completed() + "; репутация "
+                + VillageReputation.describe(player, here.village().id()) + "." : ": member for " + member.days(here.today())
+                + " day(s); contribution — delivered " + member.delivered() + ", orders completed " + member.completed() + "; reputation "
+                + VillageReputation.describe(player, here.village().id()) + "."))
                 .withStyle(ChatFormatting.GOLD));
         if (member.claim().isPresent()) {
             showClaim(player, here, member.claim().get(), orders);
@@ -687,8 +689,11 @@ public final class VillageMembers {
                 .append(" ×" + total + (done ? PlayerText.t(player, ". Заказ выполнен — спасибо!", ". Order completed — thank you!")
                         : PlayerText.t(player, ". Осталось " + (claim.remaining() - total) + ".", ". " + (claim.remaining() - total) + " to go.")))
                 .withStyle(done ? ChatFormatting.GOLD : ChatFormatting.GREEN));
-        if (done) VillageReputation.add(player, here.level(), here.village(), Reputation.ORDER_DONE,
-                PlayerText.t(player, "заказ выполнен", "order completed"));
+        // G8: репутация соразмерно стоимости сданного (нарастающим итогом по заявке) и бонус за выполненный заказ.
+        int stack = moved.keySet().stream().mapToInt(VillageMarket::maxStack).max().orElse(64);
+        int earned = Reputation.contribution(claim.delivered(), total, stack) + (done ? Reputation.ORDER_DONE : 0);
+        VillageReputation.add(player, here.level(), here.village(), earned, done ? PlayerText.t(player, "заказ выполнен", "order completed")
+                : PlayerText.t(player, "сдача по заказу", "order delivery"));
         return 1;
     }
 
