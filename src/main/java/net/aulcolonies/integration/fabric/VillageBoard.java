@@ -231,7 +231,7 @@ public final class VillageBoard {
             case "stone_cottage" -> "каменный дом";
             case "long_house" -> "длинный дом";
             case "small_workshop" -> "мастерская";
-            case "small_warehouse" -> "малый склад";
+            case "small_warehouse", "timber_warehouse" -> "малый склад";
             default -> path;
         };
     }
