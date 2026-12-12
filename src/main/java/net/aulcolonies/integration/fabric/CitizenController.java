@@ -263,6 +263,15 @@ public final class CitizenController {
 
     /** Оружие ближнего боя поселения на складе и в руках воинов (M3, план запросов): верх спроса на воинов. */
     private final Map<VillageId, Long> weapons = new HashMap<>();
+    /** Поселения со взрывными зельями мага на складе или в руках мага (M7, план запросов): нужен маг. */
+    private final Set<VillageId> mageNeeded = new HashSet<>();
+
+    /** План запросов сообщает, есть ли у поселения взрывные зелья мага: на складе или в руках мага (M7). */
+    void mageNeeded(VillageId village, boolean needed) {
+        if (needed) mageNeeded.add(village);
+        else mageNeeded.remove(village);
+    }
+
     /** Поселения с рейдом у центра на последнем обходе (M3): спрос на воинов растёт. */
     private final Set<VillageId> raided = new HashSet<>();
 
@@ -271,6 +280,16 @@ public final class CitizenController {
         if (count < 0) throw new IllegalArgumentException("Negative weapons");
         if (count > 0) weapons.put(village, count);
         else weapons.remove(village);
+    }
+
+    /** Луки поселения на складе и в руках лучников (M5, план запросов): верх спроса на лучников. */
+    private final Map<VillageId, Long> bows = new HashMap<>();
+
+    /** План запросов сообщает, сколько луков у поселения: на складе и в руках лучников (M5). */
+    public void bows(VillageId village, long count) {
+        if (count < 0) throw new IllegalArgumentException("Negative bows");
+        if (count > 0) bows.put(village, count);
+        else bows.remove(village);
     }
 
     /** Число поездок кормления (R3): столько курьеров нужно поселению, но не больше квоты. */
@@ -283,7 +302,8 @@ public final class CitizenController {
     /**
      * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → курьер → плавильщик → лесоруб → фермер →
      * каменотёс → пастух (обоснование — docs/PROFESSIONS.md, «Назначение ролей по спросу»); воин (M3) идёт сразу за стражником:
-     * по числу взрослых и рейду, но не больше оружия ближнего боя у поселения ({@link WorkforcePlanner#warriors}). Строитель нужен, когда у поселения
+     * по числу взрослых и рейду, но не больше оружия ближнего боя у поселения ({@link WorkforcePlanner#warriors}); лучник (M5) — за воином,
+     * так же, но не больше луков ({@link WorkforcePlanner#archers}); за ним маг (M7) — один, пока есть взрывные зелья. Строитель нужен, когда у поселения
      * открыта стройка или план развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске.
      * Курьер — кормление, доставка со склада к стройке и сбор груза. Плавильщик (A27) и пастух (A29) —
      * когда на доске есть заказы их профессии. Каменотёсы (A28, R10) — по объёму заказов карьера, как лесорубы, но не
@@ -323,6 +343,10 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.WARRIOR, WorkforcePlanner.warriors(adults, raided.contains(village),
                         weapons.getOrDefault(village, 0L)), worker(quotas.warriorsPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.ARCHER, WorkforcePlanner.archers(adults, raided.contains(village),
+                        bows.getOrDefault(village, 0L)), worker(quotas.archersPerVillage(), adults)),
+                // M7: один маг, пока у поселения есть его взрывные зелья.
+                new WorkforcePlanner.Demand(Profession.MAGE, mageNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).size(),
                         Math.min(furnaces.getOrDefault(village, 1), smelterQuota(adults))),
@@ -584,7 +608,10 @@ public final class CitizenController {
         if (role.isEmpty()) return;
         var profession = role.get();
         var tags = villager.getTags();
-        Component label = label(profession, villager.getCustomName(), tags.contains(VillageGovernance.MAYOR_TAG), tags.contains(VillageStates.RAIS_TAG));
+        // M4: у бойца в строке роли — уровень брони («[Воин · железо]»).
+        var gear = CitizenCombat.style(profession).isPresent() ? CombatGear.label(villager).orElse(null) : null;
+        Component label = label(profession, villager.getCustomName(), tags.contains(VillageGovernance.MAYOR_TAG),
+                tags.contains(VillageStates.RAIS_TAG), gear);
         // G16: последняя строка — имя фракции домашнего поселения её цветом.
         var faction = VillageFactions.tag(level.getServer(), villager);
         if (faction.isPresent()) label = Component.empty().append(label).append("\n").append(faction.get());
@@ -608,7 +635,13 @@ public final class CitizenController {
 
     /** Текст тега с должностью: раис государства (G15) — строка «[Раис]» вместо «[Мэр]». */
     public static Component label(Profession profession, Component customName, boolean mayor, boolean rais) {
-        var base = label(profession, customName);
+        return label(profession, customName, mayor, rais, null);
+    }
+
+    /** Текст тега с должностью и уровнем снаряжения бойца (M4) в строке роли; {@code gear == null} — без уровня. */
+    public static Component label(Profession profession, Component customName, boolean mayor, boolean rais, Component gear) {
+        Component role = gear == null ? roleLabel(profession) : roleLabel(profession, gear);
+        Component base = customName == null ? role : Component.empty().append(customName.copy()).append("\n").append(role);
         if (!mayor && !rais) return base;
         Component office = Component.literal("[").append(rais
                         ? Component.translatableWithFallback("office.aul_colonies.rais", "Rais")
@@ -627,6 +660,14 @@ public final class CitizenController {
     public static Component roleLabel(Profession profession) {
         return Component.literal("[")
                 .append(Component.translatableWithFallback(profession.translationKey(), profession.englishName()))
+                .append("]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(profession.color())));
+    }
+
+    /** Роль с уровнем снаряжения бойца (M4): «[Воин · железо]». */
+    public static Component roleLabel(Profession profession, Component gear) {
+        return Component.literal("[")
+                .append(Component.translatableWithFallback(profession.translationKey(), profession.englishName()))
+                .append(" · ").append(gear)
                 .append("]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(profession.color())));
     }
 

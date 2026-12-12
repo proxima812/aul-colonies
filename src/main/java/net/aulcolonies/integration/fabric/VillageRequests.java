@@ -177,6 +177,8 @@ public final class VillageRequests {
         requests.addAll(lighting(session, level, village, report, priorities));
         requests.addAll(bell(session, level, village, report, priorities));
         requests.addAll(stable(session, level, village, report, priorities));
+        requests.addAll(archery(session, level, village, report, priorities));
+        requests.addAll(gear(session, level, village, report, residents, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
         var developer = net.aulcolonies.AulColoniesMod.bootstrap().development(server);
         var development = developer.flatMap(last -> last.plan(village.id()));
@@ -218,6 +220,9 @@ public final class VillageRequests {
         // Воины (M3): спрос не больше оружия ближнего боя на складе и в руках воинов.
         session.citizens().weapons(village.id(), session.config().citizens().warriorsPerVillage() > 0
                 ? CombatWork.weapons(Profession.WARRIOR, stock, residents) : 0);
+        // Маг (M7): нужен, пока его взрывные зелья есть на складе (учёт по видам) или в руках мага.
+        session.citizens().mageNeeded(village.id(), PotionStyle.stocked(potions) > 0 || residents.stream().anyMatch(
+                v -> CitizenRoles.get(v).orElse(null) == Profession.MAGE && PotionStyle.INSTANCE.armed(v)));
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).
@@ -289,6 +294,41 @@ public final class VillageRequests {
             result.add(NeedPolicy.stable("minecraft:golden_carrot", food, priorities));
         }
         return result;
+    }
+
+    /**
+     * Снаряжение войск (M4): нормы меча воина и брони бойцов по лучшему уровню, на который хватает материала на складе и в
+     * начатых партиях ремесленников и плавильщиков ({@link CombatGear#requests}). Желаемое число воинов — спрос M3 без
+     * верха по оружию и без рейда, но не больше квоты с учётом населения. Квота воинов 0 — войск нет, норм нет.
+     */
+    private static List<Request> gear(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                      List<net.minecraft.world.entity.npc.villager.Villager> residents, PriorityTable priorities) {
+        int quota = session.config().citizens().warriorsPerVillage();
+        if (quota <= 0) return List.of();
+        int adults = (int) residents.stream().filter(v -> !CitizenController.isNitwit(v) && !VillageMigration.migrating(v)).count();
+        int wanted = Math.min(net.aulcolonies.citizen.WorkforcePlanner.warriors(adults, false, Long.MAX_VALUE),
+                net.aulcolonies.citizen.WorkforcePlanner.quota(quota, adults, net.aulcolonies.citizen.WorkforcePlanner.ADULTS_PER_WORKER));
+        long now = level.getGameTime();
+        var stock = VillageEconomy.stockById(report.stock());
+        var materials = new HashMap<>(stock);
+        CraftingWork.inTransit(report.ledger(), now).forEach((item, count) -> materials.merge(item, count, Long::sum));
+        SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> materials.merge(item, count, Long::sum));
+        return CombatGear.requests(residents, wanted, stock, materials, priorities);
+    }
+
+    /**
+     * Лучники (M5): луки поселения на складе и в руках лучников — верх спроса на лучников; пока луки есть, склад держит
+     * стрелы — по партии лучника ({@link BowStyle#ARROW_BATCH}) на каждый лук, но не больше квоты. Стрелы делает ремесленник.
+     * Квота лучников 0 — ни спроса, ни нормы.
+     */
+    private static List<Request> archery(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                         PriorityTable priorities) {
+        int quota = session.config().citizens().archersPerVillage();
+        long bows = quota > 0 ? CombatWork.weapons(Profession.ARCHER, VillageEconomy.stockById(report.stock()),
+                CitizenController.residents(level, village)) : 0;
+        session.citizens().bows(village.id(), bows);
+        if (bows == 0) return List.of();
+        return List.of(NeedPolicy.arrows(Math.min(bows, quota) * (long) BowStyle.ARROW_BATCH, priorities));
     }
 
     /**

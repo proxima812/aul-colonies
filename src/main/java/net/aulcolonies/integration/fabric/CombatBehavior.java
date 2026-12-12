@@ -62,7 +62,10 @@ final class CombatBehavior extends Behavior<Villager> {
             return;
         }
         if (villager.isSleeping()) villager.stopSleeping();
+        var walk = brain.getMemory(MemoryModuleType.WALK_TARGET).orElse(null);
         style.approach(villager, target);
+        // Верхом (M9) цель ходьбы ведёт лошадь: множитель скорости пересчитывается под неё.
+        Cavalry.spur(villager, walk);
         if (brain.hasMemoryValue(MemoryModuleType.ATTACK_COOLING_DOWN) || !style.inRange(villager, target)) return;
         int pause = style.attack(level, villager, target);
         if (pause > 0) brain.setMemoryWithExpiry(MemoryModuleType.ATTACK_COOLING_DOWN, true, pause);

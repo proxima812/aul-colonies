@@ -164,6 +164,23 @@ public final class WorkforcePlanner {
         return (int) Math.min(wanted, weapons);
     }
 
+    /** Взрослых на одного лучника в спросе (M5). Начальное значение, не баланс. */
+    public static final int ADULTS_PER_ARCHER = 8;
+    /** Сколько лучников добавляет к спросу рейд у деревни (M5). Начальное значение, не баланс. */
+    public static final int RAID_ARCHERS = 1;
+
+    /**
+     * Спрос лучников (M5): один на {@link #ADULTS_PER_ARCHER} взрослых, но не меньше одного, и ещё {@link #RAID_ARCHERS}
+     * во время рейда — и не больше, чем луков на складе и в руках лучников. Стрелы спрос не ограничивают: их заказывает
+     * норма запаса, а лучник без стрел ждёт их у склада. Верх задаёт квота ({@link Demand#target()}).
+     */
+    public static int archers(int adults, boolean raid, long bows) {
+        if (adults < 0 || bows < 0) throw new IllegalArgumentException("Negative adults or bows: " + adults + ", " + bows);
+        if (adults == 0 || bows == 0) return 0;
+        long wanted = Math.max(1, adults / ADULTS_PER_ARCHER) + (raid ? RAID_ARCHERS : 0);
+        return (int) Math.min(wanted, bows);
+    }
+
     /**
      * Квота профессии с учётом населения (R2): по одному работнику на {@code adultsPerWorker} взрослых с округлением вниз,
      * но не меньше одного и не больше квоты конфигурации. Маленькая деревня не отдаёт всех жителей одной профессии и
