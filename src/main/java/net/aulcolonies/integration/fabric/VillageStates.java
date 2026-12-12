@@ -8,6 +8,7 @@ import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.MarketPlan;
 import net.aulcolonies.governance.Election;
+import net.aulcolonies.governance.Faction;
 import net.aulcolonies.governance.MayorPolicy;
 import net.aulcolonies.governance.State;
 import net.aulcolonies.governance.States;
@@ -118,9 +119,15 @@ public final class VillageStates {
             uuid().fieldOf("to").forGetter(States.Proposal::to),
             uuid().fieldOf("by").forGetter(States.Proposal::by),
             Codec.LONG.fieldOf("day").forGetter(States.Proposal::day)).apply(instance, States.Proposal::new));
+    /** Фракция (G16): ключ — {@link States#factionId}, цвет по имени константы, имя от главы — если задано. */
+    static final Codec<Faction> FACTION = RecordCodecBuilder.create(instance -> instance.group(
+            uuid().fieldOf("id").forGetter(Faction::id),
+            named(Faction.Color.class, Faction.Color.SILVER).fieldOf("color").forGetter(Faction::color),
+            Codec.STRING.optionalFieldOf("name").forGetter(Faction::name)).apply(instance, Faction::new));
     static final Codec<States> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             STATE.sizeLimitedListOf(States.MAX_STATES).fieldOf("states").forGetter(States::states),
-            PROPOSAL.sizeLimitedListOf(States.MAX_PROPOSALS).optionalFieldOf("proposals", List.of()).forGetter(States::proposals))
+            PROPOSAL.sizeLimitedListOf(States.MAX_PROPOSALS).optionalFieldOf("proposals", List.of()).forGetter(States::proposals),
+            FACTION.sizeLimitedListOf(States.MAX_FACTIONS).optionalFieldOf("factions", List.of()).forGetter(States::factions))
             .apply(instance, States::new));
 
     public static final AttachmentType<States> TYPE = AttachmentRegistry.create(
@@ -138,7 +145,7 @@ public final class VillageStates {
         return server.overworld().getAttachedOrElse(TYPE, States.EMPTY);
     }
 
-    private static void write(MinecraftServer server, States before, States after) {
+    static void write(MinecraftServer server, States before, States after) {
         if (after.equals(before)) return;
         if (after.isEmpty()) server.overworld().removeAttached(TYPE);
         else server.overworld().setAttached(TYPE, after);

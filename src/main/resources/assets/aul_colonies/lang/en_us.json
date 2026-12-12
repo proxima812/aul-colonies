@@ -20,5 +20,6 @@
   "profession.aul_colonies.warrior": "Warrior",
   "office.aul_colonies.mayor": "Mayor",
   "office.aul_colonies.rais": "Rais",
+  "faction.aul_colonies.name": "%2$s",
   "sign.aul_colonies.warehouse": "Warehouse"
 }

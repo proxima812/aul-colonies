@@ -65,7 +65,8 @@ public final class VillageGreeting {
     /** Строка при входе на территорию на языке игрока. */
     public static MutableComponent line(ModBootstrap bootstrap, MinecraftServer server, VillageId id, net.minecraft.server.level.ServerPlayer player) {
         boolean ru = PlayerText.russian(player);
-        var line = Component.literal(PlayerText.village(player, id)).withStyle(ChatFormatting.GOLD);
+        // G16: имя деревни и фракция её цветом.
+        var line = VillageFactions.greeting(player, server, id);
         var plan = bootstrap.development(server).flatMap(development -> development.plan(id))
                 .filter(last -> last.input().territoryLoaded());
         var requests = bootstrap.economy(server).flatMap(economy -> economy.requests().plan(id));

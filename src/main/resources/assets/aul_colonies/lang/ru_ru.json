@@ -20,5 +20,6 @@
   "profession.aul_colonies.warrior": "Воин",
   "office.aul_colonies.mayor": "Мэр",
   "office.aul_colonies.rais": "Раис",
+  "faction.aul_colonies.name": "%1$s",
   "sign.aul_colonies.warehouse": "Склад"
 }

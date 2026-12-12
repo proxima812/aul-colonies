@@ -131,6 +131,8 @@ public final class AulCommands {
                 .then(MayorCommand.node(bootstrap))
                 // Государство и раис (G15) — без прав оператора.
                 .then(StateCommand.node(bootstrap))
+                // Фракции (G16) — без прав оператора.
+                .then(StateCommand.faction(bootstrap))
                 .then(BuildCommands.node(bootstrap))
                 .then(BlueprintCommands.node())
                 .then(net.aulcolonies.integration.fabric.PlayerHousing.node(bootstrap))
@@ -197,7 +199,7 @@ public final class AulCommands {
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village districts [UUID], /aul village state [UUID|ally UUID UUID], /aul village members [mode open|application|accept|reject|exclude <игрок>] [UUID], /aul village tax [ставка|reset] [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul village credit [take <предмет> <число>|repay] — кредит ресурсами со склада для членов деревни, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan|members|tax] — полномочия избранного игрока-мэра на территории своей деревни (members — режим вступления, заявки и исключение; tax — ставка налога членов), /aul house buy|info — дом и счёт. /aul state [vote|ally <деревня>] — государство деревни, голос мэра-игрока за раиса и союз от главы-игрока. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village districts [UUID], /aul village state [UUID|ally UUID UUID], /aul village members [mode open|application|accept|reject|exclude <игрок>] [UUID], /aul village tax [ставка|reset] [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul village credit [take <предмет> <число>|repay] — кредит ресурсами со склада для членов деревни, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan|members|tax] — полномочия избранного игрока-мэра на территории своей деревни (members — режим вступления, заявки и исключение; tax — ставка налога членов), /aul house buy|info — дом и счёт. /aul state [vote|ally <деревня>] — государство деревни, голос мэра-игрока за раиса и союз от главы-игрока. /aul faction [name [имя]] — фракция деревни, её цвет и имя (переименовывает раис-игрок или мэр-игрок одиночной деревни). Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 
