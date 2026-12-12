@@ -127,6 +127,14 @@ Beds in a bought house do not count as village beds: the village does not build 
 - The tax is checked while you are online and the village center is loaded; missed terms do not pile up. Paid tax becomes the village's free emeralds, which the market uses to pay players.
 - The rate, debt and deadline are shown by `/aul village order` and in the bell summary.
 
+**Credit in goods.** A village member can borrow from the warehouse what the village does not need right now.
+- `/aul village credit` — your debt and deadline, your limit and what you can take. Only free surplus beyond the village's norms and reservations can be borrowed (no emeralds, no items with durability).
+- `/aul village credit take <item> <count>` — stand within 6 blocks of a warehouse chest holding the item: it moves into your inventory (up to 64 at a time). This is not theft.
+- Limit in emeralds: 4 for neutral, 8 for a friend of the village, 16 for an honored guest, plus 2 per week of membership (up to +8). Suspects and outcasts get no credit. Value is counted at the market price: an eighth of a stack per emerald.
+- Every 7 in-game days the debt for each item grows by 10% (at least 1). The term is 14 days from the first loan.
+- `/aul village credit repay` — repay: first the same items from your inventory into nearby warehouse chests, then emeralds from your account, then emeralds from your inventory (one emerald covers an eighth of a stack).
+- Overdue: −10 reputation (when you are online) and no new credit. Not repaid 14 days later — the village takes your bought house for the debt, or expels you if you have none; the debt then remains.
+
 ## 8. Zone banners
 
 A banner renamed on an anvil and placed in the world inside a village territory defines a zone: a 17×17 square around the banner, the full height of the world.
@@ -221,6 +229,7 @@ For players:
 - `/aul version` — mod version;
 - `/aul house buy` and `/aul house info` — house and account (see [section 7](#7-account-house-and-tax));
 - `/aul village join` and `/aul village leave` — join and leave a village; `/aul village order [take|deliver|drop]` — village orders (see [section 6](#6-construction-work-and-pay));
+- `/aul village credit [take <item> <count>|repay]` — credit in goods from the warehouse (see [section 7](#7-account-house-and-tax));
 - `/aul vote [name]` and `/aul candidate` — mayor elections (see [section 10](#10-mayor-elections));
 - `/aul mayor [priority|plan|members|tax]` — the powers of an elected player mayor on their own village's territory (members — admitting and expelling players, tax — member tax).
 

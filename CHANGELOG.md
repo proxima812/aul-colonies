@@ -62,12 +62,13 @@
 - G10: и. о. при отсутствии мэра-игрока дольше 3 игровых дней — NPC-заместитель действует с приоритетами игрока, полномочия возвращаются, как только игрок снова на сервере; день последнего присутствия — необязательное поле `seen` вложения выборов, старые миры читаются; сообщения в чат, сводка у колокола и `/aul village mayor` объясняют и. о.
 - G11: приём и исключение игроков мэром — режим вступления «открыто» или «по заявке», заявки с приёмом и отклонением, исключение членов (`/aul mayor members …`, оператору — `/aul village members … [UUID]`); новое вложение `aul_colonies:admission` на чанке центра деревни, схема сохранений не меняется.
 - P12: налоги членов деревни — начисление раз в 7 дней, оплата со счёта и ресурсами по цене прилавка, ставка мэра-игрока или оператора (0–8) либо правило мэра-жителя от нужд; неуплата — предупреждение, −10 репутации и исключение; вложение `aul_colonies:taxes`, полномочие `TAXES`.
+- P13: кредит игроку ресурсами — `/aul village credit`, долги во вложении `aul_colonies:credits` на чанке центра деревни, проценты, возврат предметами или изумрудами, последствия просрочки (репутация, дом P8, исключение G11).
 - Работа на стройке с оплатой у прилавка.
 - Знамёна-зоны «Не рубить» и «Не строить» / «Поле».
 - Сообщения на языке клиента: русский или английский.
 
 **Команды и настройки**
-- `/aul`: `help`, `version`, `status`, `villages`, `warehouses`, `village` (`needs`, `requests`, `priority`, `plan`, `plot`, `stats`, `mayor`, `members`, `districts`, `tax`), `citizen role`, `build`, `blueprint`, `debug perf`, `house`, `vote`, `candidate`, `mayor [priority|plan|members|tax]`; для игроков — `village join`, `village leave`, `village order`.
+- `/aul`: `help`, `version`, `status`, `villages`, `warehouses`, `village` (`needs`, `requests`, `priority`, `plan`, `plot`, `stats`, `mayor`, `members`, `districts`, `tax`), `citizen role`, `build`, `blueprint`, `debug perf`, `house`, `vote`, `candidate`, `mayor [priority|plan|members|tax]`; для игроков — `village join`, `village leave`, `village order`, `village credit`.
 - Конфигурация `config/aul_colonies.json`: обнаружение, квоты профессий (`citizens.quarrymenPerVillage` по умолчанию 2), склады, защита от взрывов (`protection.explosions`), удержание симуляции.
 - Выделенный сервер без игроков (по умолчанию выключено): политика `simulation.activation`, бюджет областей с очередью по времени симуляции, возврат сохранённых на диске областей после рестарта, по выбору отмена паузы пустого сервера.
 

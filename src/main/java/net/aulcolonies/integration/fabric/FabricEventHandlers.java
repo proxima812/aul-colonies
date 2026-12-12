@@ -51,6 +51,8 @@ public final class FabricEventHandlers {
         PlayerHousing.register(bootstrap);
         // Налог членов деревни (P12).
         VillageTaxes.register(bootstrap);
+        // Кредит игроку ресурсами (P13): проценты и просрочка.
+        VillageCredit.register(bootstrap);
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.
