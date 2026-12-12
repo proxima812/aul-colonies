@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "description": "Малый склад под навесом с четырьмя одиночными сундуками",
+  "size": { "x": 5, "y": 4, "z": 5 },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "P": "minecraft:oak_planks",
+    "S": "minecraft:oak_slab[type=bottom]",
+    "N": "minecraft:chest[facing=north,type=single]",
+    "B": "minecraft:chest[facing=south,type=single]"
+  },
+  "layers": [
+    ["LPPPL", "PPPPP", "PPPPP", "PPPPP", "LPPPL"],
+    ["L...L", ".B.B.", ".....", ".N.N.", "L...L"],
+    ["L...L", ".....", ".....", ".....", "L...L"],
+    ["SSSSS", "SSSSS", "SSSSS", "SSSSS", "SSSSS"]
+  ]
+}

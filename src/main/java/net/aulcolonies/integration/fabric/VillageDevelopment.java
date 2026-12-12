@@ -10,6 +10,7 @@ import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageState;
+import net.aulcolonies.warehouse.ContainerRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -42,6 +43,8 @@ public final class VillageDevelopment {
     public static final String BLUEPRINT = "aul_colonies:small_cottage";
     /** Мастерская с печами (A31): строится, когда печи нет, а плану нужна плавка. */
     public static final String WORKSHOP = "aul_colonies:small_workshop";
+    static final String WAREHOUSE = "aul_colonies:small_warehouse";
+    private static final int WAREHOUSE_CHESTS = 4;
 
     /** Последнее решение: игровой тик, вход правила, решение и пояснение (результат выбора участка или старта). */
     public record Plan(long gameTick, HousingRule.Input input, HousingRule.Decision decision, String detail) {}
@@ -88,11 +91,12 @@ public final class VillageDevelopment {
                 && open.isEmpty() && !workshop;
         // Ремонт (2026-12-09): кроватей хватает и стройки нет — повреждённый дом с меткой чинится раньше мастерской.
         var repair = loaded && decision == HousingRule.Decision.ENOUGH_BEDS ? damaged(server, level, economy, village) : null;
-        // Дорога к соседней деревне (этап 7.2): кроватей хватает, ремонта, мастерской и стройки нет — строитель прокладывает её.
-        boolean road = loaded && session.citizens().housed(village.id()) && repair == null && !workshop && !sawmill && open.isEmpty()
+        boolean available = loaded && decision == HousingRule.Decision.ENOUGH_BEDS && repair == null && open.isEmpty();
+        boolean warehouse = available && needsWarehouse(level, session, village);
+        boolean road = available && !warehouse && !workshop && !sawmill
                 && constructions.roads().update(level, session, village);
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
-                || (decision == HousingRule.Decision.ENOUGH_BEDS && (workshop || sawmill || repair != null || road)));
+                || (decision == HousingRule.Decision.ENOUGH_BEDS && (warehouse || workshop || sawmill || repair != null || road)));
         String detail = switch (decision) {
             case BUILD -> {
                 // Жилые чертежи библиотеки (в том числе из датапаков) по нехватке кроватей с чередованием; первый, для
@@ -105,13 +109,18 @@ public final class VillageDevelopment {
                 }
                 yield attempts.isEmpty() ? "нет жилых чертежей" : String.join("; ", attempts);
             }
-            case ENOUGH_BEDS -> repair != null ? (builder ? "ремонт: " + session.citizens().constructions().repair(level, village,
-                    repair.blueprint(), repair.building().origin(), repair.building().transform(), economy, session.warehouses()).message()
-                    : "нужен ремонт дома: строителя назначит планировщик рабочей силы")
-                    : sawmill ? (builder ? "лесопилка: " + build(server, level, session, economy, village, Workplaces.SAWMILL)
-                    : "нужна лесопилка: строителя назначит планировщик рабочей силы")
-                    : !workshop ? (road ? "дорога " + constructions.roads().describe(village.id()) : "") : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
-                    : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
+            case ENOUGH_BEDS -> {
+                if (repair != null) yield builder ? "ремонт: " + constructions.repair(level, village,
+                        repair.blueprint(), repair.building().origin(), repair.building().transform(), economy, session.warehouses()).message()
+                        : "нужен ремонт дома: строителя назначит планировщик рабочей силы";
+                if (warehouse) yield builder ? "малый склад: " + build(server, level, session, economy, village, WAREHOUSE)
+                        : "нужен малый склад: строителя назначит планировщик рабочей силы";
+                if (workshop) yield builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
+                        : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
+                if (sawmill) yield builder ? "лесопилка: " + build(server, level, session, economy, village, Workplaces.SAWMILL)
+                        : "нужна лесопилка: строителя назначит планировщик рабочей силы";
+                yield road ? "дорога " + constructions.roads().describe(village.id()) : "";
+            }
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
                     ? "квота строителей citizens.buildersPerVillage = 0: дом не будет начат"
                     : "строителя назначит планировщик рабочей силы; стройка начнётся на следующей проверке";
@@ -120,6 +129,17 @@ public final class VillageDevelopment {
         var plan = new Plan(level == null ? 0 : level.getGameTime(), input, decision, detail);
         plans.put(village.id(), plan);
         return plan;
+    }
+
+    /** Пересчитываем место перед выбором стройки: после работы кладовщика склад уже может быть не нужен. */
+    private static boolean needsWarehouse(ServerLevel level, ServerSession session, Village village) {
+        var journal = session.warehouses();
+        if (!journal.writable()) return false;
+        var registry = journal.containers();
+        if (registry.forVillage(village.id().value()).size() + WAREHOUSE_CHESTS > ContainerRegistry.MAX_PER_VILLAGE
+                || registry.containers().size() + WAREHOUSE_CHESTS > ContainerRegistry.MAX_TOTAL) return false;
+        var stock = WarehouseStock.read(level, village, journal);
+        return stock.unloaded() == 0 && stock.capacity().low();
     }
 
     private static String build(MinecraftServer server, ServerLevel level, ServerSession session, VillageEconomy economy, Village village,

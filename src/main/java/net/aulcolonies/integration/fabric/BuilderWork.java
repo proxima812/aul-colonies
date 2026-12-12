@@ -15,7 +15,10 @@ import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
@@ -160,6 +163,21 @@ final class BuilderWork implements CitizenJob {
         if (timer > 0) { timer--; return; }
         timer = ACTION_TICKS;
         if (!level.setBlock(pos, expected, Block.UPDATE_CLIENTS)) return;
+        // Регистрируем только одиночный сундук, только что установленный самим строителем.
+        // Уже стоящий сундук игрока никогда не забираем по совпадению с чертежом.
+        if (expected.is(Blocks.CHEST) && expected.getValue(ChestBlock.TYPE) == ChestType.SINGLE
+                && (site.blueprint().id().equals(VillageDevelopment.WAREHOUSE)
+                || site.blueprint().id().startsWith(VillageDevelopment.WAREHOUSE + ".wood."))) {
+            var result = SettlementContainers.register(level, village, warehouses, pos);
+            if (!result.outcome().success()) {
+                // Если откат не удался и сундук остался в мире, его стоимость всё равно списывается.
+                if (!level.setBlock(pos, current, Block.UPDATE_CLIENTS) && level.getBlockState(pos).is(Blocks.CHEST)) {
+                    remove(villager, traits.item(), traits.count());
+                }
+                wait(villager, now, "не удалось зарегистрировать складской сундук: " + result.outcome());
+                return;
+            }
+        }
         if (traits.count() > 0) remove(villager, traits.item(), traits.count());
         // Брёвна построек отмечаются так же, как поставленные игроком: лесоруб их не рубит.
         if (ProtectedBlocks.protects(expected)) ProtectedBlocks.mark(level, pos);
