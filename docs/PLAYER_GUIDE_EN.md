@@ -38,6 +38,8 @@ An ordinary chest placed next to a single warehouse chest is registered as a pai
 
 When fewer than 20% of storage slots are empty, the village can assign a warehouse keeper. The keeper combines partial stacks of identical ordinary items within one chest and leaves named items alone.
 
+For a distant construction site, a courier can place a chest near a corner. You can also place a chest named "Warehouse" within eight blocks of the edge. The village keeps the chest after construction.
+
 If space is still low after housing and repairs, the village can build a small warehouse with four chests. The builder registers each chest as it is placed. If storage is full and construction is waiting for supplies, add a chest named "Warehouse".
 
 Villagers take materials from the warehouse and put harvested goods back into it. Taking items out without permission is theft (see [reputation](#5-reputation)).

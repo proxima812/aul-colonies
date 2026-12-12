@@ -23,6 +23,9 @@ final class SiteFreight {
     private final WarehouseDelivery delivery = new WarehouseDelivery(stack -> !stack.is(ItemTags.VILLAGER_PICKS_UP), stack -> 0);
     private Villager courier;
     private WarehouseContainers.Pair buffer;
+    private BlockPos spot;
+    private final WalkProgress walk = new WalkProgress();
+    private boolean needsChest;
     private long waitingSince = -1;
     private long retry;
 
@@ -32,7 +35,12 @@ final class SiteFreight {
     static void unmark(Villager worker) { worker.removeTag(TAG); }
     boolean needed() { return courier != null || waitingSince >= 0; }
     long waitingSince() { return waitingSince; }
-    String stage() { return withdrawal.target() == null ? "SITE_DELIVER" : "SITE_FETCH"; }
+    String stage() {
+        if (spot != null) return withdrawal.target() == null ? "SITE_PLACE_CHEST" : "SITE_FETCH_CHEST";
+        return withdrawal.target() == null ? "SITE_DELIVER" : "SITE_FETCH";
+    }
+
+    boolean needsChest() { return needsChest; }
 
     private boolean live(ServerLevel level) {
         return courier != null && courier.isAlive() && level.getEntity(courier.getUUID()) == courier
@@ -67,12 +75,14 @@ final class SiteFreight {
         var sources = new HashSet<BlockPos>();
         var offered = new HashSet<String>();
         WarehouseContainers.Pair target = null;
+        boolean nearby = false;
         for (var pair : storage.pairs()) {
+            boolean local = near(bounds, pair.left()) || near(bounds, pair.right());
+            nearby |= local;
             var access = storage.open(level, pair);
             if (access.status() == WarehouseContainers.Status.UNLOADED) return null;
             var chest = access.container();
             if (chest == null) continue;
-            boolean local = near(bounds, pair.left()) || near(bounds, pair.right());
             boolean protectedSource = areas.stream().anyMatch(area -> near(area, pair.left()) || near(area, pair.right()));
             if (protectedSource) skip.add(pair.left());
             else {
@@ -93,29 +103,44 @@ final class SiteFreight {
             }
         }
         wants.entrySet().removeIf(entry -> entry.getValue() <= 0 || !offered.contains(entry.getKey()));
-        return target == null || wants.isEmpty() ? null : new Route(target, sources, skip, wants);
+        if (wants.isEmpty()) return null;
+        if (target == null) {
+            // Не множим сундуки из-за закрытой крышки. Для ремонта и самой стройки склада отдельный буфер не нужен.
+            if (nearby || site.repair() || site.blueprint().id().startsWith(VillageDevelopment.WAREHOUSE)
+                    || !SiteDepot.allowed(level, village, journal)) return null;
+            wants.clear();
+            wants.put(SiteDepot.ITEM, 1L);
+        }
+        return new Route(target, sources, skip, wants);
     }
 
     /** Обновляется вместе с доской запросов. Перезапуск и выгрузка не оставляют вечного захвата. */
-    void refresh(ServerLevel level, Village village, WarehouseJournal journal, List<BuildSite> open) {
+    void refresh(ServerLevel level, Village village, WarehouseJournal journal, List<BuildSite> open, long freeChests) {
         if (live(level)) return;
         if (courier != null) clear();
-        if (level.getGameTime() < retry || route(level, village, journal, open) == null) waitingSince = -1;
+        var plan = level.getGameTime() < retry ? null : route(level, village, journal, open);
+        needsChest = plan != null && plan.target() == null;
+        if (plan == null || (needsChest && freeChests <= 0)) waitingSince = -1;
         else if (waitingSince < 0) waitingSince = level.getGameTime();
     }
 
-    boolean start(ServerLevel level, Villager worker, Village village, WarehouseJournal journal, List<BuildSite> open) {
+    boolean start(ServerLevel level, Villager worker, Village village, WarehouseJournal journal, ConstructionSites sites) {
         if (courier != null || waitingSince < 0) return false;
-        var plan = route(level, village, journal, open);
+        var plan = route(level, village, journal, sites.open(village.id()));
         waitingSince = -1;
-        if (plan == null || !withdrawal.start(level, worker, village, journal, site, plan.wants(), plan.skip())) return false;
+        if (plan == null) return false;
+        if (plan.target() == null) {
+            spot = SiteDepot.find(level, village, journal, site, sites);
+            if (spot == null) return failed(level);
+        }
+        if (!withdrawal.start(level, worker, village, journal, task(), plan.wants(), plan.skip())) return failed(level);
         courier = worker;
         buffer = plan.target();
         return true;
     }
 
     /** Возвращает true, пока рейс продолжается. Остаток после отмены или частичной сдачи возвращает курьер. */
-    boolean tick(ServerLevel level, Villager worker, Village village, WarehouseJournal journal, List<BuildSite> open) {
+    boolean tick(ServerLevel level, Villager worker, Village village, WarehouseJournal journal, ConstructionSites sites) {
         if (courier != worker) return false;
         if (!site.open() || !site.loaded(level) || !journal.writable()) {
             clear();
@@ -125,14 +150,19 @@ final class SiteFreight {
             var source = withdrawal.target();
             var wants = new TreeMap<String, Long>();
             if (CitizenJob.close(worker, source, 2.5)) {
-                var plan = route(level, village, journal, open);
-                if (plan == null || !buffer.equals(plan.target()) || !plan.sources().contains(source)
-                        || !worker.addTag(TAG)) return failed(level);
+                var plan = route(level, village, journal, sites.open(village.id()));
+                if (plan == null || !java.util.Objects.equals(buffer, plan.target()) || !plan.sources().contains(source)
+                        || (spot == null && !worker.addTag(TAG))) return failed(level);
                 wants = plan.wants();
             }
-            switch (withdrawal.tick(level, worker, village, journal, site, wants)) {
+            switch (withdrawal.tick(level, worker, village, journal, task(), wants)) {
                 case WALKING -> { return true; }
                 case TOOK -> {
+                    if (spot != null) {
+                        needsChest = false;
+                        walk.start(level);
+                        return true;
+                    }
                     delivery.start(level, buffer);
                     site.sync(level, village, journal);
                     return true;
@@ -143,6 +173,18 @@ final class SiteFreight {
                 }
             }
         }
+        if (spot != null) {
+            if (!CitizenJob.close(worker, spot, 2.5)) {
+                if (!level.isLoaded(spot) || walk.failed(level, worker, spot)) return failed(level);
+                CitizenJob.walk(worker, spot, 1);
+                return true;
+            }
+            var plan = route(level, village, journal, sites.open(village.id()));
+            if (plan == null || plan.target() != null || !spot.equals(SiteDepot.find(level, village, journal, site, sites))
+                    || !SiteDepot.place(level, worker, village, journal, spot)) return failed(level);
+            clear();
+            return false;
+        }
         var result = delivery.tick(level, worker, village, journal);
         if (result == WarehouseDelivery.Result.WALKING) return true;
         if (!delivery.needed(worker, 1)) unmark(worker);
@@ -151,6 +193,8 @@ final class SiteFreight {
         site.sync(level, village, journal);
         return false;
     }
+
+    private WarehouseWithdrawal.Task task() { return spot == null ? site : new SiteDepot(site.ledger()); }
 
     private boolean failed(ServerLevel level) {
         retry = level.getGameTime() + 400;
@@ -163,6 +207,8 @@ final class SiteFreight {
     void clear() {
         courier = null;
         buffer = null;
+        spot = null;
+        needsChest = false;
         waitingSince = -1;
         withdrawal.clear();
         delivery.clear();

@@ -114,7 +114,7 @@ final class CourierWork implements CitizenJob {
             return;
         }
         if (freight != null) {
-            if (!freight.tick(level, villager, village, warehouses, sites.open(village.id()))) {
+            if (!freight.tick(level, villager, village, warehouses, sites)) {
                 freight = null;
                 CitizenJob.super.release(villager);
             }
@@ -478,7 +478,7 @@ final class CourierWork implements CitizenJob {
             return pickup != null;
         }
         for (var site : open) {
-            if (site.id().equals(best.id()) && site.freight.start(level, worker, village, journal, open)) {
+            if (site.id().equals(best.id()) && site.freight.start(level, worker, village, journal, sites)) {
                 freight = site.freight;
                 return true;
             }

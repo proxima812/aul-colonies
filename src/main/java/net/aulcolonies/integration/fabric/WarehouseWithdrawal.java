@@ -14,6 +14,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.Map;
 import java.util.SequencedMap;
@@ -41,6 +42,8 @@ final class WarehouseWithdrawal {
          * считается своим. Задача без заглушек возвращает владельца, которого в журнале не бывает.
          */
         String placeholder(String itemId);
+
+        default boolean accepts(ItemStack stack) { return true; }
     }
 
     private BlockPos target;
@@ -108,7 +111,7 @@ final class WarehouseWithdrawal {
 
     private static boolean offers(Container container, Task task, Map<String, Long> wants, Map<String, Long> stock) {
         for (var entry : wants.entrySet()) {
-            long inside = count(container, entry.getKey());
+            long inside = count(container, entry.getKey(), task);
             if (inside == 0) continue;
             long others = TaskReservations.reservedByOthers(task.ledger(), task.owner(), task.placeholder(entry.getKey()), entry.getKey());
             if (TaskReservations.withdrawable(entry.getValue(), inside, stock.getOrDefault(entry.getKey(), 0L), others) > 0) return true;
@@ -128,11 +131,11 @@ final class WarehouseWithdrawal {
             if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) continue;
             var item = BuiltInRegistries.ITEM.getValue(id);
             long others = TaskReservations.reservedByOthers(task.ledger(), task.owner(), task.placeholder(itemId), itemId);
-            long allowed = TaskReservations.withdrawable(entry.getValue(), count(container, itemId), stock.getOrDefault(itemId, 0L), others);
+            long allowed = TaskReservations.withdrawable(entry.getValue(), count(container, itemId, task), stock.getOrDefault(itemId, 0L), others);
             long moved = 0;
             for (int slot = 0; slot < container.getContainerSize() && moved < allowed; slot++) {
                 var stack = container.getItem(slot);
-                if (stack.isEmpty() || !stack.is(item)) continue;
+                if (stack.isEmpty() || !stack.is(item) || !task.accepts(stack)) continue;
                 int before = stack.getCount();
                 var part = stack.split((int) Math.min(before, allowed - moved));
                 int offered = part.getCount();
@@ -160,10 +163,15 @@ final class WarehouseWithdrawal {
     }
 
     static long count(Container container, String itemId) {
+        return count(container, itemId, null);
+    }
+
+    private static long count(Container container, String itemId, Task task) {
         long count = 0;
         for (int slot = 0; slot < container.getContainerSize(); slot++) {
             var stack = container.getItem(slot);
-            if (!stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(itemId)) count += stack.getCount();
+            if (!stack.isEmpty() && (task == null || task.accepts(stack))
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(itemId)) count += stack.getCount();
         }
         return count;
     }

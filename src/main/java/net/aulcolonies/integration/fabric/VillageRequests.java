@@ -6,6 +6,8 @@ import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.NeedPolicy;
+import net.aulcolonies.economy.ItemSpec;
+import net.aulcolonies.economy.NeedKind;
 import net.aulcolonies.economy.PriorityTable;
 import net.aulcolonies.economy.ProducerCatalog;
 import net.aulcolonies.economy.Recipe;
@@ -118,7 +120,9 @@ public final class VillageRequests {
         var residents = CitizenController.residents(level, village);
         economy.pickups(village.id()).refresh(level, residents, report.stockComplete() && report.stock().available() > 0);
         var open = session.citizens().constructions().open(village.id());
-        for (var site : open) site.freight.refresh(level, village, session.warehouses(), open);
+        long freeChests = report.stock().items().getOrDefault(net.minecraft.resources.Identifier.parse(SiteDepot.ITEM), 0L)
+                - report.ledger().reserved(SiteDepot.ITEM);
+        for (var site : open) site.freight.refresh(level, village, session.warehouses(), open, freeChests);
         session.citizens().keeperNeeded(village.id(), report.stockComplete() && report.stock().capacity().low()
                 && KeeperWork.canCompact(level, village, session.warehouses()));
         if (!report.stockComplete()) {
@@ -127,6 +131,11 @@ public final class VillageRequests {
             return Optional.empty();
         }
         var requests = new ArrayList<Request>(NeedPolicy.norms(report.population(), priorities));
+        long depots = open.stream().filter(site -> site.freight.needsChest()).count();
+        if (depots > 0 && session.config().citizens().couriersPerVillage() > 0) {
+            requests.add(Request.stockNorm(SiteDepot.OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(SiteDepot.ITEM),
+                    depots, priorities.priority(NeedKind.CONSTRUCTION)));
+        }
         requests.addAll(construction(session, economy, village, priorities));
         requests.addAll(breeding(session, level, village, report, priorities));
         requests.addAll(lighting(session, level, village, report, priorities));
