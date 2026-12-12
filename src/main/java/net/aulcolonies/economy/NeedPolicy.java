@@ -77,6 +77,14 @@ public final class NeedPolicy {
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /** Норма конюшни (M8): сёдла и корм для разведения лошадей, {@code need:stable/<предмет>}, приоритет категории стройки. */
+    public static Request stable(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Stable norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "stable/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма материалов голема: {@code need:golem/<предмет>}, приоритет категории стройки. */
     public static Request golem(String item, long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");

@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: open stable with a back wall, three hay bales and a slab roof on log posts",
+  "size": { "x": 7, "y": 4, "z": 5 },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "P": "minecraft:oak_planks",
+    "H": "minecraft:hay_block[axis=y]",
+    "S": "minecraft:oak_slab[type=bottom]"
+  },
+  "layers": [
+    ["LPPPPPL", "PPPPPPP", "PPPPPPP", "PPPPPPP", "LPPPPPL"],
+    ["LPPPPPL", ".H.H.H.", ".......", ".......", "L.....L"],
+    ["LPPPPPL", ".......", ".......", ".......", "L.....L"],
+    ["SSSSSSS", "SSSSSSS", "SSSSSSS", "SSSSSSS", "SSSSSSS"]
+  ]
+}

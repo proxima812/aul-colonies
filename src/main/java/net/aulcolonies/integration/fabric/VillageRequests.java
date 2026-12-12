@@ -140,6 +140,7 @@ public final class VillageRequests {
         requests.addAll(breeding(session, level, village, report, priorities));
         requests.addAll(lighting(session, level, village, report, priorities));
         requests.addAll(bell(session, level, village, report, priorities));
+        requests.addAll(stable(session, level, village, report, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
         var development = net.aulcolonies.AulColoniesMod.bootstrap().development(server).flatMap(last -> last.plan(village.id()));
         if (VillageFounding.ready(level, village, development)) requests.add(NeedPolicy.expedition(priorities));
@@ -210,6 +211,31 @@ public final class VillageRequests {
         boolean stocked = VillageEconomy.stockById(report.stock()).getOrDefault(NeedPolicy.BELL_ITEM, 0L) > 0;
         session.citizens().bellNeeded(village.id(), stocked || carried);
         return carried ? List.of() : List.of(NeedPolicy.bell(priorities));
+    }
+
+    /**
+     * Конюшня (M8): пока у деревни есть достроенная конюшня, нужен животновод, а склад держит сёдла — по одному на
+     * приручённую взрослую лошадь деревни без седла — и, пока стадо меньше предела, две золотые моркови на пару. Седло и
+     * морковь, которые жители уже несут, из нормы вычитаются. Изготовить их может ремесленник, иначе их приносит игрок.
+     */
+    private static List<Request> stable(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                        PriorityTable priorities) {
+        var stables = VillageHorses.stables(level, village);
+        session.citizens().herderNeeded(village.id(), !stables.isEmpty());
+        if (stables.isEmpty()) return List.of();
+        var herd = VillageHorses.herd(level, village);
+        var residents = CitizenController.residents(level, village);
+        long carriedSaddles = residents.stream().mapToLong(v -> v.getInventory().countItem(net.minecraft.world.item.Items.SADDLE)).sum();
+        long carriedFood = residents.stream().mapToLong(v -> v.getInventory().countItem(net.minecraft.world.item.Items.GOLDEN_CARROT)).sum();
+        var result = new ArrayList<Request>();
+        long saddles = herd.stream().filter(horse -> horse.isTamed() && !horse.isBaby() && !horse.isSaddled()).count() - carriedSaddles;
+        if (saddles > 0) result.add(NeedPolicy.stable("minecraft:saddle", saddles, priorities));
+        long tamed = herd.stream().filter(horse -> horse.isTamed() && !horse.isBaby()).count();
+        long food = 2 - carriedFood;
+        if (herd.size() < VillageHorses.capacity(stables) && tamed >= 2 && food > 0) {
+            result.add(NeedPolicy.stable("minecraft:golden_carrot", food, priorities));
+        }
+        return result;
     }
 
     /**

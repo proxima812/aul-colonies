@@ -145,10 +145,12 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples from storage |
-| Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
+| Herder | breeds cows, chickens and pigs and collects regular eggs; with a stable, tames, saddles and breeds the village horses | manual assignment by an operator or a stable; wheat, wheat seeds or carrots; for horses, saddles and golden carrots or golden apples |
 | Unassigned | a villager with no work yet | — |
 
 To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging. Without a banner, an assigned miner digs its own spiral staircase down on flat ground between the village core and its edge, then a gallery with side branches at the bottom, lit with torches from storage. A branch stops before water or lava.
+
+A village with 8 or more adults builds a stable on its own. The herder claims and tames free horses on the territory, saddles them from storage and breeds up to 4 horses per stable. The village crafts saddles and golden carrots or asks the player for them. Village horses stay near the stable.
 
 A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 

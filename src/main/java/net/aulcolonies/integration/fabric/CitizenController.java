@@ -120,6 +120,13 @@ public final class CitizenController {
     }
 
     private final Set<VillageId> healerNeeded = new HashSet<>();
+    /** M8: у деревни есть конюшня — нужен животновод. */
+    private final Set<VillageId> herderNeeded = new HashSet<>();
+
+    void herderNeeded(VillageId village, boolean needed) {
+        if (needed) herderNeeded.add(village);
+        else herderNeeded.remove(village);
+    }
     private final Set<VillageId> keeperNeeded = new HashSet<>();
 
     void keeperNeeded(VillageId village, boolean needed) {
@@ -270,6 +277,7 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER) : farmers, farmers),
                 new WorkforcePlanner.Demand(Profession.QUARRYMAN, gatherers(village, Profession.QUARRYMAN), quarrymen),
                 new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village) ? 1 : 0, 1),
+                new WorkforcePlanner.Demand(Profession.HERDER, herderNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
                         worker(quotas.shepherdsPerVillage(), adults)));
     }

@@ -96,10 +96,13 @@ public final class VillageDevelopment {
         var repair = loaded && decision == HousingRule.Decision.ENOUGH_BEDS ? damaged(server, level, economy, village) : null;
         boolean available = loaded && decision == HousingRule.Decision.ENOUGH_BEDS && repair == null && open.isEmpty();
         boolean warehouse = available && needsWarehouse(level, session, village);
-        boolean road = available && !warehouse && !workshop && !sawmill
+        // M8: конюшня — взрослых не меньше VillageHorses.STABLE_ADULTS, а достроенной конюшни ещё нет.
+        boolean stable = available && !warehouse && !workshop && !sawmill && adults >= VillageHorses.STABLE_ADULTS
+                && VillageHorses.stables(level, village).isEmpty();
+        boolean road = available && !warehouse && !workshop && !sawmill && !stable
                 && constructions.roads().update(level, session, village);
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
-                || (decision == HousingRule.Decision.ENOUGH_BEDS && (warehouse || workshop || sawmill || repair != null || road)));
+                || (decision == HousingRule.Decision.ENOUGH_BEDS && (warehouse || workshop || sawmill || stable || repair != null || road)));
         String detail = switch (decision) {
             case BUILD -> {
                 // Жилые чертежи библиотеки (в том числе из датапаков) по нехватке кроватей с чередованием; первый, для
@@ -122,6 +125,8 @@ public final class VillageDevelopment {
                         : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
                 if (sawmill) yield builder ? "лесопилка: " + build(server, level, session, economy, village, Workplaces.SAWMILL)
                         : "нужна лесопилка: строителя назначит планировщик рабочей силы";
+                if (stable) yield builder ? "конюшня: " + build(server, level, session, economy, village, VillageHorses.STABLE)
+                        : "нужна конюшня: строителя назначит планировщик рабочей силы";
                 yield road ? "дорога " + constructions.roads().describe(village.id()) : "";
             }
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0
