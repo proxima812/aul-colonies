@@ -13,6 +13,8 @@ import java.util.Optional;
  * <p>Лестница занимает квадрат {@value #SIZE}×{@value #SIZE}: средний столб остаётся, ступени идут по кругу из восьми
  * клеток вокруг него, каждая следующая на блок ниже. Ступень вырезается на {@value #HEADROOM} блока в высоту, поэтому житель
  * спускается и поднимается по ней без лестниц и прыжков выше блока. Между витками остаётся пять блоков породы.
+ *
+ * <p>На рабочей глубине от последней ступени идёт галерея с боковыми ветками ({@link Shaft#tunnels()}, J2).
  */
 public final class MinePlanner {
     /** Сторона квадрата лестницы. */
@@ -34,8 +36,19 @@ public final class MinePlanner {
     /** Шаг перебора мест. */
     public static final int SITE_STEP = 2;
 
+    /** Длина галереи на рабочей глубине от последней ступени (J2). */
+    public static final int GALLERY_LENGTH = 24;
+    /** Ветки отходят от каждой {@value}-й клетки галереи: между соседними ветками три блока породы. */
+    public static final int BRANCH_SPACING = 4;
+    /** Длина боковой ветки. */
+    public static final int BRANCH_LENGTH = 8;
+    /** В туннеле факел стоит на каждой {@value}-й клетке. */
+    public static final int TUNNEL_TORCH = 6;
+
     /** Круг ступеней по часовой стрелке от северо-западного угла: соседние клетки — общие стороны. */
     private static final int[][] RING = {{0, 0}, {1, 0}, {2, 0}, {2, 1}, {2, 2}, {1, 2}, {0, 2}, {0, 1}};
+    /** Направление наружу квадрата для клетки круга: ход к следующей клетке, повёрнутый против часовой стрелки. */
+    private static final int[][] OUTWARD = {{0, -1}, {0, -1}, {1, 0}, {1, 0}, {0, 1}, {0, 1}, {-1, 0}, {-1, 0}};
 
     private MinePlanner() {}
 
@@ -70,6 +83,29 @@ public final class MinePlanner {
             return new Cell(x + offset[0], top + 1 - k, z + offset[1]);
         }
 
+        /** Последняя ступень: от неё начинается галерея. */
+        public Cell bottom() {
+            return cell(steps - 1);
+        }
+
+        /**
+         * Туннели рабочей глубины в порядке выемки (J2): сначала галерея длиной {@link #GALLERY_LENGTH} от последней
+         * ступени наружу квадрата, затем пары веток длиной {@link #BRANCH_LENGTH} в обе стороны от каждой
+         * {@link #BRANCH_SPACING}-й клетки галереи, от ближней к лестнице к дальней.
+         */
+        public List<Tunnel> tunnels() {
+            var out = OUTWARD[(steps - 1) % OUTWARD.length];
+            var gallery = new Tunnel(bottom(), out[0], out[1], GALLERY_LENGTH);
+            var tunnels = new ArrayList<Tunnel>();
+            tunnels.add(gallery);
+            for (int i = BRANCH_SPACING - 1; i < GALLERY_LENGTH; i += BRANCH_SPACING) {
+                var origin = gallery.cell(i);
+                tunnels.add(new Tunnel(origin, -out[1], out[0], BRANCH_LENGTH));
+                tunnels.add(new Tunnel(origin, out[1], -out[0], BRANCH_LENGTH));
+            }
+            return List.copyOf(tunnels);
+        }
+
         /** Колонна внутри квадрата лестницы. */
         public boolean contains(int blockX, int blockZ) {
             return blockX >= x && blockX < x + SIZE && blockZ >= z && blockZ < z + SIZE;
@@ -81,6 +117,29 @@ public final class MinePlanner {
          */
         public static int steps(int top) {
             return (int) Math.max(0, Math.min(MAX_STEPS, (long) top + 2 - WORK_Y));
+        }
+    }
+
+    /**
+     * Прямой туннель высотой 2 и шириной 1: начало {@code origin} (уже открытая клетка, откуда шахтёр копает первую),
+     * шаг {@code (dx, dz)} по одной оси, {@code length} клеток. Клетка {@code i} — ноги шахтёра на {@code i + 1} шагов
+     * от начала.
+     */
+    public record Tunnel(Cell origin, int dx, int dz, int length) {
+        public Tunnel {
+            Objects.requireNonNull(origin, "origin");
+            if (Math.abs(dx) + Math.abs(dz) != 1) throw new IllegalArgumentException("Tunnel goes along one axis");
+            if (length < 1) throw new IllegalArgumentException("Tunnel needs at least one cell");
+        }
+
+        public Cell cell(int i) {
+            Objects.checkIndex(i, length);
+            return new Cell(origin.x() + dx * (i + 1), origin.y(), origin.z() + dz * (i + 1));
+        }
+
+        /** На клетке {@code i} нужен факел. */
+        public boolean torch(int i) {
+            return (i + 1) % TUNNEL_TORCH == 0;
         }
     }
 
