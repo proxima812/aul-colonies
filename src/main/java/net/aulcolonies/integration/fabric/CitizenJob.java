@@ -43,7 +43,7 @@ interface CitizenJob {
             case HEALER -> Optional.of(new HealerWork(sites));
             case HERDER -> Optional.of(new HerderWork(sites));
             case KEEPER -> Optional.of(new KeeperWork());
-            case MINER -> Optional.of(new MinerWork(sites));
+            case MINER -> Optional.of(new MinerWork(sites, orders));
             case GUARD -> Optional.of(new GuardWork(sites));
             case MERCHANT -> Optional.of(new MerchantWork(sites));
             case ALCHEMIST -> Optional.of(new AlchemistWork(sites));

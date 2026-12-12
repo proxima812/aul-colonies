@@ -16,5 +16,6 @@
   "profession.aul_colonies.merchant": "Merchant",
   "profession.aul_colonies.alchemist": "Alchemist",
   "profession.aul_colonies.settler": "Settler",
-  "office.aul_colonies.mayor": "Mayor"
+  "office.aul_colonies.mayor": "Mayor",
+  "sign.aul_colonies.warehouse": "Warehouse"
 }
