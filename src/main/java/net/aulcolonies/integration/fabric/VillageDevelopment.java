@@ -135,7 +135,7 @@ public final class VillageDevelopment {
         boolean warehouse = available && needsWarehouse(level, session, village);
         // G14: в городе склад, мастерскую и лесопилку выбирает совет мэров участков; у деревни — порядок плана, как раньше.
         // Совет собирается, только когда проект действительно начинается: жилья хватает, ремонта и открытой стройки нет.
-        var council = available ? council(economy, village, warehouse, workshop, sawmill) : Optional.<Council.Result>empty();
+        var council = available ? council(server, economy, village, warehouse, workshop, sawmill) : Optional.<Council.Result>empty();
         if (council.isPresent()) {
             var chosen = council.get().project();
             warehouse = chosen == Council.Project.WAREHOUSE;
@@ -200,10 +200,11 @@ public final class VillageDevelopment {
 
     /**
      * Совет мэров города (G14): голосуют мэры участков из последнего решения дня ({@link VillageGovernance.Report#districts}).
-     * Пусто у деревни (участков нет — проект по порядку плана, как до G14) и когда выбирать не из чего.
+     * Ничью решает раис, если город входит в государство (G15), иначе мэр участка с колоколом. Пусто у деревни (участков нет —
+     * проект по порядку плана, как до G14) и когда выбирать не из чего.
      */
-    private static Optional<Council.Result> council(VillageEconomy economy, Village village, boolean warehouse, boolean workshop,
-                                                    boolean sawmill) {
+    private static Optional<Council.Result> council(MinecraftServer server, VillageEconomy economy, Village village, boolean warehouse,
+                                                    boolean workshop, boolean sawmill) {
         var districts = economy.governance().report(village.id()).map(VillageGovernance.Report::districts).orElse(java.util.List.of());
         if (districts.isEmpty()) return Optional.empty();
         var candidates = new java.util.ArrayList<Council.Project>();
@@ -212,7 +213,23 @@ public final class VillageDevelopment {
         if (sawmill) candidates.add(Council.Project.SAWMILL);
         var members = districts.stream().filter(entry -> entry.mayor().isPresent())
                 .map(entry -> new Council.Member(entry.seat().district(), entry.seat().bell(), entry.mayor().get())).toList();
-        return Council.decide(candidates, members);
+        return Council.decide(candidates, members, rais(server, village));
+    }
+
+    /**
+     * Раис государства поселения для ничьей совета: раис-житель решает по своему характеру, раис-игрок — по характеру NPC,
+     * решающего в его поселении (последние показатели члена государства); без замера — по характеру из UUID игрока.
+     */
+    private static Optional<Council.Rais> rais(MinecraftServer server, Village village) {
+        var state = VillageStates.of(server, village.id());
+        var rais = state.flatMap(net.aulcolonies.governance.State::rais);
+        if (rais.isEmpty()) return Optional.empty();
+        var holder = rais.get();
+        var character = holder.player()
+                ? state.get().member(holder.village()).flatMap(net.aulcolonies.governance.State.Member::standing)
+                        .map(net.aulcolonies.governance.State.Standing::character).orElse(net.aulcolonies.governance.MayorPolicy.character(holder.holder()))
+                : net.aulcolonies.governance.MayorPolicy.character(holder.holder());
+        return Optional.of(new Council.Rais(holder.name(), character));
     }
 
     /** Новый карьер (R10), если он нужен; пояснение для {@code /aul village plan} или пустая строка. */

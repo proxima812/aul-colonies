@@ -157,17 +157,13 @@ public final class VillageFactions {
     private static Optional<Village> standing(ServerPlayer player, ModBootstrap bootstrap) {
         var session = bootstrap.session(player.level().getServer());
         if (session.isEmpty() || !bootstrap.config().general().enabled()) {
-            tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
+            PlayerText.tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
             return Optional.empty();
         }
         var village = session.get().villages().findContaining(new VillageLocation(player.level().dimension().identifier().toString(),
                 player.getBlockX(), player.getBlockY(), player.getBlockZ())).filter(found -> found.state() == VillageState.ACTIVE);
-        if (village.isEmpty()) tell(player, ChatFormatting.RED, "Встаньте на территорию деревни.", "Stand on a village's territory.");
+        if (village.isEmpty()) PlayerText.tell(player, ChatFormatting.RED, "Встаньте на территорию деревни.", "Stand on a village's territory.");
         return village;
-    }
-
-    private static void tell(ServerPlayer player, ChatFormatting color, String ru, String en) {
-        player.sendSystemMessage(Component.literal(PlayerText.t(player, ru, en)).withStyle(color));
     }
 
     /** {@code /aul faction}: фракция деревни, где стоит игрок, — имя, цвет, поселения, ключ и кто может переименовать. */
@@ -192,7 +188,7 @@ public final class VillageFactions {
                         "Faction of the state " + VillageStates.title(player, value) + ": " + String.join(", ", members)))
                 .orElseGet(() -> PlayerText.t(player, "Одиночная деревня " + PlayerText.village(player, village.get().id()) + ".",
                         "A lone village " + PlayerText.village(player, village.get().id()) + "."))));
-        tell(player, ChatFormatting.GRAY, "Имя фракции меняет " + (state.isPresent() ? "раис-игрок государства" : "мэр-игрок деревни")
+        PlayerText.tell(player, ChatFormatting.GRAY, "Имя фракции меняет " + (state.isPresent() ? "раис-игрок государства" : "мэр-игрок деревни")
                         + ": /aul faction name <имя> (до " + Faction.MAX_NAME + " символов), /aul faction name — вернуть имя по "
                         + (state.isPresent() ? "столице" : "деревне") + ". Цвет закрепляется при первом обходе и не повторяет цвет соседей.",
                 "The " + (state.isPresent() ? "player rais of the state" : "player mayor of the village") + " renames the faction: /aul faction name <name> (up to "
@@ -217,7 +213,7 @@ public final class VillageFactions {
                 : player.level() instanceof ServerLevel level
                 && OfficePowers.allows(VillageElections.playerMayor(level, village.get()), player.getUUID(), OfficePowers.Power.FACTION);
         if (!head && !operator) {
-            tell(player, ChatFormatting.RED, state.isPresent()
+            PlayerText.tell(player, ChatFormatting.RED, state.isPresent()
                             ? "Имя фракции государства меняет раис-игрок; вы не раис государства " + VillageStates.title(player, state.get()) + "."
                             : "Имя фракции деревни меняет её мэр-игрок; вы не мэр " + PlayerText.village(player, village.get().id()) + ".",
                     state.isPresent()
@@ -227,13 +223,13 @@ public final class VillageFactions {
         }
         var name = Faction.clean(input);
         if (input != null && !input.isBlank() && name.isEmpty()) {
-            tell(player, ChatFormatting.RED, "Пустое имя.", "Empty name.");
+            PlayerText.tell(player, ChatFormatting.RED, "Пустое имя.", "Empty name.");
             return 0;
         }
         var current = of(before, id);
         var after = before.with(current.withName(name));
         if (after == before && before.faction(current.id()).isEmpty()) {
-            tell(player, ChatFormatting.RED, "Фракций в мире слишком много (" + States.MAX_FACTIONS + "): имя сохранить некуда.",
+            PlayerText.tell(player, ChatFormatting.RED, "Фракций в мире слишком много (" + States.MAX_FACTIONS + "): имя сохранить некуда.",
                     "Too many factions in the world (" + States.MAX_FACTIONS + "): the name cannot be saved.");
             return 0;
         }

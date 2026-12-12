@@ -27,7 +27,7 @@
 - `WalkNodeEvaluator.getPathType(PathfindingContext, int, int, int)` совпадает с примером навыка.
 - Attachments в проекте регистрируются через `AttachmentRegistry.create(…)`; образец — [ProtectedBlocks](../../src/main/java/net/aulcolonies/integration/fabric/ProtectedBlocks.java).
 - Права команд: `source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR)` вместо `hasPermission(2)`.
-- Префикс для `@Unique`-полей и внедряемых методов — `aul_colonies$`.
+- Префикс для `@Unique`-полей, внедряемых методов и методов accessor/invoker — `aulColonies$` (camelCase id мода, как во всех mixin проекта, например [ServerExplosionMixin](../../src/main/java/net/aulcolonies/mixin/ServerExplosionMixin.java)); навык `mc-mixin-craft` пишет `modid$` — у нас это `aulColonies$`, не `aul_colonies$`.
 - Взрыв на сервере — `net.minecraft.world.level.ServerExplosion` (интерфейс `Explosion`): `explode()` вызывает `calculateExplodedPositions()` → `hurtEntities()` → `interactWithBlocks(List)` → `createFire(List)`. Сигнатуры сверены `javap` по Mojang-маппингу 2026-12-12; образец — [ServerExplosionMixin](../../src/main/java/net/aulcolonies/mixin/ServerExplosionMixin.java). MixinExtras (`@WrapOperation`, `@ModifyExpressionValue`) поставляется с Fabric Loader 0.20.1 и доступен без отдельной зависимости.
 - Ссылки на навыки, которые не установлены (`mc-config`, `mc-mod-testing`, `mc-registration`, `mc-testing-mock`), и на моды Concord (Tribulation, Prosperity, Meridian) пропускать.
 - Требования навыков писать Game Tests сразу не действуют на этапе кода и архитектуры: проверки записываются в [план проверок](../TEST_PLAN.md) и выполняются по запросу.

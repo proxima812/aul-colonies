@@ -35,7 +35,8 @@ final class VillageTrade {
         for (var order : VillageStates.transports(level.getServer(), seller.id())) {
             var buyer = session.villages().find(new net.aulcolonies.village.VillageId(order.to()));
             if (buyer.isEmpty() || buyer.get().state() != VillageState.ACTIVE || !buyer.get().center().dimension().equals(seller.center().dimension())) continue;
-            long count = Math.min(Math.min(surplus.getOrDefault(order.item(), 0L), order.remaining()), MAX_LOAD);
+            // Заказ, груз которого уже везёт торговец (State.Transport#carrier), второй раз не выдаётся.
+            long count = Math.min(Math.min(surplus.getOrDefault(order.item(), 0L), order.free()), MAX_LOAD);
             if (count > 0) return Optional.of(new Deal(buyer.get(), order.item(), (int) count, 0, true));
         }
         Deal best = null;

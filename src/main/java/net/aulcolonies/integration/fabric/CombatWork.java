@@ -43,13 +43,15 @@ import java.util.TreeMap;
  *   настоящей едой: из инвентаря, а если её нет — со склада. Бой возобновляется с {@link #RECOVERED_HEALTH}.</li>
  *   <li>Цель — раз в {@link #SCAN_TICKS} тиков: тот, кто ранил жителя, если он враг ({@link CitizenCombat#enemy}), иначе
  *   ближайший видимый враг в {@link #SEARCH_RADIUS} блоках внутри территории. Спящий житель просыпается, только если враг
- *   ближе {@link #WAKE_RADIUS}. Цель, ушедшая дальше {@link #LEASH} блоков за край территории, бросается.</li>
+ *   ближе {@link #WAKE_RADIUS}. Цель, ушедшая дальше {@link #LEASH} блоков за край территории, бросается. Всадник (M9)
+ *   за край своей территории не выезжает: там он спешивается, лошадь уходит в конюшню, погоня — пешком.</li>
  *   <li>Снаряжение (M4, {@link CombatGear}): броня из инвентаря надевается сразу; без цели днём раз в {@link #GEAR_TICKS}
  *   тиков — лишнее снаряжение на склад, затем поход за оружием или бронёй лучше надетой, затем материал для починки
  *   изношенного куска.</li>
  *   <li>Помощь союзникам (G17): раз в {@link #AID_TICKS} тиков — поселение своего государства или фракции в союзе под
  *   рейдом рядом ({@link VillageDiplomacy#aid}); боец идёт туда отрезками по {@link #LEG} блоков, бьёт врагов на его
- *   территории и обходит её, а после рейда возвращается домой тем же шагом.</li>
+ *   территории и обходит её, а после рейда возвращается домой тем же шагом. Всадник перед походом спешивается: лошадь
+ *   деревни остаётся дома (M9).</li>
  *   <li>Без цели днём — пополнение боеприпасов, если их меньше половины партии, иначе обход территории: случайная
  *   точка в пределах территории раз в {@link #PATROL_TICKS} тиков.</li>
  * </ol>
@@ -170,6 +172,8 @@ final class CombatWork implements CitizenJob {
         Cavalry.spare(villager);
         // G17: при рейде у союзника рядом часть бойцов идёт к нему; бой и обход — на его территории.
         var theatre = theatre(level, villager, village, now);
+        // M9: лошадь деревни не уходит с территории — к союзнику боец идёт пешком, лошадь возвращается в конюшню.
+        if (theatre != village) Cavalry.dismount(villager);
         if (fight(level, villager, theatre, now)) return;
         if (theatre != village) {
             march(level, villager, theatre);
@@ -351,6 +355,8 @@ final class CombatWork implements CitizenJob {
             }
         }
         if (target == null) return false;
+        // M9: погоня за край своей территории — пешком; лошадь уходит в конюшню.
+        if (Cavalry.mounted(villager) && !within(village, villager, 0)) Cavalry.dismount(villager);
         stage = Stage.FIGHT;
         reason = "";
         return true;
@@ -537,10 +543,7 @@ final class CombatWork implements CitizenJob {
 
     /** Сущность внутри территории или не дальше {@code extra} блоков за её краем. */
     private static boolean within(Village village, LivingEntity entity, int extra) {
-        long dx = (long) village.center().x() - entity.getBlockX();
-        long dz = (long) village.center().z() - entity.getBlockZ();
-        long radius = (long) village.radius() + extra;
-        return dx * dx + dz * dz <= radius * radius;
+        return VillageProtection.within(village, entity.getBlockX(), entity.getBlockZ(), extra);
     }
 
     /**

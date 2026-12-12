@@ -175,10 +175,7 @@ final class Cavalry {
         villager.stopRiding();
         villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         unequip(horse);
-        if (horse.hasHome()) {
-            var home = horse.getHomePosition();
-            horse.getNavigation().moveTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5, 1.0);
-        }
+        VillageHorses.sendHome(horse);
     }
 
     /** Работа снята: житель спешивается, путь к лошади и к колоколу забыт. */

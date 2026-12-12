@@ -88,7 +88,7 @@ public final class Reputation {
      */
     public static int contribution(long before, long amount, int maxStack) {
         if (amount <= 0 || before < 0) return 0;
-        long per = Math.max(1, maxStack / 4);
+        long per = net.aulcolonies.economy.MarketPlan.buyBatch(maxStack);
         long emeralds = (before + amount) / per - before / per;
         return (int) Math.min(MAX - MIN, emeralds * CONTRIBUTION_PER_EMERALD);
     }

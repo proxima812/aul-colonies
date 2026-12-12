@@ -281,7 +281,7 @@ public final class VillageBoard {
         String path = blueprint.substring(blueprint.indexOf(':') + 1);
         int variant = path.indexOf('.');
         if (variant >= 0) path = path.substring(0, variant);
-        if (!ru) return path.replace('_', ' ');
+        if (!ru) return path.equals("timber_warehouse") ? "small warehouse" : path.replace('_', ' ');
         return switch (path) {
             case "small_cottage" -> "дом";
             case "family_house" -> "большой дом";
@@ -289,6 +289,9 @@ public final class VillageBoard {
             case "long_house" -> "длинный дом";
             case "small_workshop" -> "мастерская";
             case "small_warehouse", "timber_warehouse" -> "малый склад";
+            case "town_hall" -> "ратуша";
+            case "stable" -> "конюшня";
+            case "sawmill" -> "лесопилка";
             default -> path;
         };
     }

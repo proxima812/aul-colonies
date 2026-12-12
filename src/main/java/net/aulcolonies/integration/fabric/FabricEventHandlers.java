@@ -38,6 +38,8 @@ public final class FabricEventHandlers {
         ZoneBanners.register();
         // Карьеры поселений (R10): кэш меток сбрасывается при остановке сервера.
         QuarryWork.register();
+        // Захваты варочных стоек алхимиков: сбрасываются при остановке сервера.
+        AlchemistWork.register();
         // Прилавок склада: Shift+ПКМ пустой рукой по сундуку склада — ванильное окно торговли (P5).
         VillageMarket.register(bootstrap);
         VillageMarket.registerSync();

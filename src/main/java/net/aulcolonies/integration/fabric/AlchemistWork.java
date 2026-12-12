@@ -132,6 +132,11 @@ final class AlchemistWork implements CitizenJob {
     /** Занятые стойки: «измерение|позиция» → захват. */
     private static final Map<String, Claim> STANDS = new HashMap<>();
 
+    /** Сбрасывает захваты стоек при остановке сервера, чтобы захваты одного мира не попали в другой. */
+    static void register() {
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> STANDS.clear());
+    }
+
     private record Task(ReservationLedger ledger, String owner) implements WarehouseWithdrawal.Task {
         @Override public String placeholder(String itemId) { return ""; }
     }

@@ -106,16 +106,31 @@ public record State(UUID id, long created, UUID capital, List<Member> members, i
     /** Голос на выборах раиса: мэр поселения {@code voter} за мэра поселения {@code candidate}; {@code player} — голос игрока. */
     public record Vote(UUID voter, UUID candidate, boolean player) {}
 
-    /** Заказ перевозки недели раиса: из поселения {@code from} в {@code to}, сколько велено и сколько уже доставлено. */
-    public record Transport(long day, UUID from, UUID to, String item, int count, int delivered) {
+    /**
+     * Заказ перевозки недели раиса: из поселения {@code from} в {@code to}, сколько велено и сколько уже доставлено. Груз в
+     * пути: {@code carrier} — торговец (UUID сущности), который его везёт, {@code loaded} — сколько он забрал со склада; так
+     * после рестарта торговец довозит уже загруженное, а заказ не выдаётся второй раз.
+     */
+    public record Transport(long day, UUID from, UUID to, String item, int count, int delivered, Optional<UUID> carrier, int loaded) {
         public Transport {
             Objects.requireNonNull(from, "from");
             Objects.requireNonNull(to, "to");
             Objects.requireNonNull(item, "item");
-            if (count < 0 || delivered < 0) throw new IllegalArgumentException("negative transport");
+            Objects.requireNonNull(carrier, "carrier");
+            if (count < 0 || delivered < 0 || loaded < 0) throw new IllegalArgumentException("negative transport");
+            if (carrier.isEmpty()) loaded = 0;
+        }
+
+        public Transport(long day, UUID from, UUID to, String item, int count, int delivered) {
+            this(day, from, to, item, count, delivered, Optional.empty(), 0);
         }
 
         public int remaining() { return Math.max(0, count - delivered); }
+
+        /** Сколько ещё не доставлено и не в пути — столько можно поручить торговцу. */
+        public int free() { return carrier.isPresent() ? 0 : remaining(); }
+
+        Transport carried(Optional<UUID> by, int amount) { return new Transport(day, from, to, item, count, delivered, by, amount); }
 
         public boolean done() { return remaining() == 0; }
     }
@@ -316,22 +331,69 @@ public record State(UUID id, long created, UUID capital, List<Member> members, i
         return balances.stream().filter(balance -> balance.village().equals(village)).count() == 1;
     }
 
-    /** Торговец поселения {@code from} доставил {@code count} предметов в {@code to}: засчитывается в первый открытый подходящий заказ. */
-    public State delivered(UUID from, UUID to, String item, int count) {
-        if (count <= 0) return this;
+    /**
+     * Торговец поселения {@code from} доставил {@code count} предметов в {@code to}: сначала в заказ, который он везёт
+     * ({@code carrier}; отметка груза снимается), остаток — в первые открытые подходящие заказы.
+     */
+    public State delivered(UUID from, UUID to, String item, int count, Optional<UUID> carrier) {
         var list = new ArrayList<Transport>();
-        int left = count;
+        int left = Math.max(0, count);
+        boolean changed = false;
         for (var order : transports) {
-            if (left > 0 && order.from().equals(from) && order.to().equals(to) && order.item().equals(item) && !order.done()) {
+            if (carrier.isPresent() && order.carrier().equals(carrier) && order.from().equals(from) && order.to().equals(to) && order.item().equals(item)) {
                 int add = Math.min(left, order.remaining());
                 left -= add;
                 list.add(new Transport(order.day(), order.from(), order.to(), order.item(), order.count(), order.delivered() + add));
+                changed = true;
             } else {
                 list.add(order);
             }
         }
-        if (left == count) return this;
+        for (int i = 0; i < list.size() && left > 0; i++) {
+            var order = list.get(i);
+            if (order.from().equals(from) && order.to().equals(to) && order.item().equals(item) && order.free() > 0) {
+                int add = Math.min(left, order.free());
+                left -= add;
+                list.set(i, new Transport(order.day(), order.from(), order.to(), order.item(), order.count(), order.delivered() + add));
+                changed = true;
+            }
+        }
+        if (!changed) return this;
         return new State(id, created, capital, members, term, termStart, rais, deputy, votes, ballot, week, list);
+    }
+
+    /** Без торговца: как {@link #delivered(UUID, UUID, String, int, Optional)} с пустым {@code carrier}. */
+    public State delivered(UUID from, UUID to, String item, int count) {
+        return count <= 0 ? this : delivered(from, to, item, count, Optional.empty());
+    }
+
+    /**
+     * Торговец {@code carrier} забрал со склада {@code count} предметов по первому свободному подходящему заказу: заказ
+     * отмечается грузом в пути. Без подходящего свободного заказа — без изменений.
+     */
+    public State load(UUID from, UUID to, String item, int count, UUID carrier) {
+        if (count <= 0) return this;
+        var list = new ArrayList<>(transports);
+        for (int i = 0; i < list.size(); i++) {
+            var order = list.get(i);
+            if (order.from().equals(from) && order.to().equals(to) && order.item().equals(item) && order.free() > 0) {
+                list.set(i, order.carried(Optional.of(carrier), Math.min(count, order.remaining())));
+                return new State(id, created, capital, members, term, termStart, rais, deputy, votes, ballot, week, list);
+            }
+        }
+        return this;
+    }
+
+    /** Торговец {@code carrier} вернул груз домой (или потерял): его отметки снимаются, заказы снова свободны. */
+    public State unload(UUID carrier) {
+        if (transports.stream().noneMatch(order -> order.carrier().filter(carrier::equals).isPresent())) return this;
+        var list = transports.stream().map(order -> order.carrier().filter(carrier::equals).isPresent() ? order.carried(Optional.empty(), 0) : order).toList();
+        return new State(id, created, capital, members, term, termStart, rais, deputy, votes, ballot, week, list);
+    }
+
+    /** Заказ, груз которого везёт торговец {@code carrier}. */
+    public Optional<Transport> carried(UUID carrier) {
+        return transports.stream().filter(order -> order.carrier().filter(carrier::equals).isPresent()).findFirst();
     }
 
     /** Открытые заказы перевозки, которые везёт торговец поселения {@code from}, в порядке недели раиса. */

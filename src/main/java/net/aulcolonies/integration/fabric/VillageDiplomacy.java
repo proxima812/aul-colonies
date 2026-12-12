@@ -18,6 +18,7 @@ import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageState;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -59,7 +60,10 @@ public final class VillageDiplomacy {
     public static final int AID_REACH = State.REACH;
     private static final int ANNOUNCE_RADIUS = 256;
 
-    /** Нарушение границ засчитывается игроку у деревни не чаще раза в игровой день. */
+    /**
+     * Нарушение границ засчитывается игроку у деревни не чаще раза в игровой день. Записи прошлых дней удаляются при новой
+     * записи, записи игрока — при его отключении, всё — при остановке сервера.
+     */
     private record Crossing(UUID player, VillageId village) {}
 
     private static final Map<Crossing, Long> CROSSED = new HashMap<>();
@@ -74,6 +78,10 @@ public final class VillageDiplomacy {
             if (entity.level() instanceof ServerLevel level) killed(bootstrap, level, entity, source.getEntity());
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> CROSSED.clear());
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            var id = handler.getPlayer().getUUID();
+            CROSSED.keySet().removeIf(key -> key.player().equals(id));
+        });
     }
 
     private static long today(MinecraftServer server) {
@@ -171,6 +179,7 @@ public final class VillageDiplomacy {
         var key = new Crossing(player.getUUID(), village);
         var last = CROSSED.get(key);
         if (last != null && last == today) return;
+        CROSSED.values().removeIf(day -> day != today);
         CROSSED.put(key, today);
         var found = session.villages().find(village);
         if (found.isEmpty()) return;
@@ -411,20 +420,16 @@ public final class VillageDiplomacy {
         var server = player.level().getServer();
         var session = bootstrap.session(server);
         if (session.isEmpty() || !bootstrap.config().general().enabled()) {
-            tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
+            PlayerText.tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
             return null;
         }
         var village = session.get().villages().findContaining(new VillageLocation(player.level().dimension().identifier().toString(),
                 player.getBlockX(), player.getBlockY(), player.getBlockZ())).filter(found -> found.state() == VillageState.ACTIVE);
         if (village.isEmpty()) {
-            tell(player, ChatFormatting.RED, "Встаньте на территорию деревни.", "Stand on a village's territory.");
+            PlayerText.tell(player, ChatFormatting.RED, "Встаньте на территорию деревни.", "Stand on a village's territory.");
             return null;
         }
         return new Here(player, session.get(), server, village.get(), today(server));
-    }
-
-    private static void tell(ServerPlayer player, ChatFormatting color, String ru, String en) {
-        player.sendSystemMessage(Component.literal(PlayerText.t(player, ru, en)).withStyle(color));
     }
 
     /** {@code /aul faction relations}: отношения фракции деревни, где стоит игрок, с оценкой, событиями и объяснением. */
@@ -437,7 +442,7 @@ public final class VillageDiplomacy {
                 .append(VillageFactions.title(player, registry, here.village().id().value())));
         var list = registry.relationsOf(faction);
         if (list.isEmpty()) {
-            tell(player, ChatFormatting.GRAY, "Со всеми фракциями мир, оценка 0: событий ещё не было.", "Peace with every faction, score 0: no events yet.");
+            PlayerText.tell(player, ChatFormatting.GRAY, "Со всеми фракциями мир, оценка 0: событий ещё не было.", "Peace with every faction, score 0: no events yet.");
         }
         for (var stored : list) {
             var relation = Diplomacy.settle(stored, here.today());
@@ -454,17 +459,17 @@ public final class VillageDiplomacy {
                 why.append(cause(player, event.cause())).append(' ').append(event.delta() > 0 ? "+" : "").append(event.delta())
                         .append(PlayerText.t(player, " (день ", " (day ")).append(event.day()).append(')');
             }
-            if (!why.isEmpty()) tell(player, ChatFormatting.GRAY, "  События: " + why, "  Events: " + why);
-            relation.offer().ifPresent(offer -> tell(player, ChatFormatting.YELLOW,
+            if (!why.isEmpty()) PlayerText.tell(player, ChatFormatting.GRAY, "  События: " + why, "  Events: " + why);
+            relation.offer().ifPresent(offer -> PlayerText.tell(player, ChatFormatting.YELLOW,
                     "  Предложение " + (offer.status() == Relation.Status.ALLIANCE ? "союза" : "мира") + " от "
                             + (offer.from().equals(faction) ? "вашей фракции" : "этой фракции") + " (день " + offer.day() + ")",
                     "  " + (offer.status() == Relation.Status.ALLIANCE ? "Alliance" : "Peace") + " offer from "
                             + (offer.from().equals(faction) ? "your faction" : "this faction") + " (day " + offer.day() + ")"));
             var explanation = explain(player, relation, npc(here.server(), here.session(), registry, relation.first()),
                     npc(here.server(), here.session(), registry, relation.second()));
-            tell(player, ChatFormatting.GRAY, "  " + explanation, "  " + explanation);
+            PlayerText.tell(player, ChatFormatting.GRAY, "  " + explanation, "  " + explanation);
         }
-        tell(player, ChatFormatting.GRAY,
+        PlayerText.tell(player, ChatFormatting.GRAY,
                 "Оценка растёт от торговли, подарков и помощи при рейде, падает от краж, нападений и нарушений границ; без событий "
                         + "возвращается к нулю на " + Diplomacy.DECAY_PER_DAY + " в день. NPC-глава решает раз в день; глава-игрок — "
                         + "/aul faction ally|peace|hostile <деревня>.",
@@ -517,7 +522,7 @@ public final class VillageDiplomacy {
                 : player.level() instanceof ServerLevel level
                 && OfficePowers.allows(VillageElections.playerMayor(level, own), player.getUUID(), OfficePowers.Power.DIPLOMACY);
         if (!head && !operator) {
-            tell(player, ChatFormatting.RED, "Дипломатию ведёт глава фракции: раис-игрок государства или мэр-игрок одиночной деревни. Вы не глава фракции "
+            PlayerText.tell(player, ChatFormatting.RED, "Дипломатию ведёт глава фракции: раис-игрок государства или мэр-игрок одиночной деревни. Вы не глава фракции "
                             + PlayerText.village(player, own.id()) + ".",
                     "Diplomacy is run by the faction head: a player rais or the player mayor of a lone village. You do not head the faction of "
                             + PlayerText.village(player, own.id()) + ".");
@@ -528,7 +533,7 @@ public final class VillageDiplomacy {
         if (chosen.isEmpty()) {
             var names = options.isEmpty() ? PlayerText.t(player, "нет", "none")
                     : String.join(", ", options.stream().map(id -> VillageStates.name(player, id)).toList());
-            tell(player, input == null ? ChatFormatting.GOLD : ChatFormatting.RED,
+            PlayerText.tell(player, input == null ? ChatFormatting.GOLD : ChatFormatting.RED,
                     (input == null ? "" : "Не найдено однозначно: «" + input + "». ") + "Поселения других фракций не дальше "
                             + Faction.NEIGHBOUR_DISTANCE + " блоков: " + names + ".",
                     (input == null ? "" : "No unique match for \"" + input + "\". ") + "Settlements of other factions within "
@@ -556,7 +561,7 @@ public final class VillageDiplomacy {
             case ALLIANCE -> {
                 if (current == Relation.Status.ALLIANCE) return already(player, current);
                 if (current == Relation.Status.HOSTILITY) {
-                    tell(player, ChatFormatting.RED, "Сначала мир: /aul faction peace " + VillageStates.name(player, target.id().value()) + ".",
+                    PlayerText.tell(player, ChatFormatting.RED, "Сначала мир: /aul faction peace " + VillageStates.name(player, target.id().value()) + ".",
                             "Make peace first: /aul faction peace " + VillageStates.name(player, target.id().value()) + ".");
                     return 0;
                 }
@@ -573,14 +578,14 @@ public final class VillageDiplomacy {
             var after = before.with(relation.withOffer(Optional.of(new Relation.Offer(mine, wanted, today))), today);
             VillageStates.write(server, before, after);
             String what = PlayerText.t(player, wanted == Relation.Status.ALLIANCE ? "союза" : "мира", wanted == Relation.Status.ALLIANCE ? "alliance" : "peace");
-            tell(player, ChatFormatting.YELLOW, "Предложение " + what + " отправлено главе фракции " + VillageFactions.name(player, before, target.id().value())
+            PlayerText.tell(player, ChatFormatting.YELLOW, "Предложение " + what + " отправлено главе фракции " + VillageFactions.name(player, before, target.id().value())
                             + ": оно примется, когда глава ответит тем же (в течение " + States.PROPOSAL_DAYS + " дн.).",
                     "The " + what + " offer was sent to the head of " + VillageFactions.name(player, before, target.id().value())
                             + ": it takes effect when they answer in kind (within " + States.PROPOSAL_DAYS + " days).");
             var other = server.getPlayerList().getPlayer(otherHead.get());
             if (other != null) {
                 String command = (wanted == Relation.Status.ALLIANCE ? "/aul faction ally " : "/aul faction peace ") + VillageStates.name(other, own.id().value());
-                tell(other, ChatFormatting.GOLD, player.getName().getString() + " предлагает " + (wanted == Relation.Status.ALLIANCE ? "союз" : "мир") + " фракции " + VillageFactions.name(other, before, target.id().value()) + ": " + command + " на территории своей деревни.",
+                PlayerText.tell(other, ChatFormatting.GOLD, player.getName().getString() + " предлагает " + (wanted == Relation.Status.ALLIANCE ? "союз" : "мир") + " фракции " + VillageFactions.name(other, before, target.id().value()) + ": " + command + " на территории своей деревни.",
                         player.getName().getString() + " offers " + (wanted == Relation.Status.ALLIANCE ? "an alliance" : "peace") + " to "
                                 + VillageFactions.name(other, before, target.id().value()) + ": " + command + " on your village's territory.");
             }
@@ -589,7 +594,7 @@ public final class VillageDiplomacy {
         }
         if (!Diplomacy.accepts(wanted, relation.score())) {
             int need = wanted == Relation.Status.ALLIANCE ? Diplomacy.ALLY_ACCEPT : Diplomacy.PEACE_ACCEPT;
-            tell(player, ChatFormatting.RED, "NPC-глава фракции " + VillageFactions.name(player, before, target.id().value()) + " отказал: оценка отношений "
+            PlayerText.tell(player, ChatFormatting.RED, "NPC-глава фракции " + VillageFactions.name(player, before, target.id().value()) + " отказал: оценка отношений "
                             + relation.score() + ", нужно не меньше " + need + ". Торговля, подарки и помощь при рейде поднимают оценку.",
                     "The NPC head of " + VillageFactions.name(player, before, target.id().value()) + " refused: the relation score is " + relation.score()
                             + ", at least " + need + " is needed. Trade, gifts and raid aid raise the score.");
@@ -599,14 +604,14 @@ public final class VillageDiplomacy {
     }
 
     private static int already(ServerPlayer player, Relation.Status status) {
-        tell(player, ChatFormatting.YELLOW, "Статус уже такой: " + label(player, status) + ".", "The status is already " + label(player, status) + ".");
+        PlayerText.tell(player, ChatFormatting.YELLOW, "Статус уже такой: " + label(player, status) + ".", "The status is already " + label(player, status) + ".");
         return 0;
     }
 
     private static int apply(Here here, States before, Relation relation, Relation.Status previous, Relation.Actor actor) {
         var after = before.with(relation, here.today());
         if (after == before && before.relation(relation.first(), relation.second()).isEmpty()) {
-            tell(here.player(), ChatFormatting.RED, "Отношений в мире слишком много (" + States.MAX_RELATIONS + "): записать некуда.",
+            PlayerText.tell(here.player(), ChatFormatting.RED, "Отношений в мире слишком много (" + States.MAX_RELATIONS + "): записать некуда.",
                     "Too many relations in the world (" + States.MAX_RELATIONS + "): nowhere to record.");
             return 0;
         }

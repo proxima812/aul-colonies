@@ -25,9 +25,17 @@ import java.util.TreeMap;
  * забор под резервом {@code task:trade:<UUID>} в журнале нужного поселения, путь пешком отрезками по загруженной
  * местности. Если путь не удаётся за игровой день, торговец возвращается и сдаёт груз дома. Перевозка по заказу раиса (G15)
  * идёт тем же путём, но без оплаты: сданное засчитывается в заказ недели раиса ({@link VillageStates#delivered}).
+ *
+ * <p><b>Груз перевозки переживает рестарт.</b> Забрав товар по заказу раиса, торговец отмечает заказ грузом в пути
+ * ({@link VillageStates#loaded}: его UUID и количество во вложении {@code aul_colonies:states}) и получает тег
+ * {@link #CARGO_TAG} с предметом. После рестарта (поля работы только в памяти) торговец с тегом находит свой заказ и
+ * довозит груз; без заказа (неделя раиса сменилась) — сдаёт его на свой склад. Отметки снимаются доставкой или возвратом
+ * груза домой, поэтому заказ не выдаётся и не засчитывается дважды.
  */
 final class MerchantWork implements CitizenJob {
     static final String OWNER_PREFIX = "task:trade:";
+    /** Тег торговца с грузом перевозки раиса: {@code aul_colonies.cargo:<предмет>}. */
+    static final String CARGO_TAG = "aul_colonies.cargo:";
     private static final int LEG = 24;
     private static final long GIVE_UP_TICKS = 24000;
     private static final int RETRY_TICKS = 200;
@@ -48,6 +56,8 @@ final class MerchantWork implements CitizenJob {
     /** Своя деревня текущей сделки и сколько товара было в руках перед сдачей — для учёта перевозки раиса (G15). */
     private net.aulcolonies.village.VillageId home;
     private int loaded;
+    /** Груз перевозки без заказа после рестарта: сдаётся на свой склад. */
+    private String stray;
     private TradeTask task;
     /** Оплата сделки: изумруды покупателя, зарезервированные ещё до похода за товаром. */
     private TradeTask payment;
@@ -63,6 +73,7 @@ final class MerchantWork implements CitizenJob {
 
     private boolean cargo(ItemStack stack) {
         var id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        if (id.equals(stray)) return true;
         if (stage == Stage.DELIVER) return deal != null && id.equals(deal.item());
         return id.equals(MarketPlan.EMERALD) || deal != null && id.equals(deal.item());
     }
@@ -92,6 +103,7 @@ final class MerchantWork implements CitizenJob {
     }
 
     private void idle(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, VillageEconomy economy, long now) {
+        if (resume(level, villager, village, warehouses, now)) return;
         if (delivery.needed(villager, 1)) { startDeposit(level, villager, village, warehouses, now); return; }
         var session = net.aulcolonies.AulColoniesMod.bootstrap().session(level.getServer());
         if (session.isEmpty() || !warehouses.writable()) { waitFor(now, "журнал складов недоступен"); return; }
@@ -120,6 +132,40 @@ final class MerchantWork implements CitizenJob {
         stage = Stage.FETCH;
     }
 
+    /**
+     * После рестарта: торговец с тегом груза ({@link #CARGO_TAG}) довозит его по своему заказу раиса, а без заказа или без
+     * груза в руках снимает отметку и сдаёт найденное на свой склад. {@code true} — работа выбрана.
+     */
+    private boolean resume(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
+        var tag = villager.getTags().stream().filter(value -> value.startsWith(CARGO_TAG)).findFirst();
+        if (tag.isEmpty()) return false;
+        var item = tag.get().substring(CARGO_TAG.length());
+        var server = level.getServer();
+        var me = villager.getUUID();
+        int have = carried(villager, item);
+        var order = VillageStates.carried(server, village.id(), me).filter(found -> found.item().equals(item));
+        var buyer = order.flatMap(found -> net.aulcolonies.AulColoniesMod.bootstrap().session(server)
+                        .flatMap(session -> session.villages().find(new net.aulcolonies.village.VillageId(found.to()))))
+                .filter(found -> found.state() == net.aulcolonies.village.VillageState.ACTIVE
+                        && found.center().dimension().equals(village.center().dimension()));
+        if (have > 0 && buyer.isPresent()) {
+            deal = new VillageTrade.Deal(buyer.get(), item, have, 0, true);
+            home = village.id();
+            loaded = have;
+            startedAt = now;
+            payment = null;
+            reason = "";
+            stage = Stage.TRAVEL;
+            return true;
+        }
+        VillageStates.unloaded(server, village.id(), me);
+        villager.removeTag(tag.get());
+        if (have <= 0) return false;
+        stray = item;
+        startDeposit(level, villager, village, warehouses, now);
+        return true;
+    }
+
     /** Оплату резервируем сразу у покупателя: товар не уйдёт, если изумрудов у соседей уже нет. */
     private boolean reservePayment(ServerLevel level, Villager villager, WarehouseJournal warehouses, VillageEconomy economy) {
         payment = new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
@@ -141,6 +187,10 @@ final class MerchantWork implements CitizenJob {
                 withdrawal.clear();
                 loaded = carried(villager, deal.item());
                 if (loaded == 0) { deal = null; waitFor(now, "товар забрали раньше"); return; }
+                if (deal.transport() && home != null) {
+                    VillageStates.loaded(level.getServer(), home, deal.buyer().id(), deal.item(), loaded, villager.getUUID());
+                    villager.addTag(CARGO_TAG + deal.item());
+                }
                 stage = Stage.TRAVEL;
             }
             case FAILED -> {
@@ -197,7 +247,8 @@ final class MerchantWork implements CitizenJob {
         if (deal.transport()) {
             // G15: перевозка раиса без оплаты — сданное засчитывается в заказ недели раиса.
             int given = Math.max(0, loaded - carried(villager, deal.item()));
-            if (home != null) VillageStates.delivered(level.getServer(), home, deal.buyer().id(), deal.item(), given);
+            if (home != null) VillageStates.delivered(level.getServer(), home, deal.buyer().id(), deal.item(), given, villager.getUUID());
+            clearCargo(level, villager);
             return;
         }
         // G17: сделка с поселением другой фракции улучшает отношения.
@@ -228,7 +279,7 @@ final class MerchantWork implements CitizenJob {
     }
 
     private void startDeposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
-        if (!delivery.needed(villager, 1)) { finish(); return; }
+        if (!delivery.needed(villager, 1)) { clearCargo(level, villager); finish(); return; }
         if (delivery.start(level, villager, village, warehouses, blacklist.keySet())) stage = Stage.DEPOSIT;
         else waitFor(now, "свой склад не принимает груз");
     }
@@ -237,7 +288,7 @@ final class MerchantWork implements CitizenJob {
         var chest = delivery.target();
         switch (delivery.tick(level, villager, village, warehouses)) {
             case WALKING -> {}
-            case DELIVERED -> finish();
+            case DELIVERED -> { clearCargo(level, villager); finish(); }
             case FAILED -> {
                 delivery.clear();
                 if (chest != null) blacklist.put(chest, now + UNREACHABLE_RETRY);
@@ -250,7 +301,16 @@ final class MerchantWork implements CitizenJob {
         if (payment != null) payment.ledger().releaseOwner(payment.owner());
         payment = null;
         deal = null;
+        stray = null;
         stage = Stage.IDLE;
+    }
+
+    /** Груз перевозки доставлен или вернулся домой: тег торговца и отметка заказа снимаются. */
+    private void clearCargo(ServerLevel level, Villager villager) {
+        var tags = villager.getTags().stream().filter(value -> value.startsWith(CARGO_TAG)).toList();
+        if (tags.isEmpty()) return;
+        tags.forEach(villager::removeTag);
+        if (home != null) VillageStates.unloaded(level.getServer(), home, villager.getUUID());
     }
 
     private void waitFor(long now, String why) {

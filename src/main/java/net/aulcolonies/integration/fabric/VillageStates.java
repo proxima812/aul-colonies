@@ -1,7 +1,12 @@
 package net.aulcolonies.integration.fabric;
 
 import com.mojang.brigadier.Command;
+import com.mojang.datafixers.util.Either;
+import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.Dynamic;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
@@ -70,6 +75,35 @@ public final class VillageStates {
         }, value -> value.name().toLowerCase(Locale.ROOT));
     }
 
+    /** Исключение конструктора записи при чтении — ошибка этой записи ({@link DataResult}), а не падение загрузки реестра. */
+    private static <A> Codec<A> guarded(Codec<A> codec) {
+        return new Codec<>() {
+            @Override
+            public <T> DataResult<Pair<A, T>> decode(DynamicOps<T> ops, T input) {
+                try {
+                    return codec.decode(ops, input);
+                } catch (RuntimeException exception) {
+                    return DataResult.error(exception::getMessage);
+                }
+            }
+
+            @Override
+            public <T> DataResult<T> encode(A input, DynamicOps<T> ops, T prefix) { return codec.encode(input, ops, prefix); }
+        };
+    }
+
+    /** Список, из которого битая запись отбрасывается, а остальные читаются; сверх {@code max} — отбрасываются. */
+    private static <A> Codec<List<A>> tolerant(Codec<A> codec, int max) {
+        return Codec.list(Codec.either(guarded(codec), Codec.PASSTHROUGH)).xmap(list -> {
+            var result = new ArrayList<A>();
+            for (var entry : list) {
+                if (result.size() >= max) break;
+                entry.left().ifPresent(result::add);
+            }
+            return result;
+        }, list -> list.stream().map(Either::<A, Dynamic<?>>left).toList());
+    }
+
     static final Codec<State.Standing> STANDING = RecordCodecBuilder.create(instance -> instance.group(
             Codec.LONG.fieldOf("day").forGetter(State.Standing::day),
             uuid().fieldOf("mayor").forGetter(State.Standing::mayor),
@@ -101,12 +135,14 @@ public final class VillageStates {
             uuid().fieldOf("to").forGetter(State.Transport::to),
             Codec.STRING.fieldOf("item").forGetter(State.Transport::item),
             Codec.INT.fieldOf("count").forGetter(State.Transport::count),
-            Codec.INT.fieldOf("delivered").forGetter(State.Transport::delivered)).apply(instance, State.Transport::new));
+            Codec.INT.fieldOf("delivered").forGetter(State.Transport::delivered),
+            uuid().optionalFieldOf("carrier").forGetter(State.Transport::carrier),
+            Codec.INT.optionalFieldOf("loaded", 0).forGetter(State.Transport::loaded)).apply(instance, State.Transport::new));
     static final Codec<State> STATE = RecordCodecBuilder.create(instance -> instance.group(
             uuid().fieldOf("id").forGetter(State::id),
             Codec.LONG.fieldOf("created").forGetter(State::created),
             uuid().fieldOf("capital").forGetter(State::capital),
-            MEMBER.sizeLimitedListOf(State.MAX_MEMBERS).fieldOf("members").forGetter(State::members),
+            tolerant(MEMBER, State.MAX_MEMBERS).fieldOf("members").forGetter(State::members),
             Codec.INT.fieldOf("term").forGetter(State::term),
             Codec.LONG.fieldOf("term_start").forGetter(State::termStart),
             RAIS.optionalFieldOf("rais").forGetter(State::rais),
@@ -114,7 +150,7 @@ public final class VillageStates {
             Codec.unboundedMap(UUIDUtil.STRING_CODEC, UUIDUtil.CODEC).fieldOf("votes").forGetter(State::votes),
             TALLY.sizeLimitedListOf(State.MAX_MEMBERS).fieldOf("ballot").forGetter(State::ballot),
             Codec.LONG.optionalFieldOf("week").forGetter(State::week),
-            TRANSPORT.sizeLimitedListOf(State.MAX_TRANSPORTS).fieldOf("transports").forGetter(State::transports)).apply(instance, State::new));
+            tolerant(TRANSPORT, State.MAX_TRANSPORTS).fieldOf("transports").forGetter(State::transports)).apply(instance, State::new));
     static final Codec<States.Proposal> PROPOSAL = RecordCodecBuilder.create(instance -> instance.group(
             uuid().fieldOf("from").forGetter(States.Proposal::from),
             uuid().fieldOf("to").forGetter(States.Proposal::to),
@@ -344,14 +380,31 @@ public final class VillageStates {
         return read(server).of(from.value()).map(state -> state.open(from.value())).orElse(List.of());
     }
 
-    /** Торговец доставил груз по заказу раиса: засчитывается в заказ перевозки. */
-    static void delivered(MinecraftServer server, VillageId from, VillageId to, String item, int count) {
+    /** Торговец {@code carrier} доставил груз по заказу раиса: засчитывается в заказ перевозки, отметка груза снимается. */
+    static void delivered(MinecraftServer server, VillageId from, VillageId to, String item, int count, UUID carrier) {
         var before = read(server);
-        var after = before.update(from.value(), state -> state.delivered(from.value(), to.value(), item, count));
+        var after = before.update(from.value(), state -> state.delivered(from.value(), to.value(), item, count, Optional.of(carrier)));
         write(server, before, after);
         if (!after.equals(before)) {
             ModConstants.LOGGER.info("[AUL Colonies] State transport {} -> {}: {} x{} delivered", from.value(), to.value(), item, count);
         }
+    }
+
+    /** Торговец {@code carrier} забрал груз по заказу раиса: заказ отмечается грузом в пути и не выдаётся второй раз. */
+    static void loaded(MinecraftServer server, VillageId from, VillageId to, String item, int count, UUID carrier) {
+        var before = read(server);
+        write(server, before, before.update(from.value(), state -> state.load(from.value(), to.value(), item, count, carrier)));
+    }
+
+    /** Торговец {@code carrier} вернул груз домой: заказы, которые он вёз, снова свободны. */
+    static void unloaded(MinecraftServer server, VillageId from, UUID carrier) {
+        var before = read(server);
+        write(server, before, before.update(from.value(), state -> state.unload(carrier)));
+    }
+
+    /** Заказ перевозки поселения {@code from}, груз которого везёт торговец {@code carrier}. */
+    static Optional<State.Transport> carried(MinecraftServer server, VillageId from, UUID carrier) {
+        return read(server).of(from.value()).flatMap(state -> state.carried(carrier));
     }
 
     // ---- Текст ----
@@ -488,24 +541,20 @@ public final class VillageStates {
     private static Here here(ServerPlayer player, ModBootstrap bootstrap) {
         var session = bootstrap.session(player.level().getServer());
         if (session.isEmpty() || !bootstrap.config().general().enabled() || !(player.level() instanceof ServerLevel level)) {
-            tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
+            PlayerText.tell(player, ChatFormatting.RED, "AUL Colonies: серверная сессия ещё не запущена.", "AUL Colonies: the server session has not started yet.");
             return null;
         }
         if (!session.get().villages().writable()) {
-            tell(player, ChatFormatting.RED, "AUL Colonies: реестр недоступен — защитный режим сохранений.", "AUL Colonies: the registry is unavailable (protected save mode).");
+            PlayerText.tell(player, ChatFormatting.RED, "AUL Colonies: реестр недоступен — защитный режим сохранений.", "AUL Colonies: the registry is unavailable (protected save mode).");
             return null;
         }
         var village = session.get().villages().findContaining(new VillageLocation(level.dimension().identifier().toString(),
                 player.getBlockX(), player.getBlockY(), player.getBlockZ()));
         if (village.isEmpty() || village.get().state() != VillageState.ACTIVE) {
-            tell(player, ChatFormatting.RED, "Встаньте на территорию деревни.", "Stand on a village's territory.");
+            PlayerText.tell(player, ChatFormatting.RED, "Встаньте на территорию деревни.", "Stand on a village's territory.");
             return null;
         }
         return new Here(player, session.get(), level, village.get(), level.getGameTime() / VillageGovernance.DAY_TICKS);
-    }
-
-    private static void tell(ServerPlayer player, ChatFormatting color, String ru, String en) {
-        player.sendSystemMessage(Component.literal(PlayerText.t(player, ru, en)).withStyle(color));
     }
 
     /** {@code /aul state}: государство деревни, где стоит игрок. */
@@ -514,7 +563,7 @@ public final class VillageStates {
         if (here == null) return 0;
         var state = of(here.level().getServer(), here.village().id());
         if (state.isEmpty()) {
-            tell(player, ChatFormatting.YELLOW, "Деревня " + PlayerText.village(player, here.village().id()) + " не входит в государство. Дочерняя деревня входит "
+            PlayerText.tell(player, ChatFormatting.YELLOW, "Деревня " + PlayerText.village(player, here.village().id()) + " не входит в государство. Дочерняя деревня входит "
                             + "в государство основателя; союз заключают главы: /aul state ally <деревня> (раис-игрок или мэр-игрок одиночной деревни).",
                     PlayerText.village(player, here.village().id()) + " is not in a state. A daughter village joins its founder's state; heads make alliances: "
                             + "/aul state ally <village> (a player rais or the player mayor of a lone village).");
@@ -565,12 +614,12 @@ public final class VillageStates {
         var before = read(server);
         var state = before.of(here.village().id().value());
         if (state.isEmpty()) {
-            tell(player, ChatFormatting.RED, "Деревня " + PlayerText.village(player, here.village().id()) + " не входит в государство.",
+            PlayerText.tell(player, ChatFormatting.RED, "Деревня " + PlayerText.village(player, here.village().id()) + " не входит в государство.",
                     PlayerText.village(player, here.village().id()) + " is not in a state.");
             return 0;
         }
         if (!VillageElections.playerMayor(here.level(), here.village()).map(player.getUUID()::equals).orElse(false)) {
-            tell(player, ChatFormatting.RED, "В совете государства голосуют мэры поселений: вы не мэр " + PlayerText.village(player, here.village().id())
+            PlayerText.tell(player, ChatFormatting.RED, "В совете государства голосуют мэры поселений: вы не мэр " + PlayerText.village(player, here.village().id())
                             + ". За NPC-мэров голосует их правило.",
                     "Settlement mayors vote in the state council: you are not the mayor of " + PlayerText.village(player, here.village().id())
                             + ". NPC mayors vote by their rule.");
@@ -579,7 +628,7 @@ public final class VillageStates {
         var options = state.get().members().stream().filter(member -> member.standing().isPresent()).map(State.Member::village).toList();
         var chosen = input == null ? Optional.<UUID>empty() : match(options, input);
         if (chosen.isEmpty()) {
-            tell(player, input == null ? ChatFormatting.GOLD : ChatFormatting.RED, (input == null ? "" : "Не найдено однозначно: «" + input + "». ")
+            PlayerText.tell(player, input == null ? ChatFormatting.GOLD : ChatFormatting.RED, (input == null ? "" : "Не найдено однозначно: «" + input + "». ")
                             + "Кандидаты — мэры поселений: " + String.join(", ", options.stream().map(id -> name(player, id)).toList())
                             + ". Выборы раиса — день " + state.get().electionDay() + "; голос можно подать в любой день срока.",
                     (input == null ? "" : "No unique match for \"" + input + "\". ") + "Candidates are settlement mayors: "
@@ -591,7 +640,7 @@ public final class VillageStates {
         write(server, before, after);
         ModConstants.LOGGER.info("[AUL Colonies] State {}: player mayor {} of {} votes for the mayor of {}", state.get().id(), player.getUUID(),
                 here.village().id().value(), chosen.get());
-        tell(player, ChatFormatting.GREEN, "Ваш голос в совете — за мэра " + PlayerText.village(player, new VillageId(chosen.get()))
+        PlayerText.tell(player, ChatFormatting.GREEN, "Ваш голос в совете — за мэра " + PlayerText.village(player, new VillageId(chosen.get()))
                         + ". Выборы раиса — день " + state.get().electionDay() + ".",
                 "Your council vote: the mayor of " + PlayerText.village(player, new VillageId(chosen.get())) + ". Rais election on day "
                         + state.get().electionDay() + ".");
@@ -618,7 +667,7 @@ public final class VillageStates {
         var registry = pruned(here.session(), before, here.today());
         var own = here.village();
         if (!head(server, registry, own).map(player.getUUID()::equals).orElse(false)) {
-            tell(player, ChatFormatting.RED, "Союз заключает глава: раис-игрок государства или мэр-игрок одиночной деревни. Вы не глава стороны "
+            PlayerText.tell(player, ChatFormatting.RED, "Союз заключает глава: раис-игрок государства или мэр-игрок одиночной деревни. Вы не глава стороны "
                             + PlayerText.village(player, own.id()) + ".",
                     "Alliances are made by heads: a player rais or the player mayor of a lone village. You do not head the side of "
                             + PlayerText.village(player, own.id()) + ".");
@@ -634,7 +683,7 @@ public final class VillageStates {
         }
         var chosen = input == null ? Optional.<UUID>empty() : match(options, input);
         if (chosen.isEmpty()) {
-            tell(player, input == null ? ChatFormatting.GOLD : ChatFormatting.RED, (input == null ? "" : "Не найдено однозначно: «" + input + "». ")
+            PlayerText.tell(player, input == null ? ChatFormatting.GOLD : ChatFormatting.RED, (input == null ? "" : "Не найдено однозначно: «" + input + "». ")
                             + "Поселения не дальше " + State.REACH + " блоков: " + (options.isEmpty() ? "нет" : String.join(", ", options.stream().map(id -> name(player, id)).toList())) + ".",
                     (input == null ? "" : "No unique match for \"" + input + "\". ") + "Settlements within " + State.REACH + " blocks: "
                             + (options.isEmpty() ? "none" : String.join(", ", options.stream().map(id -> name(player, id)).toList())) + ".");
@@ -643,7 +692,7 @@ public final class VillageStates {
         var target = here.session().villages().find(new VillageId(chosen.get())).orElseThrow();
         if (registry.status(own.id().value(), target.id().value()) == Relation.Status.HOSTILITY) {
             // G17: враждующие фракции в одно государство не объединяются.
-            tell(player, ChatFormatting.RED, "С фракцией " + PlayerText.village(player, target.id()) + " вражда: сначала мир — /aul faction peace "
+            PlayerText.tell(player, ChatFormatting.RED, "С фракцией " + PlayerText.village(player, target.id()) + " вражда: сначала мир — /aul faction peace "
                             + name(player, target.id().value()) + ".",
                     "Your faction is hostile to " + PlayerText.village(player, target.id()) + ": make peace first — /aul faction peace "
                             + name(player, target.id().value()) + ".");
@@ -655,12 +704,12 @@ public final class VillageStates {
             if (answer.isEmpty()) {
                 var after = registry.propose(new States.Proposal(own.id().value(), target.id().value(), player.getUUID(), here.today()), here.today());
                 write(server, before, after);
-                tell(player, ChatFormatting.YELLOW, "Предложение союза отправлено главе стороны " + PlayerText.village(player, target.id())
+                PlayerText.tell(player, ChatFormatting.YELLOW, "Предложение союза отправлено главе стороны " + PlayerText.village(player, target.id())
                                 + ": союз заключится, когда он ответит /aul state ally " + name(player, own.id().value()) + " (в течение " + States.PROPOSAL_DAYS + " дн.).",
                         "Alliance proposal sent to the head of " + PlayerText.village(player, target.id()) + ": it is made when they answer /aul state ally "
                                 + name(player, own.id().value()) + " (within " + States.PROPOSAL_DAYS + " days).");
                 var other = server.getPlayerList().getPlayer(otherHead.get());
-                if (other != null) tell(other, ChatFormatting.GOLD, player.getName().getString() + " предлагает союз стороне "
+                if (other != null) PlayerText.tell(other, ChatFormatting.GOLD, player.getName().getString() + " предлагает союз стороне "
                                 + PlayerText.village(other, target.id()) + ": /aul state ally " + name(other, own.id().value()) + " на территории своей деревни.",
                         player.getName().getString() + " proposes an alliance to " + PlayerText.village(other, target.id()) + ": /aul state ally "
                                 + name(other, own.id().value()) + " on your village's territory.");
@@ -671,7 +720,7 @@ public final class VillageStates {
         }
         int reputation = VillageReputation.get(player, target.id());
         if (reputation < ALLIANCE_REPUTATION) {
-            tell(player, ChatFormatting.RED, "NPC-глава стороны " + PlayerText.village(player, target.id()) + " отказал: ваша репутация у неё " + reputation
+            PlayerText.tell(player, ChatFormatting.RED, "NPC-глава стороны " + PlayerText.village(player, target.id()) + " отказал: ваша репутация у неё " + reputation
                             + ", нужно не меньше " + ALLIANCE_REPUTATION + ".",
                     "The NPC head of " + PlayerText.village(player, target.id()) + " refused: your reputation there is " + reputation + ", at least "
                             + ALLIANCE_REPUTATION + " is needed.");
@@ -685,11 +734,11 @@ public final class VillageStates {
         var allied = registry.ally(first, second, today, UUID.randomUUID());
         switch (allied.union()) {
             case SAME -> {
-                tell(player, ChatFormatting.YELLOW, "Эти поселения уже в одном государстве.", "These settlements are already in one state.");
+                PlayerText.tell(player, ChatFormatting.YELLOW, "Эти поселения уже в одном государстве.", "These settlements are already in one state.");
                 return 0;
             }
             case FULL -> {
-                tell(player, ChatFormatting.RED, "Союз невозможен: в государстве не больше " + State.MAX_MEMBERS + " поселений, государств в мире не больше "
+                PlayerText.tell(player, ChatFormatting.RED, "Союз невозможен: в государстве не больше " + State.MAX_MEMBERS + " поселений, государств в мире не больше "
                         + States.MAX_STATES + ".", "No alliance: a state holds at most " + State.MAX_MEMBERS + " settlements, a world at most "
                         + States.MAX_STATES + " states.");
                 return 0;

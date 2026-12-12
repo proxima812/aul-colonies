@@ -586,10 +586,9 @@ public final class CitizenController {
         return result;
     }
 
+    /** Точка внутри территории деревни — общая проверка {@link VillageProtection#within} без запаса. */
     public static boolean inside(Village village, int x, int z) {
-        long dx = (long) village.center().x() - x;
-        long dz = (long) village.center().z() - z;
-        return dx * dx + dz * dz <= (long) village.radius() * village.radius();
+        return VillageProtection.within(village, x, z, 0);
     }
 
     /**

@@ -64,6 +64,8 @@ public final class VillageGovernance {
     public record DistrictMayor(VillageElections.Seat seat, Optional<UUID> mayor) {}
 
     private final Map<VillageId, Report> reports = new HashMap<>();
+    /** G10: последний игровой день, когда игрок был на сервере (с запуска сервера; экземпляр живёт одну сессию). */
+    private final Map<UUID, Long> online = new HashMap<>();
     private long ticks;
 
     public Optional<Report> report(VillageId village) { return Optional.ofNullable(reports.get(village)); }
@@ -85,15 +87,20 @@ public final class VillageGovernance {
     public void tick(MinecraftServer server, ServerSession session, VillageEconomy economy) {
         if (++ticks % CHECK_TICKS != 0) return;
         if (!session.citizens().enabled() || !session.villages().writable()) return;
+        // G10: присутствие — «появлялся на сервере»: день каждого игрока в сети запоминается (с запуска сервера).
+        long day = server.overworld().getGameTime() / DAY_TICKS;
+        for (var player : server.getPlayerList().getPlayers()) online.put(player.getUUID(), day);
         for (var village : session.villages().villages()) {
             if (village.state() != VillageState.ACTIVE) {
                 reports.remove(village.id());
                 continue;
             }
             var level = CitizenController.level(server, village);
-            if (level == null || !VillageDevelopment.territoryLoaded(level, village)) continue;
-            // G10: присутствие мэра-игрока отмечается при каждой проверке, а не раз в день, — вернувшийся мэр сразу снова мэр.
-            VillageElections.presence(level, village);
+            if (level == null) continue;
+            // G10: присутствие мэра-игрока отмечается при каждой проверке, а не раз в день, — вернувшийся мэр сразу снова мэр;
+            // достаточно загруженного центра (данные выборов на его чанке), территория может быть не загружена.
+            VillageElections.presence(level, village, id -> online.getOrDefault(id, -1L));
+            if (!VillageDevelopment.territoryLoaded(level, village)) continue;
             var previous = reports.get(village.id());
             if (previous != null && previous.day() == level.getGameTime() / DAY_TICKS) continue;
             try {

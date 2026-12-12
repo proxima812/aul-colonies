@@ -93,9 +93,11 @@ final class MayorCommand {
             var district = VillageElections.districtMayor(level, village.get(), player.getUUID());
             if (district.isPresent()) {
                 tell(player, ChatFormatting.YELLOW, "Вы мэр участка №" + district.getAsInt() + " города " + PlayerText.village(player, village.get().id())
-                                + ". Приоритеты и члены пока общие для города: ими распоряжается мэр участка с колоколом (до совета мэров).",
+                                + ". Приоритеты и члены общие для города: ими распоряжается мэр участка с колоколом. Склад, мастерскую и лесопилку "
+                                + "выбирает совет мэров участков (за вас голосует ваш заместитель): /aul village plan.",
                         "You are the mayor of district #" + district.getAsInt() + " of " + PlayerText.village(player, village.get().id())
-                                + ". Priorities and members are shared by the city for now: the mayor of the bell district manages them (until the mayors' council).");
+                                + ". Priorities and members are shared by the city: the mayor of the bell district manages them. The warehouse, workshop "
+                                + "and sawmill are chosen by the council of district mayors (your deputy votes for you): /aul village plan.");
                 VillageElections.presence(level, village.get());
                 return null;
             }
