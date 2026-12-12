@@ -3,7 +3,6 @@ package net.aulcolonies.integration.fabric;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.Zone;
 import net.aulcolonies.warehouse.WarehouseJournal;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -102,21 +101,20 @@ final class StableWork {
         int capacity = VillageHorses.capacity(stables);
         var zones = ZoneBanners.of(level, village);
         var herd = new java.util.ArrayList<>(VillageHorses.herd(level, village));
-        for (var horse : herd) {
+        // Отбившиеся (в том числе лошадь погибшего всадника дальше территории + 24) сами идут к конюшне отрезками:
+        // ванильная прогулка вне «дома» их не возвращает.
+        var strays = VillageHorses.strays(level, village);
+        for (var horse : concat(herd, strays)) {
             if (horse.isVehicle() || horse.isLeashed()) continue;
             if (!horse.hasHome()) horse.setHomeTo(VillageHorses.nearestHome(stables, horse), VillageHorses.HOME_RADIUS);
-            // Отбившаяся лошадь сама идёт к конюшне: ванильная прогулка вне «дома» его не ограничивает.
-            if (!horse.isWithinHome() || !CitizenController.inside(village, horse.getBlockX(), horse.getBlockZ())) {
-                BlockPos home = horse.getHomePosition();
-                horse.getNavigation().moveTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5, 1.0);
-            }
+            if (!horse.isWithinHome() || !CitizenController.inside(village, horse.getBlockX(), horse.getBlockZ())) VillageHorses.sendHome(horse);
         }
         // Свободные лошади территории (без хозяина и чужой метки) становятся лошадьми деревни, пока стадо меньше предела.
-        if (herd.size() < capacity) {
+        if (herd.size() + strays.size() < capacity) {
             for (var horse : level.getEntitiesOfClass(Horse.class, VillageHorses.area(village), horse -> horse.isAlive()
                     && !horse.isTamed() && horse.getOwnerReference() == null && !horse.isVehicle() && !horse.isLeashed()
                     && !VillageHorses.claimed(horse) && allowed(level, village, zones, horse))) {
-                if (herd.size() >= capacity) break;
+                if (herd.size() + strays.size() >= capacity) break;
                 VillageHorses.claim(horse, village, VillageHorses.nearestHome(stables, horse));
                 herd.add(horse);
             }
@@ -145,6 +143,12 @@ final class StableWork {
             return false;
         }
         return false;
+    }
+
+    private static List<Horse> concat(List<Horse> first, List<Horse> second) {
+        var result = new java.util.ArrayList<>(first);
+        result.addAll(second);
+        return result;
     }
 
     private boolean choose(Action chosen, Horse horse, Horse other) {
