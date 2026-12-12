@@ -100,10 +100,25 @@ public final class CitizenController {
         labels.remove(display.getUUID());
     }
 
+    /** Жители на сходе (B5, {@link VillageAssembly}): их работа не тикает, но остаётся в учёте; только память сессии. */
+    private final Set<UUID> assembled = new HashSet<>();
+
+    /** Житель занят срочным шагом работы ({@link CitizenJob#urgent}); жителя без работы в учёте срочное не держит. */
+    boolean urgent(UUID citizen) {
+        var worker = workers.get(citizen);
+        return worker != null && worker.job.urgent();
+    }
+
+    /** Житель пришёл на сход: работа ставится на паузу. */
+    void assemble(UUID citizen) { assembled.add(citizen); }
+
+    /** Сход закончился для жителя: работа продолжается со следующего тика бюджета. */
+    void dismiss(UUID citizen) { assembled.remove(citizen); }
+
     /** Текущий этап работы жителя для диагностики; пусто, если работа не зарегистрирована. */
     public Optional<String> jobStage(UUID citizen) {
         var worker = workers.get(citizen);
-        return worker == null ? Optional.empty() : Optional.of(worker.job.stage());
+        return worker == null ? Optional.empty() : Optional.of(assembled.contains(citizen) ? "ASSEMBLY (" + worker.job.stage() + ")" : worker.job.stage());
     }
 
     public boolean enabled() { return config.general().enabled() && config.citizens().aiEnabled(); }
@@ -439,6 +454,12 @@ public final class CitizenController {
                 // Груз отмечается только у настоящей прежней работы: роль, сменённая посреди сдачи, работать не начинала.
                 if (changed && !(worker.job instanceof RoleHandover)) RoleHandover.begin(villager, worker.profession);
                 start(worker.dimension, home, villager);
+                continue;
+            }
+            // B5: житель на сходе — работа стоит с тем же шагом и продолжится после схода.
+            if (assembled.contains(entry.getKey())) {
+                worker.job.hold(level, villager);
+                workers.putLast(entry.getKey(), worker);
                 continue;
             }
             worker.job.tick(level, villager, village, warehouses);

@@ -23,6 +23,18 @@ interface CitizenJob {
 
     String stage();
 
+    /**
+     * Срочный шаг работы (B5): житель несёт груз на склад или к стройке, держит захват заказа или печи, идёт к чужой
+     * деревне. Такого жителя сход не зовёт — он придёт, когда шаг закончится.
+     */
+    default boolean urgent() { return false; }
+
+    /**
+     * Вызывается каждый тик бюджета вместо {@link #tick}, пока житель на сходе (B5): работа стоит с тем же шагом. Работа
+     * с захватом, который истекает без подтверждения, продлевает его здесь.
+     */
+    default void hold(ServerLevel level, Villager villager) {}
+
     /** Снимает цель ходьбы и взгляда: иначе ванильный SetWalkTargetFromLookTarget снова поведёт к брошенной цели. */
     default void release(Villager villager) {
         villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);

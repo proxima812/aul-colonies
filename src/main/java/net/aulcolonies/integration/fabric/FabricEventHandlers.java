@@ -49,6 +49,8 @@ public final class FabricEventHandlers {
         VillageFounding.register(bootstrap);
         // Дом игрока и налог (P8).
         PlayerHousing.register(bootstrap);
+        // Сход жителей в ратуше или у колокола (B5).
+        VillageAssembly.register(bootstrap);
         // Налог членов деревни (P12).
         VillageTaxes.register(bootstrap);
         // Кредит игроку ресурсами (P13): проценты и просрочка.

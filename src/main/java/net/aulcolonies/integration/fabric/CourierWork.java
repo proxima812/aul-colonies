@@ -502,6 +502,10 @@ final class CourierWork implements CitizenJob {
 
     private static String shortId(String id) { return id.length() > 8 ? id.substring(0, 8) : id; }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return stage != Stage.IDLE && stage != Stage.WAIT || pickup != null || freight != null; }
+
     @Override
     public String stage() {
         if (pickup != null) return "PICKUP";

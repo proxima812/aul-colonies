@@ -150,6 +150,10 @@ final class HerderWork implements CitizenJob {
         CitizenJob.super.release(worker);
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return delivery.target() != null; }
+
     public String stage() {
         if (!stable.stage().isEmpty()) return stable.stage();
         return supply.walking() ? "SUPPLY" : delivery.target() != null ? "DEPOSIT"

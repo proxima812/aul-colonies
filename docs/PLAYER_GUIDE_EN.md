@@ -230,7 +230,8 @@ The town hall is the largest public building of a village: a 13×7 hall with a s
 - Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
 - The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.
 - **The "Village plans" book** lies on the town hall lectern. Right-click the lectern to read it; any player can, with no commands or operator rights: the development plan and its reason, villagers and tier, construction and roads, the mayor and the next election, what the village needs from you, the mayor's adjustments and priorities, requests and the work order board. The book is in your client's language (Russian for `ru_*`, English otherwise) and refreshes at most once a minute (1200 ticks), when opened. It cannot be taken from the lectern. If someone else's book is on the lectern, the plans book appears once it is removed.
-- Villager meetings in the town hall are not implemented yet.
+
+**Villager assembly.** Once per in-game day, at a daytime moment of its own for each village, the adult villagers gather in the town hall (the mayor at the lectern, the rest in the hall in front of it), or at the bell if there is no town hall. An assembly lasts 30 to 60 seconds; then everyone goes back to work right where they stopped. A villager carrying goods to the warehouse or a construction site, busy at a furnace or crafting table, or away in another village finishes that first. If you stand on the village territory you get a message about the assembly, and once the villagers have gathered, the mayor announces the top item of the village plan — the same as the first line of the plans book. There are no assemblies at night, during a raid or while the village is unloaded.
 
 ## 14. Commands
 

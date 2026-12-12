@@ -683,6 +683,10 @@ final class SmelterWork implements CitizenJob {
 
     private static String itemId(Item item) { return BuiltInRegistries.ITEM.getKey(item).toString(); }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return stage != Stage.IDLE && stage != Stage.WAIT || load != null; }
+
     @Override
     public String stage() {
         var text = new StringBuilder(stage.name());

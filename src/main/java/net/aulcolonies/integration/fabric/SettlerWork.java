@@ -308,6 +308,10 @@ final class SettlerWork implements CitizenJob {
         if (task != null) task.ledger().releaseOwner(task.owner());
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return stage != Stage.IDLE && stage != Stage.WAIT; }
+
     @Override
     public String stage() {
         var text = new StringBuilder(stage.name().toLowerCase(java.util.Locale.ROOT));

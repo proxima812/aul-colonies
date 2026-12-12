@@ -100,8 +100,7 @@ public final class TownHallBook {
     }
 
     /**
-     * Первая строка книги — пункт плана развития: «План развития: …». Пригодится сходу жителей (B5), чтобы мэр «объявлял»
-     * то же, что написано в книге.
+     * Первая строка книги — пункт плана развития: «План развития: …». Её же объявляет мэр на сходе жителей (B5).
      */
     public static String headline(ModBootstrap bootstrap, MinecraftServer server, VillageId village, boolean ru) {
         return bootstrap.development(server).flatMap(development -> development.plan(village))

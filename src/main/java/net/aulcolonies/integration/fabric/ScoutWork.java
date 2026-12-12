@@ -148,6 +148,10 @@ final class ScoutWork implements CitizenJob {
         stage = Stage.WAIT;
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return stage == Stage.TRAVEL; }
+
     @Override
     public String stage() {
         var text = new StringBuilder(stage.name().toLowerCase(Locale.ROOT));
