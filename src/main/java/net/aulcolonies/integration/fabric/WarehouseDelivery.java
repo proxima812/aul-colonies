@@ -205,6 +205,13 @@ final class WarehouseDelivery {
         var storage = WarehouseContainers.forVillage(village, journal);
         if (destination != null) return storage.pairs().contains(destination) ? storage.open(level, destination).container() : null;
         if (internal && storage.pairs().isEmpty()) return null;
+        return container(level, pos, village, journal);
+    }
+
+    /** Сундук склада поселения в {@code pos} (пара склада или временная зона у центра); {@code null}, если это не склад. */
+    static Container container(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal) {
+        if (!journal.writable()) return null;
+        var storage = WarehouseContainers.forVillage(village, journal);
         if (!storage.pairs().isEmpty()) {
             for (var pair : storage.pairs()) {
                 if (pair.includes(pos)) return storage.open(level, pair).container();

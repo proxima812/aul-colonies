@@ -23,6 +23,7 @@ public final class AulColoniesMod implements ModInitializer {
         net.aulcolonies.integration.fabric.VillageReputation.initialize();
         net.aulcolonies.integration.fabric.PlayerWork.initialize();
         net.aulcolonies.integration.fabric.VillageElections.initialize();
+        net.aulcolonies.integration.fabric.VillageMembers.initialize();
         net.aulcolonies.integration.fabric.VillageFounding.initialize();
         var loader = FabricLoader.getInstance();
         String version = loader.getModContainer(ModConstants.MOD_ID).orElseThrow()

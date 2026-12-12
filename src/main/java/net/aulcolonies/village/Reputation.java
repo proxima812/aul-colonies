@@ -14,6 +14,8 @@ public final class Reputation {
     public static final int KILL_MONSTER = 1;
     /** Сделка, в которой игрок продал деревне нужное ей. */
     public static final int HELP_TRADE = 2;
+    /** Член деревни выполнил заказ работы с доски поселения (G2). */
+    public static final int ORDER_DONE = 3;
     /** За единицу стоимости (изумруд по ценам прилавка): подарок — плюс, кража — вдвое больше минус. */
     public static final int GIFT_PER_EMERALD = 1;
     public static final int THEFT_PER_EMERALD = -2;

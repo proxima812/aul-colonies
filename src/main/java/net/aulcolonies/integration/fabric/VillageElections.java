@@ -6,6 +6,7 @@ import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.governance.Election;
 import net.aulcolonies.governance.MayorOffice;
+import net.aulcolonies.governance.Membership;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageLocation;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
@@ -162,6 +163,37 @@ public final class VillageElections {
         return read(level, village).flatMap(Data::mayor).map(Election.Player::id);
     }
 
+    /**
+     * Игрок вышел из деревни (G2): снимаются его заявка, его голос и голоса за него; если он мэр-игрок, должность
+     * освобождается — NPC-заместитель с тегом должности становится мэром до выборов, игроки на территории получают
+     * сообщение. Возвращает, был ли игрок мэром. Чанк центра не загружен — ничего не меняется.
+     */
+    static boolean resign(ServerLevel level, Village village, UUID player, String name) {
+        var chunk = chunk(level, village);
+        var data = chunk == null ? null : chunk.getAttached(TYPE);
+        if (data == null) return false;
+        boolean mayor = data.mayor().filter(entry -> entry.id().equals(player)).isPresent();
+        var candidates = data.candidates().stream().filter(entry -> !entry.id().equals(player)).toList();
+        var votes = new HashMap<UUID, UUID>();
+        data.votes().forEach((voter, target) -> { if (!voter.equals(player) && !target.equals(player)) votes.put(voter, target); });
+        var next = new Data(data.term(), data.startDay(), mayor ? 1 : data.streak(), mayor ? Optional.empty() : data.mayor(), data.deputy(),
+                candidates, votes);
+        if (!next.equals(data)) chunk.setAttached(TYPE, next);
+        if (mayor) {
+            ModConstants.LOGGER.info("[AUL Colonies] Village {}: player mayor {} left, deputy {} acts", village.id().value(), player,
+                    data.deputy().map(UUID::toString).orElse("none"));
+            for (var viewer : level.players()) {
+                if (!CitizenController.inside(village, viewer.getBlockX(), viewer.getBlockZ())) continue;
+                var deputy = data.deputy().map(id -> PlayerText.citizen(viewer, VillageBoard.citizenName(level, id)));
+                viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id()) + PlayerText.t(viewer,
+                        ": мэр " + name + " покинул деревню" + deputy.map(value -> "; должность у заместителя " + value).orElse("") + ".",
+                        ": mayor " + name + " left the village" + deputy.map(value -> "; the deputy " + value + " takes office").orElse("") + "."))
+                        .withStyle(ChatFormatting.GOLD));
+            }
+        }
+        return mayor;
+    }
+
     private static LevelChunk chunk(ServerLevel level, Village village) {
         return level.getChunkSource().getChunkNow(village.center().x() >> 4, village.center().z() >> 4);
     }
@@ -250,10 +282,24 @@ public final class VillageElections {
         return ballot(here.level(), here.village(), here.data(), residents(all), incumbent);
     }
 
-    /** {@code /aul candidate}: заявить себя кандидатом на ближайших выборах; нужна репутация у деревни не ниже порога. */
+    /**
+     * {@code /aul candidate}: заявить себя кандидатом на ближайших выборах; нужны членство в деревне не меньше
+     * {@link Membership#CANDIDATE_DAYS} дн. (G2) и репутация у деревни не ниже порога.
+     */
     public static int candidate(ServerPlayer player, ModBootstrap bootstrap) {
         var here = here(player, bootstrap);
         if (here == null) return 0;
+        var roster = VillageMembers.read(here.level(), here.village()).orElse(Membership.Roster.EMPTY);
+        if (!roster.contains(player.getUUID())) {
+            tell(player, ChatFormatting.RED, "Баллотироваться могут члены деревни: вступите командой /aul village join.",
+                    "Only village members can stand: join with /aul village join.");
+            return 0;
+        }
+        if (!Membership.canStand(roster, player.getUUID(), here.today())) {
+            tell(player, ChatFormatting.RED, "Баллотироваться можно после " + Membership.CANDIDATE_DAYS + " дн. членства в деревне.",
+                    "You can stand after " + Membership.CANDIDATE_DAYS + " day(s) of village membership.");
+            return 0;
+        }
         int reputation = VillageReputation.get(player, here.village().id());
         if (!Election.canStand(reputation)) {
             tell(player, ChatFormatting.RED, "Чтобы баллотироваться, нужна репутация у деревни не ниже " + Election.MIN_PLAYER_REPUTATION
@@ -292,6 +338,11 @@ public final class VillageElections {
         if (name == null || name.isBlank()) {
             list(player, here, ballot, open);
             return 1;
+        }
+        if (!VillageMembers.member(here.level(), here.village(), player.getUUID())) {
+            tell(player, ChatFormatting.RED, "Голосуют члены деревни: вступите командой /aul village join.",
+                    "Only village members vote: join with /aul village join.");
+            return 0;
         }
         if (!open) {
             long days = Election.daysToVoting(data.startDay(), here.today());
@@ -366,9 +417,11 @@ public final class VillageElections {
                     + (ru ? ", оценка " : ", rating ") + contender.rating() + (ru ? ", голосов игроков " : ", player votes ") + playerVotes
                     + (contender.id().equals(mine) ? (ru ? " ← ваш голос" : " ← your vote") : "")));
         }
-        player.sendSystemMessage(Component.literal(ru ? "Голосовать: /aul vote <имя>. Баллотироваться: /aul candidate (репутация у деревни от "
+        player.sendSystemMessage(Component.literal(ru ? "Голосуют и баллотируются члены деревни (/aul village join). Голосовать: /aul vote <имя>. "
+                + "Баллотироваться: /aul candidate (членство от " + Membership.CANDIDATE_DAYS + " дн., репутация у деревни от "
                 + Election.MIN_PLAYER_REPUTATION + "). Один голос на игрока; голос равен голосу жителя."
-                : "Vote: /aul vote <name>. Stand: /aul candidate (reputation with the village " + Election.MIN_PLAYER_REPUTATION
+                : "Village members vote and stand (/aul village join). Vote: /aul vote <name>. Stand: /aul candidate (membership "
+                + Membership.CANDIDATE_DAYS + "+ day(s), reputation with the village " + Election.MIN_PLAYER_REPUTATION
                 + "+). One vote per player, worth one resident's vote.").withStyle(ChatFormatting.GRAY));
     }
 }
