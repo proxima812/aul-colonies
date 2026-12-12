@@ -273,6 +273,16 @@ public final class CitizenController {
         else weapons.remove(village);
     }
 
+    /** Луки поселения на складе и в руках лучников (M5, план запросов): верх спроса на лучников. */
+    private final Map<VillageId, Long> bows = new HashMap<>();
+
+    /** План запросов сообщает, сколько луков у поселения: на складе и в руках лучников (M5). */
+    public void bows(VillageId village, long count) {
+        if (count < 0) throw new IllegalArgumentException("Negative bows");
+        if (count > 0) bows.put(village, count);
+        else bows.remove(village);
+    }
+
     /** Число поездок кормления (R3): столько курьеров нужно поселению, но не больше квоты. */
     public void feedingNeeded(VillageId village, int batches) {
         if (batches < 0) throw new IllegalArgumentException("Negative feeding batches");
@@ -283,7 +293,8 @@ public final class CitizenController {
     /**
      * Спрос рабочей силы поселения в порядке важности: строитель → ремесленник → курьер → плавильщик → лесоруб → фермер →
      * каменотёс → пастух (обоснование — docs/PROFESSIONS.md, «Назначение ролей по спросу»); воин (M3) идёт сразу за стражником:
-     * по числу взрослых и рейду, но не больше оружия ближнего боя у поселения ({@link WorkforcePlanner#warriors}). Строитель нужен, когда у поселения
+     * по числу взрослых и рейду, но не больше оружия ближнего боя у поселения ({@link WorkforcePlanner#warriors}); лучник (M5) — за воином,
+     * так же, но не больше луков ({@link WorkforcePlanner#archers}). Строитель нужен, когда у поселения
      * открыта стройка или план развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске.
      * Курьер — кормление, доставка со склада к стройке и сбор груза. Плавильщик (A27) и пастух (A29) —
      * когда на доске есть заказы их профессии. Каменотёсы (A28, R10) — по объёму заказов карьера, как лесорубы, но не
@@ -323,6 +334,8 @@ public final class CitizenController {
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.WARRIOR, WorkforcePlanner.warriors(adults, raided.contains(village),
                         weapons.getOrDefault(village, 0L)), worker(quotas.warriorsPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.ARCHER, WorkforcePlanner.archers(adults, raided.contains(village),
+                        bows.getOrDefault(village, 0L)), worker(quotas.archersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).size(),
                         Math.min(furnaces.getOrDefault(village, 1), smelterQuota(adults))),

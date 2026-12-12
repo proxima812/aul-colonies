@@ -115,6 +115,22 @@ public final class NeedPolicy {
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /** Владелец нормы стрел для лучников (M5). */
+    public static final String ARROW_OWNER = NeedPlanner.OWNER_PREFIX + "arrows";
+    public static final String ARROW_ITEM = "minecraft:arrow";
+
+    /**
+     * Норма запаса стрел для лучников (M5): {@code need:arrows}, приоритет категории стройки. Стрелы изготавливает
+     * ремесленник по рецепту игры (кремень, палка, перо — четыре стрелы); кремня и перьев жители не добывают, их план
+     * запросов просит у игрока.
+     */
+    public static Request arrows(long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Arrow norm must be positive");
+        return Request.stockNorm(ARROW_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(ARROW_ITEM), count,
+                priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма запаса факелов для освещения: {@code count} штук, приоритет категории стройки. */
     public static Request lighting(long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");

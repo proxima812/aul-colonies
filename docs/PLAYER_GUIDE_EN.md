@@ -160,6 +160,7 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Shepherd | shears sheep for wool orders | shears; without them it does not shear |
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
 | Warrior | patrols the village by day and fights hostile mobs on the territory (zombies, skeletons, spiders, pillagers) with a sword; when wounded retreats to the bell and eats | a sword in the warehouse; food for healing |
+| Archer | shoots hostile mobs on the territory with a bow from 5–15 blocks and holds fire when a villager, player or golem is in the line of fire; when wounded retreats to the bell and eats | a bow and arrows in the warehouse; flint and feathers for arrows; food for healing |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples or healing potions from storage |
@@ -175,6 +176,8 @@ A village with 8 or more adults builds a stable on its own. The herder claims an
 A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 
 **Warriors.** To get a warrior, put a sword in a warehouse chest: the village keeps one warrior per 8 adults (at least one) and two more during a raid, but no more than it has swords and no more than the `citizens.warriorsPerVillage` quota (2 by default). The warrior takes the best sword, fights only hostile mobs on the territory and never players, villagers, golems or animals. The sword wears out; healing needs food in the warehouse. The sword is not shown in hand — it stays in the villager's inventory.
+
+**Archers.** To get an archer, put a bow in a warehouse chest: the village keeps one archer per 8 adults (at least one) and one more during a raid, but no more than it has bows and no more than the `citizens.archersPerVillage` quota (2 by default). The archer takes the bow and 16 arrows, shoots only hostile mobs on the territory and holds fire when a villager, player or golem stands between it and the target. Every shot spends an arrow and wears the bow. While the village has bows, it keeps 16 arrows per bow in the warehouse and orders them from the crafter; villagers do not gather flint and feathers — put them in the warehouse.
 
 A homeless villager, or a surplus villager from an overcrowded village, moves on their own to a place with free beds and food.
 

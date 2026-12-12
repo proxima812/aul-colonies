@@ -28,7 +28,9 @@ public enum Profession {
     /** Разведчик (J4): обходит окрестности и заполняет карту находок для нового поселения. */
     SCOUT(0x7FB069, "Scout"),
     /** Воин (M3): бой ближнего боя на территории; основа боевых ролей (лучник, маг, всадник). */
-    WARRIOR(0xC0C0C0, "Warrior");
+    WARRIOR(0xC0C0C0, "Warrior"),
+    /** Лучник (M5): стреляет из лука стрелами со склада по врагам на территории. */
+    ARCHER(0x6B8E23, "Archer");
 
     private final int color;
     private final String englishName;

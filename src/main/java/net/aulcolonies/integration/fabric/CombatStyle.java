@@ -46,6 +46,26 @@ interface CombatStyle {
     /** Безоружный житель боевой роли не дерётся и паникует, как обычный житель. */
     default boolean armed(Villager villager) { return !weapon(villager).isEmpty(); }
 
+    /**
+     * Боеприпасы роли (M5: стрелы лучника), лучшие первыми; пусто — роль без расхода. Работа роли берёт их со склада
+     * партией {@link #ammoBatch()}, когда оружие уже есть, а боеприпасов нет или мало.
+     */
+    default List<Item> ammo() { return List.of(); }
+
+    /** Сколько боеприпасов брать за один поход на склад. */
+    default int ammoBatch() { return 0; }
+
+    /** Боеприпасов роли в инвентаре жителя. */
+    default int ammoCount(Villager villager) {
+        var inventory = villager.getInventory();
+        int count = 0;
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            for (var item : ammo()) if (stack.is(item)) count += stack.getCount();
+        }
+        return count;
+    }
+
     /** Подход к цели: пишет {@code WALK_TARGET} и {@code LOOK_TARGET} мозга. Вызывается каждый тик мозга, пока цель есть. */
     void approach(Villager villager, LivingEntity target);
 
