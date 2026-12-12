@@ -443,6 +443,8 @@ public final class CitizenController {
             }
         }
         if (plan.reassigned()) lastReassign.put(village.id(), tick);
+        // G16: цвет фракции закрепляется до того, как теги жителей его покажут.
+        VillageFactions.ensure(level.getServer(), villages, village);
         for (var villager : residents) {
             updateDisplay(level, villager);
             if (!workers.containsKey(villager.getUUID())) start(level.dimension(), village.id(), villager);
@@ -610,6 +612,9 @@ public final class CitizenController {
         var gear = CitizenCombat.style(profession).isPresent() ? CombatGear.label(villager).orElse(null) : null;
         Component label = label(profession, villager.getCustomName(), tags.contains(VillageGovernance.MAYOR_TAG),
                 tags.contains(VillageStates.RAIS_TAG), gear);
+        // G16: последняя строка — имя фракции домашнего поселения её цветом.
+        var faction = VillageFactions.tag(level.getServer(), villager);
+        if (faction.isPresent()) label = Component.empty().append(label).append("\n").append(faction.get());
         if (display == null) {
             if (!villager.getPassengers().isEmpty()) return;
             display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);

@@ -13,13 +13,18 @@ import java.util.function.Function;
  * Реестр государств мира (G15) и предложения союза. Чистая неизменяемая модель: каждое изменение возвращает новый реестр, адаптер
  * {@code VillageStates} сохраняет его целиком. Поселение входит не больше чем в одно государство; одиночное поселение —
  * без государства и без раиса.
+ *
+ * <p>Фракции (G16) лежат здесь же ({@link #factions}): цвет и имя государства или одиночного поселения по ключу
+ * {@link #factionId}. Фракция без записи ещё не окрашена — адаптер выбирает её цвет при ближайшем обходе поселения.
  */
-public record States(List<State> states, List<Proposal> proposals) {
+public record States(List<State> states, List<Proposal> proposals, List<Faction> factions) {
     public static final int MAX_STATES = 64;
     public static final int MAX_PROPOSALS = 32;
+    /** Фракций в мире с сохранённым цветом и именем; остальные красятся по UUID ({@link Faction#initial}). */
+    public static final int MAX_FACTIONS = 256;
     /** Предложение союза ждёт ответа столько игровых дней. */
     public static final int PROPOSAL_DAYS = 7;
-    public static final States EMPTY = new States(List.of(), List.of());
+    public static final States EMPTY = new States(List.of(), List.of(), List.of());
 
     /** Предложение союза от главы стороны поселения {@code from} стороне поселения {@code to}: игрок {@code by}, день. */
     public record Proposal(UUID from, UUID to, UUID by, long day) {
@@ -51,9 +56,13 @@ public record States(List<State> states, List<Proposal> proposals) {
     public States {
         states = List.copyOf(states);
         proposals = List.copyOf(proposals);
+        factions = List.copyOf(factions);
     }
 
-    public boolean isEmpty() { return states.isEmpty() && proposals.isEmpty(); }
+    /** Реестр без фракций (миры и тесты до G16). */
+    public States(List<State> states, List<Proposal> proposals) { this(states, proposals, List.of()); }
+
+    public boolean isEmpty() { return states.isEmpty() && proposals.isEmpty() && factions.isEmpty(); }
 
     /** Государство, в которое входит поселение. */
     public Optional<State> of(UUID village) {
@@ -62,6 +71,48 @@ public record States(List<State> states, List<Proposal> proposals) {
 
     public Optional<State> byId(UUID id) {
         return states.stream().filter(state -> state.id().equals(id)).findFirst();
+    }
+
+    /**
+     * Ключ фракции поселения (G16): {@link State#id} его государства или UUID самого одиночного поселения. Тот же ключ —
+     * у отношений между фракциями (G17).
+     */
+    public UUID factionId(UUID village) {
+        return of(village).map(State::id).orElse(village);
+    }
+
+    /** Сохранённая фракция по ключу {@link #factionId}; пусто — фракция ещё не окрашена. */
+    public Optional<Faction> faction(UUID id) {
+        return factions.stream().filter(faction -> faction.id().equals(id)).findFirst();
+    }
+
+    /** Реестр с этой фракцией (замена по {@link Faction#id} или добавление, если есть место). */
+    public States with(Faction faction) {
+        var list = new ArrayList<Faction>();
+        boolean replaced = false;
+        for (var existing : factions) {
+            if (existing.id().equals(faction.id())) {
+                list.add(faction);
+                replaced = true;
+            } else {
+                list.add(existing);
+            }
+        }
+        if (!replaced) {
+            if (list.size() >= MAX_FACTIONS) return this;
+            list.add(faction);
+        }
+        return new States(states, proposals, list);
+    }
+
+    /**
+     * Фракция {@code from} переходит к ключу {@code to} с тем же цветом и именем — когда одиночное поселение становится
+     * государством. Если у {@code to} уже есть фракция, ничего не меняется.
+     */
+    public States rekey(UUID from, UUID to) {
+        if (from.equals(to) || faction(to).isPresent()) return this;
+        var list = factions.stream().map(faction -> faction.id().equals(from) ? faction.withId(to) : faction).toList();
+        return new States(states, proposals, list);
     }
 
     /** Поселения стороны: все члены государства поселения или само одиночное поселение. */
@@ -87,7 +138,7 @@ public record States(List<State> states, List<Proposal> proposals) {
             if (list.size() >= MAX_STATES) return this;
             list.add(state);
         }
-        return new States(list, proposals);
+        return new States(list, proposals, factions);
     }
 
     /** Изменить государство поселения, если оно есть. */
@@ -96,12 +147,12 @@ public record States(List<State> states, List<Proposal> proposals) {
     }
 
     private States without(UUID stateId) {
-        return new States(states.stream().filter(state -> !state.id().equals(stateId)).toList(), proposals);
+        return new States(states.stream().filter(state -> !state.id().equals(stateId)).toList(), proposals, factions);
     }
 
     /**
      * Основание дочерней деревни (P11): она входит в государство основателя, а у одиночного основателя появляется новое
-     * государство {@code newId} со столицей в нём.
+     * государство {@code newId} со столицей в нём и фракцией основателя (G16).
      */
     public States found(UUID newId, UUID parent, UUID child, long day, Optional<State.Standing> parentStanding) {
         if (of(child).isPresent()) return this;
@@ -109,13 +160,14 @@ public record States(List<State> states, List<Proposal> proposals) {
         if (state.isPresent()) {
             return with(state.get().join(new State.Member(child, day, State.Joined.FOUNDED, Optional.of(parent), Optional.empty())));
         }
-        return with(State.founded(newId, parent, child, day, parentStanding));
+        var next = with(State.founded(newId, parent, child, day, parentStanding));
+        return next.of(parent).isPresent() ? next.rekey(parent, newId) : next;
     }
 
     /**
      * Союз стороны {@code first} со стороной {@code second}: два одиночных — новое государство {@code newId} со столицей
-     * {@code first}; одиночное входит в государство другого; два государства сливаются ({@link State#merge}). Предложения между
-     * сторонами снимаются.
+     * {@code first} и его фракцией (G16); одиночное входит в государство другого; два государства сливаются
+     * ({@link State#merge}). Предложения между сторонами снимаются.
      */
     public Allied ally(UUID first, UUID second, long day, UUID newId) {
         var a = of(first);
@@ -143,7 +195,8 @@ public record States(List<State> states, List<Proposal> proposals) {
         var sides = new HashSet<UUID>();
         for (var member : result.members()) sides.add(member.village());
         var remaining = base.proposals.stream().filter(proposal -> !(sides.contains(proposal.from()) && sides.contains(proposal.to()))).toList();
-        var next = new States(base.states, remaining).with(result);
+        var next = new States(base.states, remaining, base.factions).with(result);
+        if (union == Union.CREATED && next.of(first).isPresent()) next = next.rekey(first, newId);
         return new Allied(next, union, Optional.of(result));
     }
 
@@ -165,23 +218,41 @@ public record States(List<State> states, List<Proposal> proposals) {
         }
         if (list.size() >= MAX_PROPOSALS) list.removeFirst();
         list.add(proposal);
-        return new States(states, list);
+        return new States(states, list, factions);
     }
 
     /**
      * Без поселений, которых больше нет среди активных ({@code active}): они выходят из государств ({@link State#without}),
-     * государство из одного поселения распускается; предложения с ними и устаревшие снимаются.
+     * государство из одного поселения распускается; предложения с ними и устаревшие снимаются. Фракция остаётся у живого
+     * государства и у активного одиночного поселения; фракция распущенного государства переходит к его последнему поселению.
      */
     public States prune(Set<UUID> active, long today) {
         var list = new ArrayList<State>();
+        var colored = new ArrayList<>(factions);
         for (var state : states) {
             var gone = new HashSet<UUID>();
             for (var member : state.members()) if (!active.contains(member.village())) gone.add(member.village());
             var next = state.without(gone);
-            if (next.members().size() >= 2) list.add(next);
+            if (next.members().size() >= 2) {
+                list.add(next);
+            } else if (next.members().size() == 1) {
+                // Последнее поселение распущенного государства снова одиночное и сохраняет цвет и имя.
+                var last = next.members().getFirst().village();
+                if (colored.stream().noneMatch(faction -> faction.id().equals(last))) {
+                    colored.replaceAll(faction -> faction.id().equals(state.id()) ? faction.withId(last) : faction);
+                }
+            }
         }
         var remaining = proposals.stream().filter(proposal -> proposal.fresh(today) && active.contains(proposal.from())
                 && active.contains(proposal.to())).toList();
-        return new States(list, remaining);
+        var stateIds = new HashSet<UUID>();
+        var inState = new HashSet<UUID>();
+        for (var state : list) {
+            stateIds.add(state.id());
+            for (var member : state.members()) inState.add(member.village());
+        }
+        var kept = colored.stream().filter(faction -> stateIds.contains(faction.id())
+                || active.contains(faction.id()) && !inState.contains(faction.id())).toList();
+        return new States(list, remaining, kept);
     }
 }

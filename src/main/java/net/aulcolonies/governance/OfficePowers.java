@@ -21,7 +21,9 @@ public final class OfficePowers {
         /** Режим вступления, приём и отклонение заявок, исключение членов (G11). */
         MEMBERS,
         /** Смотреть налоги членов и задавать ставку налога в пределах (P12). */
-        TAXES
+        TAXES,
+        /** Имя фракции одиночной деревни (G16); фракцию государства переименовывает раис-игрок. */
+        FACTION
     }
 
     private static final Set<Power> MAYOR = EnumSet.allOf(Power.class);

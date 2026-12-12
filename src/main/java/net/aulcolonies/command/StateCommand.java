@@ -4,6 +4,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.core.ModBootstrap;
+import net.aulcolonies.integration.fabric.VillageFactions;
 import net.aulcolonies.integration.fabric.VillageGovernance;
 import net.aulcolonies.integration.fabric.VillageStates;
 import net.aulcolonies.village.VillageId;
@@ -12,6 +13,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.permissions.Permissions;
 
 import java.util.UUID;
 
@@ -20,6 +22,9 @@ import java.util.UUID;
  * <деревня>} — голос мэра-игрока в совете мэров государства; {@code /aul state ally <деревня>} — предложение союза от главы-игрока.
  * Для оператора: {@code /aul village state [UUID]} — государство поселения (без UUID — под ногами или ближайшее) и
  * {@code /aul village state ally <UUID> <UUID>} — союз двух поселений без согласия глав.
+ *
+ * <p>Фракции (G16): {@code /aul faction} — фракция деревни, где стоит игрок; {@code /aul faction name [имя]} — имя фракции от
+ * раиса-игрока государства, мэра-игрока одиночной деревни или оператора (без имени — имя по столице или деревне).
  */
 final class StateCommand {
     private StateCommand() {}
@@ -39,6 +44,18 @@ final class StateCommand {
                         .then(Commands.argument("village", StringArgumentType.greedyString())
                                 .executes(context -> VillageStates.ally(context.getSource().getPlayerOrException(), bootstrap,
                                         StringArgumentType.getString(context, "village")))));
+    }
+
+    static LiteralArgumentBuilder<CommandSourceStack> faction(ModBootstrap bootstrap) {
+        return Commands.literal("faction")
+                .executes(context -> VillageFactions.show(context.getSource().getPlayerOrException(), bootstrap))
+                .then(Commands.literal("name")
+                        .executes(context -> VillageFactions.rename(context.getSource().getPlayerOrException(), bootstrap, null,
+                                context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)))
+                        .then(Commands.argument("name", StringArgumentType.greedyString())
+                                .executes(context -> VillageFactions.rename(context.getSource().getPlayerOrException(), bootstrap,
+                                        StringArgumentType.getString(context, "name"),
+                                        context.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)))));
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> operator(ModBootstrap bootstrap) {
