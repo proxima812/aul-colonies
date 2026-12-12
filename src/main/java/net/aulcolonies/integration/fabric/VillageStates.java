@@ -1,7 +1,12 @@
 package net.aulcolonies.integration.fabric;
 
 import com.mojang.brigadier.Command;
+import com.mojang.datafixers.util.Either;
+import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.Dynamic;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
@@ -70,6 +75,35 @@ public final class VillageStates {
         }, value -> value.name().toLowerCase(Locale.ROOT));
     }
 
+    /** Исключение конструктора записи при чтении — ошибка этой записи ({@link DataResult}), а не падение загрузки реестра. */
+    private static <A> Codec<A> guarded(Codec<A> codec) {
+        return new Codec<>() {
+            @Override
+            public <T> DataResult<Pair<A, T>> decode(DynamicOps<T> ops, T input) {
+                try {
+                    return codec.decode(ops, input);
+                } catch (RuntimeException exception) {
+                    return DataResult.error(exception::getMessage);
+                }
+            }
+
+            @Override
+            public <T> DataResult<T> encode(A input, DynamicOps<T> ops, T prefix) { return codec.encode(input, ops, prefix); }
+        };
+    }
+
+    /** Список, из которого битая запись отбрасывается, а остальные читаются; сверх {@code max} — отбрасываются. */
+    private static <A> Codec<List<A>> tolerant(Codec<A> codec, int max) {
+        return Codec.list(Codec.either(guarded(codec), Codec.PASSTHROUGH)).xmap(list -> {
+            var result = new ArrayList<A>();
+            for (var entry : list) {
+                if (result.size() >= max) break;
+                entry.left().ifPresent(result::add);
+            }
+            return result;
+        }, list -> list.stream().map(Either::<A, Dynamic<?>>left).toList());
+    }
+
     static final Codec<State.Standing> STANDING = RecordCodecBuilder.create(instance -> instance.group(
             Codec.LONG.fieldOf("day").forGetter(State.Standing::day),
             uuid().fieldOf("mayor").forGetter(State.Standing::mayor),
@@ -106,7 +140,7 @@ public final class VillageStates {
             uuid().fieldOf("id").forGetter(State::id),
             Codec.LONG.fieldOf("created").forGetter(State::created),
             uuid().fieldOf("capital").forGetter(State::capital),
-            MEMBER.sizeLimitedListOf(State.MAX_MEMBERS).fieldOf("members").forGetter(State::members),
+            tolerant(MEMBER, State.MAX_MEMBERS).fieldOf("members").forGetter(State::members),
             Codec.INT.fieldOf("term").forGetter(State::term),
             Codec.LONG.fieldOf("term_start").forGetter(State::termStart),
             RAIS.optionalFieldOf("rais").forGetter(State::rais),
@@ -114,7 +148,7 @@ public final class VillageStates {
             Codec.unboundedMap(UUIDUtil.STRING_CODEC, UUIDUtil.CODEC).fieldOf("votes").forGetter(State::votes),
             TALLY.sizeLimitedListOf(State.MAX_MEMBERS).fieldOf("ballot").forGetter(State::ballot),
             Codec.LONG.optionalFieldOf("week").forGetter(State::week),
-            TRANSPORT.sizeLimitedListOf(State.MAX_TRANSPORTS).fieldOf("transports").forGetter(State::transports)).apply(instance, State::new));
+            tolerant(TRANSPORT, State.MAX_TRANSPORTS).fieldOf("transports").forGetter(State::transports)).apply(instance, State::new));
     static final Codec<States.Proposal> PROPOSAL = RecordCodecBuilder.create(instance -> instance.group(
             uuid().fieldOf("from").forGetter(States.Proposal::from),
             uuid().fieldOf("to").forGetter(States.Proposal::to),
