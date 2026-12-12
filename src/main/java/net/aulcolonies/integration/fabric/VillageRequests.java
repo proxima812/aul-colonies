@@ -142,6 +142,7 @@ public final class VillageRequests {
         requests.addAll(lighting(session, level, village, report, priorities));
         requests.addAll(bell(session, level, village, report, priorities));
         requests.addAll(stable(session, level, village, report, priorities));
+        requests.addAll(archery(session, level, village, report, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
         var developer = net.aulcolonies.AulColoniesMod.bootstrap().development(server);
         var development = developer.flatMap(last -> last.plan(village.id()));
@@ -254,6 +255,21 @@ public final class VillageRequests {
             result.add(NeedPolicy.stable("minecraft:golden_carrot", food, priorities));
         }
         return result;
+    }
+
+    /**
+     * Лучники (M5): луки поселения на складе и в руках лучников — верх спроса на лучников; пока луки есть, склад держит
+     * стрелы — по партии лучника ({@link BowStyle#ARROW_BATCH}) на каждый лук, но не больше квоты. Стрелы делает ремесленник.
+     * Квота лучников 0 — ни спроса, ни нормы.
+     */
+    private static List<Request> archery(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                         PriorityTable priorities) {
+        int quota = session.config().citizens().archersPerVillage();
+        long bows = quota > 0 ? CombatWork.weapons(Profession.ARCHER, VillageEconomy.stockById(report.stock()),
+                CitizenController.residents(level, village)) : 0;
+        session.citizens().bows(village.id(), bows);
+        if (bows == 0) return List.of();
+        return List.of(NeedPolicy.arrows(Math.min(bows, quota) * (long) BowStyle.ARROW_BATCH, priorities));
     }
 
     /**
