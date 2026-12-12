@@ -36,8 +36,8 @@ import java.util.TreeMap;
  * <p>Порядок решений за обновление:
  * <ol>
  *   <li>Без оружия — днём за лучшим доступным оружием роли на склад (резерв {@code task:combat:<UUID>}); его нет —
- *   ожидание. Безоружный житель не дерётся и паникует, как обычный. Роль с боеприпасами (лучник, M5) без них тоже
- *   безоружна и идёт за партией боеприпасов.</li>
+ *   ожидание (маг, M7, ждёт у колокола: {@link CombatStyle#rallyUnarmed()}). Безоружный житель не дерётся и паникует,
+ *   как обычный. Роль с боеприпасами (лучник, M5) без них тоже безоружна и идёт за партией боеприпасов.</li>
  *   <li>Здоровье ниже {@link #RETREAT_HEALTH} — отступление к колоколу у центра (или к центру без колокола) и лечение
  *   настоящей едой: из инвентаря, а если её нет — со склада. Бой возобновляется с {@link #RECOVERED_HEALTH}.</li>
  *   <li>Цель — раз в {@link #SCAN_TICKS} тиков: тот, кто ранил жителя, если он враг ({@link CitizenCombat#enemy}), иначе
@@ -69,8 +69,10 @@ final class CombatWork implements CitizenJob {
 
     private enum Stage { PATROL, FIGHT, FETCH, RETREAT }
 
-    private record SupplyTask(ReservationLedger ledger, String owner) implements WarehouseWithdrawal.Task {
+    /** Поход на склад роли: из боевых предметов берутся только годные способу боя стопки (зелья мага по виду, M7). */
+    private record SupplyTask(ReservationLedger ledger, String owner, CombatStyle style) implements WarehouseWithdrawal.Task {
         @Override public String placeholder(String itemId) { return NO_PLACEHOLDER; }
+        @Override public boolean accepts(ItemStack stack) { return !style.gear().contains(stack.getItem()) || style.accepts(stack); }
     }
 
     private final ConstructionSites sites;
@@ -103,7 +105,7 @@ final class CombatWork implements CitizenJob {
             return;
         }
         var ledger = economy.ledger(village.id());
-        if (task == null || task.ledger() != ledger) task = new SupplyTask(ledger, OWNER_PREFIX + villager.getUUID());
+        if (task == null || task.ledger() != ledger) task = new SupplyTask(ledger, OWNER_PREFIX + villager.getUUID(), style);
         long now = level.getGameTime();
         blacklist.values().removeIf(until -> until < now);
         if (villager.isTrading()) {
@@ -119,6 +121,7 @@ final class CombatWork implements CitizenJob {
             CitizenCombat.disengage(villager);
             stage = Stage.PATROL;
             arm(level, villager, village, warehouses, now);
+            if (stage != Stage.FETCH && style.rallyUnarmed()) hold(level, villager, village);
             return;
         }
         if (stage == Stage.RETREAT || villager.getHealth() < villager.getMaxHealth() * RETREAT_HEALTH) {
@@ -143,7 +146,7 @@ final class CombatWork implements CitizenJob {
         }
         boolean weaponless = style.weapon(villager).isEmpty();
         var ids = weaponless ? style.gearIds() : ids(style.ammo());
-        long count = weaponless ? 1 : Math.max(1, style.ammoBatch() - style.ammoCount(villager));
+        long count = weaponless ? style.gearBatch() : Math.max(1, style.ammoBatch() - style.ammoCount(villager));
         if (startFetch(level, villager, village, warehouses, ids, count, NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL)) {
             reason = "";
             return;
@@ -181,8 +184,7 @@ final class CombatWork implements CitizenJob {
         if (stage != Stage.RETREAT) {
             stage = Stage.RETREAT;
             retreatSince = now;
-            var center = village.center();
-            rally = BellPost.find(level, village).orElseGet(() -> new BlockPos(center.x(), center.y(), center.z()));
+            rally = rallyPoint(level, village);
         }
         // У колокола или после долгого пути (колокол недостижим) житель лечится там, где стоит.
         boolean arrived = CitizenJob.close(villager, rally, 3) || now - retreatSince > WalkProgress.TIMEOUT;
@@ -210,6 +212,19 @@ final class CombatWork implements CitizenJob {
         if (properties != null) villager.heal(properties.nutrition());
         level.playSound(null, villager.getX(), villager.getY(), villager.getZ(), SoundEvents.GENERIC_EAT.value(), SoundSource.NEUTRAL, 1.0f, 1.0f);
         reason = "лечится";
+    }
+
+    /** Безоружный житель роли с {@link CombatStyle#rallyUnarmed()} днём ждёт у колокола (маг без зелий, M7). */
+    private void hold(ServerLevel level, Villager villager, Village village) {
+        if (CitizenJob.offDuty(level, villager)) return;
+        if (rally == null) rally = rallyPoint(level, village);
+        if (!CitizenJob.close(villager, rally, 4)) CitizenJob.walk(villager, rally, 3);
+    }
+
+    /** Колокол у центра, без колокола — центр деревни. */
+    private static BlockPos rallyPoint(ServerLevel level, Village village) {
+        var center = village.center();
+        return BellPost.find(level, village).orElseGet(() -> new BlockPos(center.x(), center.y(), center.z()));
     }
 
     /** Цель боя: держит текущую или раз в {@link #SCAN_TICKS} ищет новую; {@code true} — житель в бою. */
