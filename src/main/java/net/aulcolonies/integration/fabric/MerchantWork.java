@@ -200,6 +200,8 @@ final class MerchantWork implements CitizenJob {
             if (home != null) VillageStates.delivered(level.getServer(), home, deal.buyer().id(), deal.item(), given);
             return;
         }
+        // G17: сделка с поселением другой фракции улучшает отношения.
+        if (home != null) VillageDiplomacy.traded(level.getServer(), home, deal.buyer().id());
         task = payment != null ? payment : new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
         wants = new TreeMap<>(Map.of(MarketPlan.EMERALD, (long) deal.price()));
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, deal.buyer(), warehouses));

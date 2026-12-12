@@ -168,6 +168,8 @@ public final class VillageGovernance {
         }
         // G15: государство — показатели поселения, выборы раиса советом мэров, неделя раиса; тег «[Раис]» у раиса-жителя.
         var rais = VillageStates.daily(level, session, economy, village, report, all);
+        // G17: решение NPC-глав по отношениям фракции поселения.
+        VillageDiplomacy.daily(level, session, village, report.day());
         for (var villager : all) {
             boolean holds = rais.map(villager.getUUID()::equals).orElse(false);
             if (holds == villager.getTags().contains(VillageStates.RAIS_TAG)) continue;

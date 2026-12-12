@@ -10,6 +10,7 @@ import net.aulcolonies.economy.MarketPlan;
 import net.aulcolonies.governance.Election;
 import net.aulcolonies.governance.Faction;
 import net.aulcolonies.governance.MayorPolicy;
+import net.aulcolonies.governance.Relation;
 import net.aulcolonies.governance.State;
 import net.aulcolonies.governance.States;
 import net.aulcolonies.village.Village;
@@ -124,10 +125,43 @@ public final class VillageStates {
             uuid().fieldOf("id").forGetter(Faction::id),
             named(Faction.Color.class, Faction.Color.SILVER).fieldOf("color").forGetter(Faction::color),
             Codec.STRING.optionalFieldOf("name").forGetter(Faction::name)).apply(instance, Faction::new));
+    static final Codec<Relation.Event> RELATION_EVENT = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.LONG.fieldOf("day").forGetter(Relation.Event::day),
+            named(Relation.Cause.class, Relation.Cause.TRADE).fieldOf("cause").forGetter(Relation.Event::cause),
+            Codec.INT.fieldOf("delta").forGetter(Relation.Event::delta)).apply(instance, Relation.Event::new));
+    static final Codec<Relation.Offer> RELATION_OFFER = RecordCodecBuilder.create(instance -> instance.group(
+            uuid().fieldOf("from").forGetter(Relation.Offer::from),
+            named(Relation.Status.class, Relation.Status.PEACE).fieldOf("status").forGetter(Relation.Offer::status),
+            Codec.LONG.fieldOf("day").forGetter(Relation.Offer::day)).apply(instance, Relation.Offer::new));
+    /** Сырая запись отношения: проверка инвариантов — в конструкторе {@link Relation}, ошибка не роняет чтение мира. */
+    private record RawRelation(UUID first, UUID second, int score, long day, Relation.Status status, long since, Relation.Actor by,
+                               Optional<Relation.Offer> offer, List<Relation.Event> events) {}
+
+    /** Отношение фракций (G17): пара ключей {@link States#factionId}, оценка на день, статус, кем и когда установлен. */
+    static final Codec<Relation> RELATION = RecordCodecBuilder.<RawRelation>create(instance -> instance.group(
+            uuid().fieldOf("first").forGetter(RawRelation::first),
+            uuid().fieldOf("second").forGetter(RawRelation::second),
+            Codec.INT.optionalFieldOf("score", 0).forGetter(RawRelation::score),
+            Codec.LONG.optionalFieldOf("day", 0L).forGetter(RawRelation::day),
+            named(Relation.Status.class, Relation.Status.PEACE).optionalFieldOf("status", Relation.Status.PEACE).forGetter(RawRelation::status),
+            Codec.LONG.optionalFieldOf("since", 0L).forGetter(RawRelation::since),
+            named(Relation.Actor.class, Relation.Actor.RULE).optionalFieldOf("by", Relation.Actor.RULE).forGetter(RawRelation::by),
+            RELATION_OFFER.optionalFieldOf("offer").forGetter(RawRelation::offer),
+            RELATION_EVENT.sizeLimitedListOf(Relation.MAX_EVENTS).optionalFieldOf("events", List.of()).forGetter(RawRelation::events))
+            .apply(instance, RawRelation::new)).comapFlatMap(raw -> {
+                try {
+                    return com.mojang.serialization.DataResult.success(new Relation(raw.first(), raw.second(), raw.score(), raw.day(), raw.status(),
+                            raw.since(), raw.by(), raw.offer(), raw.events()));
+                } catch (RuntimeException exception) {
+                    return com.mojang.serialization.DataResult.error(exception::getMessage);
+                }
+            }, relation -> new RawRelation(relation.first(), relation.second(), relation.score(), relation.day(), relation.status(),
+                    relation.since(), relation.by(), relation.offer(), relation.events()));
     static final Codec<States> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             STATE.sizeLimitedListOf(States.MAX_STATES).fieldOf("states").forGetter(States::states),
             PROPOSAL.sizeLimitedListOf(States.MAX_PROPOSALS).optionalFieldOf("proposals", List.of()).forGetter(States::proposals),
-            FACTION.sizeLimitedListOf(States.MAX_FACTIONS).optionalFieldOf("factions", List.of()).forGetter(States::factions))
+            FACTION.sizeLimitedListOf(States.MAX_FACTIONS).optionalFieldOf("factions", List.of()).forGetter(States::factions),
+            RELATION.sizeLimitedListOf(States.MAX_RELATIONS).lenientOptionalFieldOf("relations", List.of()).forGetter(States::relations))
             .apply(instance, States::new));
 
     public static final AttachmentType<States> TYPE = AttachmentRegistry.create(
@@ -431,7 +465,7 @@ public final class VillageStates {
     }
 
     /** Сообщение игрокам в {@link #ANNOUNCE_RADIUS} блоках от любого поселения государства, каждому один раз. */
-    private static void announce(MinecraftServer server, ServerSession session, State state, Function<ServerPlayer, String> text) {
+    static void announce(MinecraftServer server, ServerSession session, State state, Function<ServerPlayer, String> text) {
         var told = new HashSet<UUID>();
         for (var member : state.members()) {
             var village = session.villages().find(new VillageId(member.village()));
@@ -501,13 +535,13 @@ public final class VillageStates {
                 .filter(member -> member.standing().isPresent()).map(member -> name(player, member.village())).toList()).orElse(List.of());
     }
 
-    private static String name(Entity viewer, UUID village) {
+    static String name(Entity viewer, UUID village) {
         var name = VillageNames.village(new VillageId(village));
         return PlayerText.russian(viewer) ? name : VillageNames.latin(name);
     }
 
     /** Поселение из {@code options} по имени: точное совпадение без учёта регистра (русское или латиницей) или однозначное начало. */
-    private static Optional<UUID> match(List<UUID> options, String input) {
+    static Optional<UUID> match(List<UUID> options, String input) {
         var wanted = input.trim().toLowerCase(Locale.ROOT);
         var exact = new ArrayList<UUID>();
         var prefix = new ArrayList<UUID>();
@@ -565,7 +599,7 @@ public final class VillageStates {
     }
 
     /** Глава-игрок стороны поселения: раис-игрок государства или мэр-игрок одиночной деревни; пусто — глава NPC. */
-    private static Optional<UUID> head(MinecraftServer server, States registry, Village village) {
+    static Optional<UUID> head(MinecraftServer server, States registry, Village village) {
         var state = registry.of(village.id().value());
         if (state.isPresent()) return state.get().rais().filter(State.Rais::player).map(State.Rais::holder);
         return VillageElections.current(server, village).flatMap(VillageElections.Data::mayor).map(Election.Player::id);
@@ -607,6 +641,14 @@ public final class VillageStates {
             return input == null ? Command.SINGLE_SUCCESS : 0;
         }
         var target = here.session().villages().find(new VillageId(chosen.get())).orElseThrow();
+        if (registry.status(own.id().value(), target.id().value()) == Relation.Status.HOSTILITY) {
+            // G17: враждующие фракции в одно государство не объединяются.
+            tell(player, ChatFormatting.RED, "С фракцией " + PlayerText.village(player, target.id()) + " вражда: сначала мир — /aul faction peace "
+                            + name(player, target.id().value()) + ".",
+                    "Your faction is hostile to " + PlayerText.village(player, target.id()) + ": make peace first — /aul faction peace "
+                            + name(player, target.id().value()) + ".");
+            return 0;
+        }
         var otherHead = head(server, registry, target);
         if (otherHead.isPresent()) {
             var answer = registry.proposal(target.id().value(), own.id().value(), here.today());

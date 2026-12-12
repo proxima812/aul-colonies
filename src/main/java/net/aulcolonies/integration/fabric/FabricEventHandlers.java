@@ -43,6 +43,7 @@ public final class FabricEventHandlers {
         VillageMarket.registerSync();
         // Репутация игрока у каждой деревни (P6).
         VillageReputation.register(bootstrap);
+        VillageDiplomacy.register(bootstrap);
         // Переселение жителей в деревни со свободными кроватями и едой.
         VillageMigration.register(bootstrap);
         // Основание дочерних деревень (P11).

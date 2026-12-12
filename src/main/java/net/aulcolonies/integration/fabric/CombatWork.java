@@ -2,6 +2,7 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.economy.NeedPolicy;
 import net.aulcolonies.economy.ReservationLedger;
 import net.aulcolonies.economy.TaskReservations;
@@ -46,6 +47,9 @@ import java.util.TreeMap;
  *   <li>Снаряжение (M4, {@link CombatGear}): броня из инвентаря надевается сразу; без цели днём раз в {@link #GEAR_TICKS}
  *   тиков — лишнее снаряжение на склад, затем поход за оружием или бронёй лучше надетой, затем материал для починки
  *   изношенного куска.</li>
+ *   <li>Помощь союзникам (G17): раз в {@link #AID_TICKS} тиков — поселение своего государства или фракции в союзе под
+ *   рейдом рядом ({@link VillageDiplomacy#aid}); боец идёт туда отрезками по {@link #LEG} блоков, бьёт врагов на его
+ *   территории и обходит её, а после рейда возвращается домой тем же шагом.</li>
  *   <li>Без цели днём — пополнение боеприпасов, если их меньше половины партии, иначе обход территории: случайная
  *   точка в пределах территории раз в {@link #PATROL_TICKS} тиков.</li>
  * </ol>
@@ -72,6 +76,10 @@ final class CombatWork implements CitizenJob {
     private static final int UNREACHABLE_RETRY = 1200;
     /** Как часто боец без цели проверяет снаряжение: сдача лишнего, улучшение, починка (M4). */
     static final int GEAR_TICKS = 600;
+    /** Как часто боец ищет союзника под рейдом (G17). */
+    static final int AID_TICKS = 100;
+    /** Шаг пути к союзнику и обратно — по загруженной местности, как у торговца. */
+    static final int LEG = 24;
     private static final String NO_PLACEHOLDER = "";
 
     private enum Stage { PATROL, FIGHT, FETCH, RETREAT, DEPOSIT }
@@ -107,6 +115,9 @@ final class CombatWork implements CitizenJob {
     private final Cavalry cavalry = new Cavalry();
     private final boolean rides;
     private boolean mounted;
+    /** Союзник под рейдом, которому боец помогает (G17); пусто — своя территория. */
+    private Village aid;
+    private long nextAid;
 
     CombatWork(ConstructionSites sites, CombatStyle style) {
         this.sites = sites;
@@ -157,7 +168,18 @@ final class CombatWork implements CitizenJob {
             return;
         }
         Cavalry.spare(villager);
-        if (fight(level, villager, village, now)) return;
+        // G17: при рейде у союзника рядом часть бойцов идёт к нему; бой и обход — на его территории.
+        var theatre = theatre(level, villager, village, now);
+        if (fight(level, villager, theatre, now)) return;
+        if (theatre != village) {
+            march(level, villager, theatre);
+            return;
+        }
+        if (!within(village, villager, LEASH + LEG)) {
+            // Вернулся с помощи союзнику (или ушёл далеко) — домой отрезками.
+            march(level, villager, village);
+            return;
+        }
         if (restock(level, villager, village, warehouses, now)) return;
         if (maintain(level, villager, village, warehouses, now)) return;
         patrol(level, villager, village, now);
@@ -257,6 +279,59 @@ final class CombatWork implements CitizenJob {
     private static BlockPos rallyPoint(ServerLevel level, Village village) {
         var center = village.center();
         return BellPost.find(level, village).orElseGet(() -> new BlockPos(center.x(), center.y(), center.z()));
+    }
+
+    /**
+     * Где боец сейчас воюет: у союзника под рейдом ({@link VillageDiplomacy#aid}, проверка раз в {@link #AID_TICKS}) или у
+     * себя. Спящий боец на помощь не поднимается.
+     */
+    private Village theatre(ServerLevel level, Villager villager, Village village, long now) {
+        if (now >= nextAid) {
+            nextAid = now + AID_TICKS;
+            var found = aid != null || !villager.isSleeping() ? VillageDiplomacy.aid(level, village, villager).orElse(null) : null;
+            if (found == null && aid != null) {
+                CitizenCombat.disengage(villager);
+                post = null;
+            } else if (found != null && aid == null) {
+                ModConstants.LOGGER.info("[AUL Colonies] Fighter {} of village {} goes to aid village {} in a raid", villager.getUUID(),
+                        village.id().value(), found.id().value());
+                post = null;
+            }
+            aid = found;
+        }
+        return aid == null ? village : aid;
+    }
+
+    /**
+     * Путь к территории {@code target} отрезками по {@link #LEG} блоков (верхом, если боец в седле); на ней — обход случайных
+     * точек, как дома.
+     */
+    private void march(ServerLevel level, Villager villager, Village target) {
+        stage = Stage.PATROL;
+        if (villager.isSleeping()) return;
+        long now = level.getGameTime();
+        if (CitizenController.inside(target, villager.getBlockX(), villager.getBlockZ())) {
+            if (now >= nextPatrol || post == null) {
+                nextPatrol = now + PATROL_TICKS;
+                post = patrolPoint(level, villager, target);
+            }
+            if (post != null && !CitizenJob.close(villager, post, 2)) Cavalry.walk(villager, post, 1);
+            reason = target == aid ? "помогает союзнику при рейде" : "";
+            return;
+        }
+        var center = target.center();
+        double dx = center.x() - villager.getX(), dz = center.z() - villager.getZ();
+        double length = Math.max(1, Math.sqrt(dx * dx + dz * dz));
+        double step = Math.min(LEG, length);
+        int x = (int) Math.floor(villager.getX() + dx / length * step), z = (int) Math.floor(villager.getZ() + dz / length * step);
+        var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        if (chunk == null) {
+            reason = "путь через незагруженную местность";
+            return;
+        }
+        post = new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z);
+        Cavalry.walk(villager, post, 2);
+        reason = target == aid ? "идёт на помощь союзнику" : "возвращается домой";
     }
 
     /** Цель боя: держит текущую или раз в {@link #SCAN_TICKS} ищет новую; {@code true} — житель в бою. */
@@ -501,6 +576,7 @@ final class CombatWork implements CitizenJob {
         post = null;
         rally = null;
         mounted = false;
+        aid = null;
     }
 
     @Override

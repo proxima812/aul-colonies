@@ -201,6 +201,8 @@ public final class VillageReputation {
             return;
         }
         add(attacker, level, village, Reputation.HIT, PlayerText.t(attacker, "удар жителя", "hitting a villager"));
+        // G17: удар игрока-члена другой фракции портит отношения фракций.
+        VillageDiplomacy.playerDeed(attacker, village, net.aulcolonies.governance.Relation.Cause.AGGRESSION, net.aulcolonies.governance.Diplomacy.HIT);
     }
 
     private static void tick(ModBootstrap bootstrap, MinecraftServer server) {
@@ -256,6 +258,8 @@ public final class VillageReputation {
             int delta = Reputation.settle(entry.getValue().value());
             add(player, level, village.get(), delta, delta < 0 ? PlayerText.t(player, "кража со склада", "theft from the warehouse")
                     : PlayerText.t(player, "подарок деревне", "gift to the village"));
+            // G17: подарок и кража игрока-члена другой фракции меняют отношения фракций.
+            VillageDiplomacy.stash(player, village.get(), delta);
         }
     }
 

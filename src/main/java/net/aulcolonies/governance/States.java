@@ -16,15 +16,20 @@ import java.util.function.Function;
  *
  * <p>Фракции (G16) лежат здесь же ({@link #factions}): цвет и имя государства или одиночного поселения по ключу
  * {@link #factionId}. Фракция без записи ещё не окрашена — адаптер выбирает её цвет при ближайшем обходе поселения.
+ *
+ * <p>Отношения между фракциями (G17) — {@link #relations} по паре тех же ключей; ключ переносится вместе с фракцией
+ * ({@link #rekey}, распад государства в {@link #prune}), отношения исчезнувших фракций снимаются при очистке.
  */
-public record States(List<State> states, List<Proposal> proposals, List<Faction> factions) {
+public record States(List<State> states, List<Proposal> proposals, List<Faction> factions, List<Relation> relations) {
     public static final int MAX_STATES = 64;
     public static final int MAX_PROPOSALS = 32;
     /** Фракций в мире с сохранённым цветом и именем; остальные красятся по UUID ({@link Faction#initial}). */
     public static final int MAX_FACTIONS = 256;
     /** Предложение союза ждёт ответа столько игровых дней. */
     public static final int PROPOSAL_DAYS = 7;
-    public static final States EMPTY = new States(List.of(), List.of(), List.of());
+    /** Отношений между фракциями в мире (G17); пары без событий и статуса не хранятся ({@link Diplomacy#idle}). */
+    public static final int MAX_RELATIONS = 256;
+    public static final States EMPTY = new States(List.of(), List.of(), List.of(), List.of());
 
     /** Предложение союза от главы стороны поселения {@code from} стороне поселения {@code to}: игрок {@code by}, день. */
     public record Proposal(UUID from, UUID to, UUID by, long day) {
@@ -57,12 +62,16 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
         states = List.copyOf(states);
         proposals = List.copyOf(proposals);
         factions = List.copyOf(factions);
+        relations = List.copyOf(relations);
     }
 
-    /** Реестр без фракций (миры и тесты до G16). */
-    public States(List<State> states, List<Proposal> proposals) { this(states, proposals, List.of()); }
+    /** Реестр без отношений (миры и тесты до G17). */
+    public States(List<State> states, List<Proposal> proposals, List<Faction> factions) { this(states, proposals, factions, List.of()); }
 
-    public boolean isEmpty() { return states.isEmpty() && proposals.isEmpty() && factions.isEmpty(); }
+    /** Реестр без фракций (миры и тесты до G16). */
+    public States(List<State> states, List<Proposal> proposals) { this(states, proposals, List.of(), List.of()); }
+
+    public boolean isEmpty() { return states.isEmpty() && proposals.isEmpty() && factions.isEmpty() && relations.isEmpty(); }
 
     /** Государство, в которое входит поселение. */
     public Optional<State> of(UUID village) {
@@ -102,7 +111,7 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
             if (list.size() >= MAX_FACTIONS) return this;
             list.add(faction);
         }
-        return new States(states, proposals, list);
+        return new States(states, proposals, list, relations);
     }
 
     /**
@@ -112,7 +121,72 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
     public States rekey(UUID from, UUID to) {
         if (from.equals(to) || faction(to).isPresent()) return this;
         var list = factions.stream().map(faction -> faction.id().equals(from) ? faction.withId(to) : faction).toList();
-        return new States(states, proposals, list);
+        return new States(states, proposals, list, moved(relations, from, to));
+    }
+
+    /**
+     * Отношения с ключом {@code from} переходят к {@code to} (G17) тем же шагом, что фракция: пара, ставшая парой фракции с
+     * самой собой, и пара, которая у {@code to} уже есть, снимаются.
+     */
+    private static List<Relation> moved(List<Relation> relations, UUID from, UUID to) {
+        if (from.equals(to)) return relations;
+        var list = new ArrayList<Relation>();
+        for (var relation : relations) {
+            if (!relation.involves(from)) continue;
+            var other = relation.other(from);
+            if (other.equals(to) || relations.stream().anyMatch(existing -> existing.pair(to, other))) continue;
+            list.add(relation.rekey(from, to));
+        }
+        var result = new ArrayList<Relation>();
+        for (var relation : relations) if (!relation.involves(from)) result.add(relation);
+        result.addAll(list);
+        return result;
+    }
+
+    // ---- Отношения между фракциями (G17) ----
+
+    /** Отношение фракций по их ключам {@link #factionId}; пусто — мир с оценкой 0. */
+    public Optional<Relation> relation(UUID factionA, UUID factionB) {
+        return relations.stream().filter(relation -> relation.pair(factionA, factionB)).findFirst();
+    }
+
+    /**
+     * Статус между поселениями: по отношению их фракций; поселения одной фракции (одно государство или одна деревня) —
+     * союзники.
+     */
+    public Relation.Status status(UUID villageA, UUID villageB) {
+        var a = factionId(villageA);
+        var b = factionId(villageB);
+        if (a.equals(b)) return Relation.Status.ALLIANCE;
+        return relation(a, b).map(Relation::status).orElse(Relation.Status.PEACE);
+    }
+
+    /** Отношения фракции {@code faction}. */
+    public List<Relation> relationsOf(UUID faction) {
+        return relations.stream().filter(relation -> relation.involves(faction)).toList();
+    }
+
+    /**
+     * Реестр с этим отношением (замена по паре или добавление, если есть место); запись без значения ({@link Diplomacy#idle})
+     * снимается.
+     */
+    public States with(Relation relation, long today) {
+        var list = new ArrayList<Relation>();
+        boolean replaced = false;
+        boolean idle = Diplomacy.idle(relation, today);
+        for (var existing : relations) {
+            if (existing.pair(relation.first(), relation.second())) {
+                if (!idle) list.add(relation);
+                replaced = true;
+            } else {
+                list.add(existing);
+            }
+        }
+        if (!replaced) {
+            if (idle || list.size() >= MAX_RELATIONS) return this;
+            list.add(relation);
+        }
+        return new States(states, proposals, factions, list);
     }
 
     /** Поселения стороны: все члены государства поселения или само одиночное поселение. */
@@ -138,7 +212,7 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
             if (list.size() >= MAX_STATES) return this;
             list.add(state);
         }
-        return new States(list, proposals, factions);
+        return new States(list, proposals, factions, relations);
     }
 
     /** Изменить государство поселения, если оно есть. */
@@ -147,7 +221,7 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
     }
 
     private States without(UUID stateId) {
-        return new States(states.stream().filter(state -> !state.id().equals(stateId)).toList(), proposals, factions);
+        return new States(states.stream().filter(state -> !state.id().equals(stateId)).toList(), proposals, factions, relations);
     }
 
     /**
@@ -195,7 +269,7 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
         var sides = new HashSet<UUID>();
         for (var member : result.members()) sides.add(member.village());
         var remaining = base.proposals.stream().filter(proposal -> !(sides.contains(proposal.from()) && sides.contains(proposal.to()))).toList();
-        var next = new States(base.states, remaining, base.factions).with(result);
+        var next = new States(base.states, remaining, base.factions, base.relations).with(result);
         if (union == Union.CREATED && next.of(first).isPresent()) next = next.rekey(first, newId);
         return new Allied(next, union, Optional.of(result));
     }
@@ -218,7 +292,7 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
         }
         if (list.size() >= MAX_PROPOSALS) list.removeFirst();
         list.add(proposal);
-        return new States(states, list, factions);
+        return new States(states, list, factions, relations);
     }
 
     /**
@@ -229,6 +303,7 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
     public States prune(Set<UUID> active, long today) {
         var list = new ArrayList<State>();
         var colored = new ArrayList<>(factions);
+        var related = relations;
         for (var state : states) {
             var gone = new HashSet<UUID>();
             for (var member : state.members()) if (!active.contains(member.village())) gone.add(member.village());
@@ -241,6 +316,8 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
                 if (colored.stream().noneMatch(faction -> faction.id().equals(last))) {
                     colored.replaceAll(faction -> faction.id().equals(state.id()) ? faction.withId(last) : faction);
                 }
+                // G17: и отношения государства — тоже.
+                related = moved(related, state.id(), last);
             }
         }
         var remaining = proposals.stream().filter(proposal -> proposal.fresh(today) && active.contains(proposal.from())
@@ -253,6 +330,9 @@ public record States(List<State> states, List<Proposal> proposals, List<Faction>
         }
         var kept = colored.stream().filter(faction -> stateIds.contains(faction.id())
                 || active.contains(faction.id()) && !inState.contains(faction.id())).toList();
-        return new States(list, remaining, kept);
+        // G17: отношения — только между живыми фракциями (государство или активное одиночное поселение).
+        java.util.function.Predicate<UUID> alive = id -> stateIds.contains(id) || active.contains(id) && !inState.contains(id);
+        var relationsKept = related.stream().filter(relation -> alive.test(relation.first()) && alive.test(relation.second())).toList();
+        return new States(list, remaining, kept, relationsKept);
     }
 }

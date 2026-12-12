@@ -181,6 +181,8 @@ public final class VillageBoard {
         }
         // G16: фракция поселения и её цвет.
         lines.add(VillageFactions.summary(viewer, level.getServer(), village));
+        // G17: союзы, напряжённость и вражда фракции.
+        VillageDiplomacy.summary(viewer, level.getServer(), village).ifPresent(lines::add);
         // G15: государство, раис и открытые перевозки раиса.
         lines.addAll(VillageStates.summary(viewer, level.getServer(), village, level.getGameTime() / VillageGovernance.DAY_TICKS));
 
