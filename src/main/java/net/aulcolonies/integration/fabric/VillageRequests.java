@@ -178,6 +178,7 @@ public final class VillageRequests {
         requests.addAll(bell(session, level, village, report, priorities));
         requests.addAll(stable(session, level, village, report, priorities));
         requests.addAll(archery(session, level, village, report, priorities));
+        requests.addAll(gear(session, level, village, report, residents, priorities));
         // Основание дочерней деревни (P11): пока деревня к нему готова, норма одного сундука для склада переселенца.
         var developer = net.aulcolonies.AulColoniesMod.bootstrap().development(server);
         var development = developer.flatMap(last -> last.plan(village.id()));
@@ -293,6 +294,26 @@ public final class VillageRequests {
             result.add(NeedPolicy.stable("minecraft:golden_carrot", food, priorities));
         }
         return result;
+    }
+
+    /**
+     * Снаряжение войск (M4): нормы меча воина и брони бойцов по лучшему уровню, на который хватает материала на складе и в
+     * начатых партиях ремесленников и плавильщиков ({@link CombatGear#requests}). Желаемое число воинов — спрос M3 без
+     * верха по оружию и без рейда, но не больше квоты с учётом населения. Квота воинов 0 — войск нет, норм нет.
+     */
+    private static List<Request> gear(ServerSession session, ServerLevel level, Village village, VillageEconomy.Report report,
+                                      List<net.minecraft.world.entity.npc.villager.Villager> residents, PriorityTable priorities) {
+        int quota = session.config().citizens().warriorsPerVillage();
+        if (quota <= 0) return List.of();
+        int adults = (int) residents.stream().filter(v -> !CitizenController.isNitwit(v) && !VillageMigration.migrating(v)).count();
+        int wanted = Math.min(net.aulcolonies.citizen.WorkforcePlanner.warriors(adults, false, Long.MAX_VALUE),
+                net.aulcolonies.citizen.WorkforcePlanner.quota(quota, adults, net.aulcolonies.citizen.WorkforcePlanner.ADULTS_PER_WORKER));
+        long now = level.getGameTime();
+        var stock = VillageEconomy.stockById(report.stock());
+        var materials = new HashMap<>(stock);
+        CraftingWork.inTransit(report.ledger(), now).forEach((item, count) -> materials.merge(item, count, Long::sum));
+        SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> materials.merge(item, count, Long::sum));
+        return CombatGear.requests(residents, wanted, stock, materials, priorities);
     }
 
     /**

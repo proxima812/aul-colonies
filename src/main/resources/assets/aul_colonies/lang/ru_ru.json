@@ -20,6 +20,12 @@
   "profession.aul_colonies.warrior": "Воин",
   "profession.aul_colonies.archer": "Лучник",
   "profession.aul_colonies.mage": "Маг",
+  "gear.aul_colonies.leather": "кожа",
+  "gear.aul_colonies.copper": "медь",
+  "gear.aul_colonies.chainmail": "кольчуга",
+  "gear.aul_colonies.iron": "железо",
+  "gear.aul_colonies.diamond": "алмаз",
+  "gear.aul_colonies.netherite": "незерит",
   "office.aul_colonies.mayor": "Мэр",
   "office.aul_colonies.rais": "Раис",
   "sign.aul_colonies.warehouse": "Склад"

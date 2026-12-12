@@ -43,6 +43,9 @@ import java.util.TreeMap;
  *   <li>Цель — раз в {@link #SCAN_TICKS} тиков: тот, кто ранил жителя, если он враг ({@link CitizenCombat#enemy}), иначе
  *   ближайший видимый враг в {@link #SEARCH_RADIUS} блоках внутри территории. Спящий житель просыпается, только если враг
  *   ближе {@link #WAKE_RADIUS}. Цель, ушедшая дальше {@link #LEASH} блоков за край территории, бросается.</li>
+ *   <li>Снаряжение (M4, {@link CombatGear}): броня из инвентаря надевается сразу; без цели днём раз в {@link #GEAR_TICKS}
+ *   тиков — лишнее снаряжение на склад, затем поход за оружием или бронёй лучше надетой, затем материал для починки
+ *   изношенного куска.</li>
  *   <li>Без цели днём — пополнение боеприпасов, если их меньше половины партии, иначе обход территории: случайная
  *   точка в пределах территории раз в {@link #PATROL_TICKS} тиков.</li>
  * </ol>
@@ -67,9 +70,11 @@ final class CombatWork implements CitizenJob {
     private static final int VERTICAL = 6;
     private static final int RETRY_TICKS = 200;
     private static final int UNREACHABLE_RETRY = 1200;
+    /** Как часто боец без цели проверяет снаряжение: сдача лишнего, улучшение, починка (M4). */
+    static final int GEAR_TICKS = 600;
     private static final String NO_PLACEHOLDER = "";
 
-    private enum Stage { PATROL, FIGHT, FETCH, RETREAT }
+    private enum Stage { PATROL, FIGHT, FETCH, RETREAT, DEPOSIT }
 
     /** Поход на склад роли: из боевых предметов берутся только годные способу боя стопки (зелья мага по виду, M7). */
     private record SupplyTask(ReservationLedger ledger, String owner, CombatStyle style) implements WarehouseWithdrawal.Task {
@@ -87,12 +92,17 @@ final class CombatWork implements CitizenJob {
     private long nextBite;
     private long retryAt;
     private long retreatSince;
+    private long nextGear;
+    /** Оружие, которое боец оставляет себе при сдаче лишнего снаряжения на склад. */
+    private Item keptWeapon = Items.AIR;
     private BlockPos post;
     private BlockPos rally;
     private SupplyTask task;
     private TreeMap<String, Long> wants = new TreeMap<>();
     private final Map<BlockPos, Long> blacklist = new HashMap<>();
     private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
+    /** Сдача на склад снятой брони и худшего оружия роли (M4); стрелы и прочие расходники не трогаются. */
+    private final WarehouseDelivery delivery;
     /** Конница (M9): посадка на лошадь деревни для обхода и погони — только у воина ближнего боя. */
     private final Cavalry cavalry = new Cavalry();
     private final boolean rides;
@@ -101,6 +111,8 @@ final class CombatWork implements CitizenJob {
     CombatWork(ConstructionSites sites, CombatStyle style) {
         this.sites = sites;
         this.style = style;
+        this.delivery = new WarehouseDelivery(stack -> CombatGear.armor(stack)
+                || stack.isDamageableItem() && style.gear().contains(stack.getItem()), stack -> stack.is(keptWeapon) ? 1 : 0);
         this.rides = style == MeleeStyle.INSTANCE;
     }
 
@@ -126,6 +138,10 @@ final class CombatWork implements CitizenJob {
             fetch(level, villager, village, warehouses, now);
             return;
         }
+        if (stage == Stage.DEPOSIT) {
+            deposit(level, villager, village, warehouses, now);
+            return;
+        }
         if (!style.armed(villager)) {
             CitizenCombat.disengage(villager);
             Cavalry.dismount(villager);
@@ -134,6 +150,8 @@ final class CombatWork implements CitizenJob {
             if (stage != Stage.FETCH && style.rallyUnarmed()) hold(level, villager, village);
             return;
         }
+        if (CombatGear.equip(villager)) CitizenController.updateDisplay(level, villager);
+        CombatGear.repair(villager, style.weapon(villager));
         if (stage == Stage.RETREAT || villager.getHealth() < villager.getMaxHealth() * RETREAT_HEALTH) {
             retreat(level, villager, village, warehouses, now);
             return;
@@ -141,6 +159,7 @@ final class CombatWork implements CitizenJob {
         Cavalry.spare(villager);
         if (fight(level, villager, village, now)) return;
         if (restock(level, villager, village, warehouses, now)) return;
+        if (maintain(level, villager, village, warehouses, now)) return;
         patrol(level, villager, village, now);
     }
 
@@ -324,10 +343,60 @@ final class CombatWork implements CitizenJob {
         return null;
     }
 
+    /**
+     * Уход за снаряжением без цели днём (M4), раз в {@link #GEAR_TICKS}: сначала лишнее снаряжение (снятая броня, худшее
+     * оружие роли) — на склад; затем оружие роли лучше нынешнего и броня уровнем выше надетой — со склада; затем материал
+     * для починки самого изношенного куска ({@link CombatGear#mostWorn}). {@code true} — житель ушёл к складу.
+     */
+    private boolean maintain(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
+        if (now < nextGear || CitizenJob.offDuty(level, villager) || !warehouses.writable()) return false;
+        nextGear = now + GEAR_TICKS;
+        var weapon = style.weapon(villager);
+        keptWeapon = weapon.getItem();
+        if (delivery.needed(villager, 1) && delivery.start(level, villager, village, warehouses, blacklist.keySet())) {
+            stage = Stage.DEPOSIT;
+            reason = "";
+            return true;
+        }
+        var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
+        var ids = style.gearIds();
+        int current = ids.indexOf(CombatGear.id(weapon.getItem()));
+        if (current > 0 && startFetch(level, villager, village, warehouses, stock, ids.subList(0, current), 1,
+                NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL)) return true;
+        for (var slot : CombatGear.SLOTS) {
+            var better = CombatGear.upgrades(villager, slot);
+            if (!better.isEmpty() && startFetch(level, villager, village, warehouses, stock, better, 1,
+                    NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL)) return true;
+        }
+        var worn = CombatGear.mostWorn(villager, weapon);
+        return !worn.isEmpty() && startFetch(level, villager, village, warehouses, stock, CombatGear.repairIds(worn),
+                CombatGear.repairUnits(worn), NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL);
+    }
+
+    /** Сдача лишнего снаряжения; склад недоступен — сундук временно исключается, боец возвращается к обходу. */
+    private void deposit(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
+        var chest = delivery.target();
+        switch (delivery.tick(level, villager, village, warehouses)) {
+            case WALKING -> reason = "";
+            case DELIVERED -> stage = Stage.PATROL;
+            case FAILED -> {
+                delivery.clear();
+                if (chest != null) blacklist.put(chest, now + UNREACHABLE_RETRY);
+                reason = "склад полон или недоступен";
+                stage = Stage.PATROL;
+            }
+        }
+    }
+
     /** Поход на склад за первым из {@code ids}, свободный остаток которого больше нуля. */
     private boolean startFetch(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, List<String> ids,
                                long count, int priority, Stage after) {
-        var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
+        return startFetch(level, villager, village, warehouses, VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses)),
+                ids, count, priority, after);
+    }
+
+    private boolean startFetch(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, Map<String, Long> stock,
+                               List<String> ids, long count, int priority, Stage after) {
         for (var id : ids) {
             long free = stock.getOrDefault(id, 0L) - TaskReservations.reservedByOthers(task.ledger(), task.owner(), NO_PLACEHOLDER, id);
             if (free <= 0) continue;
@@ -416,13 +485,17 @@ final class CombatWork implements CitizenJob {
         return count;
     }
 
-    /** Житель больше не этой роли: цель и резерв снимаются; оружие и еду сдаст общий шаг смены роли. */
+    /** Житель больше не этой роли: цель и резерв снимаются; оружие, броню и еду сдаст общий шаг смены роли. */
     @Override
     public void release(Villager villager) {
         CitizenJob.super.release(villager);
         CitizenCombat.disengage(villager);
         cavalry.release(villager);
         withdrawal.clear();
+        delivery.clear();
+        // Житель больше не боец — броня снимается в инвентарь, и её сдаст общий шаг смены роли. Боец, чья работа просто
+        // остановилась (выгрузка, деревня уснула), броню не снимает.
+        if (CitizenCombat.style(villager).isEmpty()) CombatGear.unequip(villager);
         if (task != null) task.ledger().releaseOwner(task.owner());
         stage = Stage.PATROL;
         post = null;
@@ -434,6 +507,7 @@ final class CombatWork implements CitizenJob {
     public String stage() {
         var text = new StringBuilder(stage.name().toLowerCase(Locale.ROOT));
         if (stage == Stage.FETCH && withdrawal.target() != null) text.append(' ').append(withdrawal.target().toShortString());
+        if (stage == Stage.DEPOSIT && delivery.target() != null) text.append(' ').append(delivery.target().toShortString());
         if (stage == Stage.PATROL && post != null) text.append(' ').append(post.toShortString());
         var riding = cavalry.stage(mounted);
         if (!riding.isEmpty()) text.append(", ").append(riding);
