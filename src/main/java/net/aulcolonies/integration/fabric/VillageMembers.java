@@ -300,6 +300,7 @@ public final class VillageMembers {
         var name = PlayerText.village(player, village.id());
         write(chunk, roster.with(Membership.Member.joined(id, player.getName().getString(), today)));
         write(chunk, admission.admitted(id));
+        if (chunk.getLevel() instanceof ServerLevel level) VillageTaxes.sync(level, village);
         player.setAttached(PLAYER, village.id().value());
         ModConstants.LOGGER.info("[AUL Colonies] Player {} joined village {}", id, village.id().value());
         tell(player, ChatFormatting.GREEN, "Вы вступили в деревню " + name + ". Работа для деревни: /aul village order; голос на выборах: /aul vote; "
@@ -433,6 +434,7 @@ public final class VillageMembers {
                                   long today, String actor) {
         var id = target.id();
         write(chunk, roster.without(id));
+        VillageTaxes.sync(level, village);
         write(chunk, admission(chunk, today).exclude(id, target.name(), today));
         boolean mayor = VillageElections.resign(level, village, id, target.name());
         boolean released = target.claim().isPresent();
@@ -502,7 +504,10 @@ public final class VillageMembers {
         }
         var roster = chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY);
         var member = roster.member(id);
-        if (member.isPresent()) write(chunk, roster.without(id));
+        if (member.isPresent()) {
+            write(chunk, roster.without(id));
+            VillageTaxes.sync(level, village.get());
+        }
         player.removeAttached(PLAYER);
         boolean mayor = VillageElections.resign(level, village.get(), id, player.getName().getString());
         ModConstants.LOGGER.info("[AUL Colonies] Player {} left village {}{}", id, village.get().id().value(), mayor ? " (mayor office vacated)" : "");

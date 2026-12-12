@@ -34,7 +34,9 @@ import java.util.stream.Collectors;
  *
  * <p><b>Хранение без новой схемы сохранений.</b> Налоговая книга ({@link Taxation.Book}: ставка, заданная мэром-игроком или
  * оператором, и записи членов) — вложение {@code aul_colonies:taxes} на чанке центра деревни рядом со списком членов
- * ({@link VillageMembers}); пустая книга не хранится, миры без вложения читаются как «ставка по правилу, долгов нет».
+ * ({@link VillageMembers}); пустая книга не хранится, миры без вложения читаются как «ставка по правилу, долгов нет». Долг
+ * вышедшего или исключённого члена хранится в книге ограниченное время и возвращается при повторном вступлении
+ * ({@link Taxation.Book#retain}, {@link #sync}).
  *
  * <p><b>Оплата.</b> Счёт игрока — резерв изумрудов {@code account:<UUID>} в журнале поселения; налог уменьшает резерв, и
  * изумруды в сундуке становятся свободными изумрудами деревни — казной, из которой прилавок (P5) и стройка (P7) платят
@@ -64,9 +66,13 @@ public final class VillageTaxes {
                     return DataResult.error(exception::getMessage);
                 }
             }, due -> new Raw(due.id(), due.period(), due.owed(), due.arrears(), due.strikes(), due.overdue(), due.penalized(), due.change()));
+    static final Codec<Taxation.Former> FORMER = RecordCodecBuilder.create(instance -> instance.group(
+            DUE.fieldOf("due").forGetter(Taxation.Former::due),
+            Codec.LONG.fieldOf("left").forGetter(Taxation.Former::left)).apply(instance, Taxation.Former::new));
     static final Codec<Taxation.Book> BOOK = RecordCodecBuilder.create(instance -> instance.group(
             Codec.INT.optionalFieldOf("rate").forGetter(Taxation.Book::rate),
-            DUE.listOf().lenientOptionalFieldOf("dues", List.of()).forGetter(Taxation.Book::dues)).apply(instance, Taxation.Book::new));
+            DUE.listOf().lenientOptionalFieldOf("dues", List.of()).forGetter(Taxation.Book::dues),
+            FORMER.listOf().lenientOptionalFieldOf("former", List.of()).forGetter(Taxation.Book::former)).apply(instance, Taxation.Book::new));
 
     /** Налоговая книга деревни на чанке её центра. */
     public static final AttachmentType<Taxation.Book> TYPE = AttachmentRegistry.create(
@@ -148,6 +154,18 @@ public final class VillageTaxes {
         return Optional.of(true);
     }
 
+    /**
+     * Сверить книгу со списком членов после вступления, выхода или исключения: долг вышедшего сохраняется, вернувшемуся
+     * члену возвращается. Без загруженного центра — ничего (сверит следующая проверка).
+     */
+    static void sync(ServerLevel level, Village village) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return;
+        var members = chunk.getAttachedOrElse(VillageMembers.TYPE, Membership.Roster.EMPTY).members().stream()
+                .map(Membership.Member::id).collect(Collectors.toSet());
+        write(chunk, book(chunk).retain(members, today(level)));
+    }
+
     // ---- Сдача ресурсов в счёт налога ----
 
     /**
@@ -197,12 +215,12 @@ public final class VillageTaxes {
         var server = level.getServer();
         var roster = chunk.getAttachedOrElse(VillageMembers.TYPE, Membership.Roster.EMPTY);
         var members = roster.members().stream().map(Membership.Member::id).collect(Collectors.toSet());
-        var book = book(chunk).retain(members);
+        long today = today(level);
+        var book = book(chunk).retain(members, today);
         if (roster.members().isEmpty()) {
             write(chunk, book);
             return;
         }
-        long today = today(level);
         var rate = Taxation.effective(book.rate(), needs(server, village));
         for (var member : roster.members()) {
             var player = server.getPlayerList().getPlayer(member.id());
@@ -212,7 +230,7 @@ public final class VillageTaxes {
             var step = Taxation.advance(due.pay(paid), today, rate.value());
             due = step.due();
             if (step.events().contains(Taxation.Event.EXPELLED)) {
-                book = book.without(member.id());
+                book = book.depart(due, today);
                 write(chunk, book);
                 expel(player, level, village, due);
                 continue;

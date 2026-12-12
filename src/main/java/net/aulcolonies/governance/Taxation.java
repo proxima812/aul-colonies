@@ -21,6 +21,10 @@ import java.util.UUID;
  * <p>Сроки общие для деревни: срок — номер {@code день / PERIOD_DAYS}. Налог за срок начисляется в его начале и должен быть
  * уплачен до начала следующего. Пропущенные сроки (член не был на сервере или деревня не загружена) не копятся: при
  * следующей проверке обрабатывается одна граница срока. Новый член платит с первого полного срока.
+ *
+ * <p>Вышедший или исключённый с долгом не обнуляет его: запись уходит в список прежних членов книги ({@link Former}, не
+ * больше {@link #MAX_FORMER}, не дольше {@link #FORMER_DAYS} дней) и возвращается при повторном вступлении в ту же деревню
+ * с долгом и счётом сроков с долгом ({@link Due#rejoin}).
  */
 public final class Taxation {
     /** Длина срока в игровых днях. */
@@ -36,6 +40,10 @@ public final class Taxation {
     public static final int REPUTATION_PENALTY = -10;
     /** Сколько сроков подряд с долгом ведут к исключению. */
     public static final int EXPEL_STRIKES = 2;
+    /** Сколько записей вышедших с долгом хранит книга деревни. */
+    public static final int MAX_FORMER = Membership.MAX_MEMBERS;
+    /** Сколько игровых дней хранится долг вышедшего; позже он прощается. */
+    public static final long FORMER_DAYS = 4 * PERIOD_DAYS;
     /** Долей в изумруде: сдача ресурсов копит доли (делится на партии прилавка 1, 2, 4, …, 16 без остатка). */
     public static final long UNITS = 720_720;
 
@@ -115,6 +123,23 @@ public final class Taxation {
             return new Due(id, period, owed - toOwed, left, left > 0 ? strikes : 0, left > 0 ? overdue : -1, left > 0 && penalized,
                     owed - toOwed + left > 0 ? change : 0);
         }
+
+        /**
+         * Запись вышедшего с долгом при повторном вступлении {@code today}: долг, счёт сроков с долгом и штраф сохраняются. Если
+         * срок сменился, весь долг становится просроченным с сегодня (если не был раньше), без нового удара за сроки вне
+         * деревни.
+         */
+        public Due rejoin(long today) {
+            long now = Taxation.period(today);
+            if (now <= period) return this;
+            int debt = outstanding();
+            return new Due(id, now, 0, debt, strikes, overdue >= 0 ? overdue : today, penalized, change);
+        }
+    }
+
+    /** Долг вышедшего члена и день выхода. */
+    public record Former(Due due, long left) {
+        public Former { Objects.requireNonNull(due, "due"); }
     }
 
     /** Что произошло с записью при проверке. */
@@ -194,8 +219,11 @@ public final class Taxation {
         return new Credit(new Due(next.id(), next.period(), next.owed(), next.arrears(), next.strikes(), next.overdue(), next.penalized(), change), paid);
     }
 
-    /** Налоговая книга деревни: ставка, заданная мэром-игроком или оператором (пусто — правило мэра-жителя), и записи членов. */
-    public record Book(Optional<Integer> rate, List<Due> dues) {
+    /**
+     * Налоговая книга деревни: ставка, заданная мэром-игроком или оператором (пусто — правило мэра-жителя), записи членов и
+     * долги вышедших ({@link Former}: свежие первыми, не больше {@link #MAX_FORMER}).
+     */
+    public record Book(Optional<Integer> rate, List<Due> dues, List<Former> former) {
         public static final Book EMPTY = new Book(Optional.empty(), List.of());
 
         public Book {
@@ -206,23 +234,51 @@ public final class Taxation {
             for (var due : dues) if (ids.add(due.id()) && list.size() < Membership.MAX_MEMBERS) list.add(due);
             list.sort(java.util.Comparator.comparing(Due::id));
             dues = List.copyOf(list);
+            var away = new ArrayList<Former>();
+            for (var entry : former) if (ids.add(entry.due().id())) away.add(entry);
+            away.sort(java.util.Comparator.comparingLong(Former::left).reversed().thenComparing(entry -> entry.due().id()));
+            former = List.copyOf(away.subList(0, Math.min(away.size(), MAX_FORMER)));
         }
+
+        public Book(Optional<Integer> rate, List<Due> dues) { this(rate, dues, List.of()); }
 
         public Optional<Due> due(UUID id) { return dues.stream().filter(due -> due.id().equals(id)).findFirst(); }
 
         public Book with(Due due) {
             var list = new ArrayList<>(dues.stream().filter(other -> !other.id().equals(due.id())).toList());
             list.add(due);
-            return new Book(rate, list);
+            return new Book(rate, list, former);
         }
 
-        public Book without(UUID id) { return new Book(rate, dues.stream().filter(due -> !due.id().equals(id)).toList()); }
+        public Book withRate(Optional<Integer> value) { return new Book(value, dues, former); }
 
-        public Book withRate(Optional<Integer> value) { return new Book(value, dues); }
+        /** Запись члена уходит из книги {@code today}; долг остаётся среди вышедших (см. {@link #retain}). */
+        public Book depart(Due due, long today) {
+            var list = dues.stream().filter(other -> !other.id().equals(due.id())).toList();
+            var away = new ArrayList<>(former);
+            if (due.outstanding() > 0) away.add(new Former(due, today));
+            return new Book(rate, list, away);
+        }
 
-        /** Только записи членов из {@code members}. */
-        public Book retain(Set<UUID> members) { return new Book(rate, dues.stream().filter(due -> members.contains(due.id())).toList()); }
+        /**
+         * Книга для членов {@code members} на день {@code today}: записи не-членов с долгом уходят к вышедшим, вернувшиеся члены
+         * получают свою запись обратно ({@link Due#rejoin}), долги вышедших старше {@link #FORMER_DAYS} дней прощаются.
+         */
+        public Book retain(Set<UUID> members, long today) {
+            var kept = new ArrayList<Due>();
+            var away = new ArrayList<Former>();
+            for (var entry : former) {
+                if (today - entry.left() > FORMER_DAYS) continue;
+                if (members.contains(entry.due().id())) kept.add(entry.due().rejoin(today));
+                else away.add(entry);
+            }
+            for (var due : dues) {
+                if (members.contains(due.id())) kept.add(due);
+                else if (due.outstanding() > 0) away.add(new Former(due, today));
+            }
+            return new Book(rate, kept, away);
+        }
 
-        public boolean isEmpty() { return rate.isEmpty() && dues.isEmpty(); }
+        public boolean isEmpty() { return rate.isEmpty() && dues.isEmpty() && former.isEmpty(); }
     }
 }
