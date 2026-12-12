@@ -155,8 +155,13 @@ public final class VillageRequests {
         boolean furnace = furnaces > 0;
         session.citizens().furnaces(village.id(), furnaces);
         var recipes = furnace ? economy.recipes() : RecipeBook.only(economy.recipes(), Recipe.Station.CRAFTING);
+        // J3: без квоты шахтёров (minersPerVillage = 0) план не заказывает его добычу: уголь — из древесного, железо — у игрока.
+        var blocked = new java.util.TreeSet<>(unavailable.keySet());
+        if (session.config().citizens().minersPerVillage() == 0) {
+            ProducerCatalog.DEFAULT.products(Profession.MINER).forEach(spec -> blocked.add(spec.key()));
+        }
         var settings = new RequestPlanner.Settings(recipes, ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
-                Profession.SMELTER, unavailable.keySet());
+                Profession.SMELTER, blocked);
         // Груз начатых партий ремесленников — запас поселения: он уже взят со склада или изготовлен и вернётся туда.
         var transit = new TreeMap<>(CraftingWork.inTransit(report.ledger(), now));
         SmelterWork.inTransit(report.ledger(), now).forEach((item, count) -> transit.merge(item, count, Long::sum));
@@ -170,7 +175,7 @@ public final class VillageRequests {
         boolean workshop = false;
         if (!furnace) {
             var full = new RequestPlanner.Settings(economy.recipes(), ProducerCatalog.DEFAULT, VillageEconomy.CATALOG, CRAFTING,
-                    Profession.SMELTER, unavailable.keySet());
+                    Profession.SMELTER, blocked);
             workshop = RequestPlanner.plan(aged.requests(), stock, report.ledger(), full).requests().stream().anyMatch(VillageRequests::smelts);
         }
         if (furnace && furnaces < session.config().citizens().smeltersPerVillage()) {

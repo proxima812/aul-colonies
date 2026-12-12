@@ -255,7 +255,15 @@ public final class RequestPlanner {
                 if (covered(recipe, rest)) return Optional.of(recipe);
             }
             if (mineable(item)) return Optional.empty();
-            return candidates.stream().filter(recipe -> !reversible(recipe)).findFirst();
+            // J3: из рецептов без склада сначала тот, у которого каждый вход кто-то добывает (железо — из сырого железа
+            // шахтёра, а не из руды, которую никто не приносит); иначе первый необратимый по ID, как раньше.
+            var nonReversible = candidates.stream().filter(recipe -> !reversible(recipe)).toList();
+            return nonReversible.stream().filter(this::minedInputs).findFirst().or(() -> nonReversible.stream().findFirst());
+        }
+
+        /** У каждого входа рецепта есть вариант, который добывает профессия. */
+        private boolean minedInputs(Recipe recipe) {
+            return recipe.inputs().stream().allMatch(ingredient -> ingredient.items().stream().anyMatch(this::mineable));
         }
 
         /** Вариант входа для остатка после склада: изготовить из склада → добыть → изготовить → первый по ID. */
