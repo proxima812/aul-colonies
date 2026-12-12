@@ -122,6 +122,13 @@ public final class CitizenController {
     }
 
     private final Set<VillageId> healerNeeded = new HashSet<>();
+    /** M8: у деревни есть конюшня — нужен животновод. */
+    private final Set<VillageId> herderNeeded = new HashSet<>();
+
+    void herderNeeded(VillageId village, boolean needed) {
+        if (needed) herderNeeded.add(village);
+        else herderNeeded.remove(village);
+    }
     private final Set<VillageId> keeperNeeded = new HashSet<>();
 
     void keeperNeeded(VillageId village, boolean needed) {
@@ -296,6 +303,7 @@ public final class CitizenController {
                 // J3: шахтёр — работа у именного знамени или заказы угля и сырого железа; одна шахта — не больше одного.
                 new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village)
                         || !orders.orders(village, Profession.MINER).isEmpty() ? 1 : 0, worker(quotas.minersPerVillage(), adults)),
+                new WorkforcePlanner.Demand(Profession.HERDER, herderNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
                         worker(quotas.shepherdsPerVillage(), adults)),
                 // J4: разведчик — последним, один на поселение, пока вокруг есть неосмотренная загруженная местность.

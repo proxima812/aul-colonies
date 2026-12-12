@@ -147,11 +147,13 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples or healing potions from storage |
 | Alchemist | brews healing, strength, fire resistance and regeneration potions on a brewing stand and stores them | a brewing stand in the village or in storage (it gets placed next to a workshop furnace), a water source near the stand; glass bottles, nether wart, blaze powder and ingredients — the village asks for what is missing |
-| Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
+| Herder | breeds cows, chickens and pigs and collects regular eggs; with a stable, tames, saddles and breeds the village horses | manual assignment by an operator or a stable; wheat, wheat seeds or carrots; for horses, saddles and golden carrots or golden apples |
 | Scout | walks the surroundings up to 224 blocks from the centre and records forest, sand, stone, water and flat ground; the best sites for a new settlement appear in the bell summary | a village of 6 or more villagers; walks only where the terrain is already loaded |
 | Unassigned | a villager with no work yet | — |
 
 To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging. Without a banner, an assigned miner digs its own spiral staircase down on flat ground between the village core and its edge, then a gallery with side branches at the bottom, lit with torches from storage. A branch stops before water or lava.
+
+A village with 8 or more adults builds a stable on its own. The herder claims and tames free horses on the territory, saddles them from storage and breeds up to 4 horses per stable. The village crafts saddles and golden carrots or asks the player for them. Village horses stay near the stable.
 
 A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 
@@ -198,7 +200,7 @@ Explosions do not damage a village's territory: creepers, TNT and TNT minecarts,
 
 The town hall is the largest public building of a village: a 13×7 hall with a stone plinth, a log frame, light walls, a tall spruce roof and a pediment over the door. Inside are an aisle to the lectern, benches along the walls and torches.
 
-- The village orders the town hall itself when it has a mayor and at least 10 adult villagers, there are enough beds and nothing more urgent is waiting (repair, warehouse, workshop, sawmill, road). One town hall per village, built as close to the centre as possible.
+- The village orders the town hall itself when it has a mayor and at least 10 adult villagers, there are enough beds and nothing more urgent is waiting (repair, warehouse, workshop, sawmill, stable, road). One town hall per village, built as close to the centre as possible.
 - **Villagers cannot make a lectern** (a bookshelf needs leather and paper). Until there is a free lectern in the warehouse, the town hall does not start: the village asks you for one lectern through the warehouse market, and the development plan (`/aul mayor plan` for a player mayor, `/aul village plan` for admins) says the town hall needs a lectern. The other materials (logs, planks, cobblestone, glass panes, torches) the village gathers and makes itself; the wood species follows its stock.
 - Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
 - The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.

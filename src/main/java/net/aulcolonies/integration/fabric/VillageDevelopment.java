@@ -131,15 +131,18 @@ public final class VillageDevelopment {
             workshop = chosen == Council.Project.WORKSHOP;
             sawmill = chosen == Council.Project.SAWMILL;
         }
-        boolean road = available && !warehouse && !workshop && !sawmill
+        // M8: конюшня — взрослых не меньше VillageHorses.STABLE_ADULTS, а достроенной конюшни ещё нет.
+        boolean stable = available && !warehouse && !workshop && !sawmill && adults >= VillageHorses.STABLE_ADULTS
+                && VillageHorses.stables(level, village).isEmpty();
+        boolean road = available && !warehouse && !workshop && !sawmill && !stable
                 && constructions.roads().update(level, session, village);
-        // Ратуша (B3) — последней: жильё в норме и более срочных проектов (ремонт, склад, мастерская, лесопилка, дорога) нет.
-        var hall = available && !warehouse && !workshop && !sawmill && !road
+        // Ратуша (B3) — последней: жильё в норме и более срочных проектов (ремонт, склад, мастерская, лесопилка, конюшня, дорога) нет.
+        var hall = available && !warehouse && !workshop && !sawmill && !stable && !road
                 ? townHall(level, session, economy, village, residents, adults) : Hall.NONE;
         if (hall == Hall.LECTERN) lecterns.add(village.id());
         else lecterns.remove(village.id());
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
-                || (decision == HousingRule.Decision.ENOUGH_BEDS && (warehouse || workshop || sawmill || repair != null || road
+                || (decision == HousingRule.Decision.ENOUGH_BEDS && (warehouse || workshop || sawmill || stable || repair != null || road
                 || hall == Hall.BUILD)));
         String detail = switch (decision) {
             case BUILD -> {
@@ -163,6 +166,8 @@ public final class VillageDevelopment {
                         : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
                 if (sawmill) yield builder ? "лесопилка: " + build(server, level, session, economy, village, Workplaces.SAWMILL)
                         : "нужна лесопилка: строителя назначит планировщик рабочей силы";
+                if (stable) yield builder ? "конюшня: " + build(server, level, session, economy, village, VillageHorses.STABLE)
+                        : "нужна конюшня: строителя назначит планировщик рабочей силы";
                 if (road) yield "дорога " + constructions.roads().describe(village.id());
                 if (hall == Hall.BUILD) yield builder ? "ратуша: " + build(server, level, session, economy, village, TownHall.BLUEPRINT)
                         : "нужна ратуша: строителя назначит планировщик рабочей силы";
