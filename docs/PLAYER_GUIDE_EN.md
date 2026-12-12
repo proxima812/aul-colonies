@@ -190,6 +190,12 @@ Explosions do not damage a village's territory: creepers, TNT and TNT minecarts,
 - Players, other mobs and animals take explosion damage as usual; wind charges work as in vanilla.
 - A server administrator can turn the protection off with the `protection.explosions` setting.
 
+Mobs and fire do not damage a loaded village's territory either: endermen neither pick up nor place blocks, zombies and vindicators do not break doors, ravagers do not break leaves, the wither does not break blocks, and mobs (villagers included) do not trample farmland and crops. Lightning and blaze fireballs do not set blocks on fire, and fire neither spreads to buildings nor burns them: a fire already burning dies out on its own, and a fire outside does not cross the border.
+
+- The mod does not change the vanilla `mobGriefing` game rule: outside villages everything is vanilla, and villager work (logging, building, tilling) goes on as before.
+- Players trample farmland and set blocks on fire as usual; lava may ignite an adjacent block, but the fire does not spread further.
+- A server administrator can turn this protection off with the `protection.mobGriefing` setting.
+
 ## 13. Commands
 
 For players:
