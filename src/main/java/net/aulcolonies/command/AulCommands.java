@@ -4,12 +4,14 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.citizen.CitizenRoles;
 import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.integration.fabric.CitizenController;
 import net.aulcolonies.integration.fabric.SettlementContainers;
 import net.aulcolonies.integration.fabric.VillageElections;
+import net.aulcolonies.integration.fabric.VillageMembers;
 import net.aulcolonies.integration.fabric.WarehouseStock;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -39,6 +41,16 @@ public final class AulCommands {
     /** {@code /aul citizen role <жители> auto}: снять закрепление, роль снова выбирает планировщик. */
     private static final String AUTO_ROLE = "auto";
     private AulCommands() {}
+
+    /** Узел только для операторов уровня 2 (ветвь {@code /aul village} открыта игрокам ради join, leave и order). */
+    private static LiteralArgumentBuilder<CommandSourceStack> gamemaster(LiteralArgumentBuilder<CommandSourceStack> node) {
+        return node.requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+    }
+
+    private static int order(CommandSourceStack source, ModBootstrap bootstrap, VillageMembers.OrderAction action)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return VillageMembers.order(source.getPlayerOrException(), bootstrap, action);
+    }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, ModBootstrap bootstrap) {
         dispatcher.register(Commands.literal("aul")
@@ -86,14 +98,21 @@ public final class AulCommands {
                                                 .executes(context -> listContainers(context.getSource(), bootstrap,
                                                         UuidArgument.getUuid(context, "village"), IntegerArgumentType.getInteger(context, "page"))))))))
                 .then(Commands.literal("village")
-                        .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
-                        .then(Commands.literal("needs").executes(context -> villageNeeds(context.getSource(), bootstrap)))
-                        .then(VillagePriorityCommand.node(bootstrap))
-                        .then(VillageStatsCommand.node(bootstrap))
-                        .then(VillagePlotCommand.node(bootstrap))
-                        .then(VillagePlanCommand.node(bootstrap))
-                        .then(VillageRequestsCommand.node(bootstrap))
-                        .then(VillageMayorCommand.node(bootstrap)))
+                        .then(gamemaster(Commands.literal("needs").executes(context -> villageNeeds(context.getSource(), bootstrap))))
+                        .then(gamemaster(VillagePriorityCommand.node(bootstrap)))
+                        .then(gamemaster(VillageStatsCommand.node(bootstrap)))
+                        .then(gamemaster(VillagePlotCommand.node(bootstrap)))
+                        .then(gamemaster(VillagePlanCommand.node(bootstrap)))
+                        .then(gamemaster(VillageRequestsCommand.node(bootstrap)))
+                        .then(gamemaster(VillageMayorCommand.node(bootstrap)))
+                        // Членство и заказ игрока (G2) — без прав оператора.
+                        .then(Commands.literal("join").executes(context -> VillageMembers.join(context.getSource().getPlayerOrException(), bootstrap)))
+                        .then(Commands.literal("leave").executes(context -> VillageMembers.leave(context.getSource().getPlayerOrException(), bootstrap)))
+                        .then(Commands.literal("order")
+                                .executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.STATUS))
+                                .then(Commands.literal("take").executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.TAKE)))
+                                .then(Commands.literal("deliver").executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.DELIVER)))
+                                .then(Commands.literal("drop").executes(context -> order(context.getSource(), bootstrap, VillageMembers.OrderAction.DROP)))))
                 .then(Commands.literal("vote")
                         .executes(context -> VillageElections.vote(context.getSource().getPlayerOrException(), bootstrap, null))
                         .then(Commands.argument("candidate", StringArgumentType.greedyString())
@@ -147,7 +166,7 @@ public final class AulCommands {
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul vote [имя] и /aul candidate — выборы мэра, /aul mayor [priority|plan] — полномочия избранного игрока-мэра на территории своей деревни. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan] — полномочия избранного игрока-мэра на территории своей деревни. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 

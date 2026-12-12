@@ -90,7 +90,7 @@ final class WarehouseDelivery {
     Result tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
         if (target == null) return Result.FAILED;
         if (CitizenJob.close(villager, target, 2.5)) {
-            var container = atDestination(level, target, village, warehouses);
+            var container = container(level, target, village, warehouses);
             if (container == null || !deposit(level, villager, village, warehouses, container)) return Result.FAILED;
             CitizenJob.look(villager, target);
             villager.swing(InteractionHand.MAIN_HAND);
@@ -186,7 +186,8 @@ final class WarehouseDelivery {
                 && skip.contains(pos.relative(ChestBlock.getConnectedDirection(state)));
     }
 
-    private static Container atDestination(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal) {
+    /** Сундук склада поселения в {@code pos} (пара склада или временная зона у центра); {@code null}, если это не склад. */
+    static Container container(ServerLevel level, BlockPos pos, Village village, WarehouseJournal journal) {
         if (!journal.writable()) return null;
         var storage = WarehouseContainers.forVillage(village, journal);
         if (!storage.pairs().isEmpty()) {
