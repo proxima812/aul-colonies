@@ -1,6 +1,10 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
 import net.aulcolonies.construction.MinePlanner;
+import net.aulcolonies.economy.WorkOrder;
+import net.aulcolonies.economy.WorkOrderSource;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.Zone;
 import net.aulcolonies.warehouse.WarehouseJournal;
@@ -30,7 +34,12 @@ import java.util.Set;
 /**
  * Шахтёр. Прямая штольня по именному знамени важнее; без работы у знамён шахтёр сам выбирает вход ({@link MinePlanner})
  * и копает винтовую лестницу до рабочей глубины (J1). Место лестницы хранится невидимой меткой {@code minecraft:marker}
- * с тегами поселения и высоты верха, как у карьера. Состояние проходки определяется блоками, включая факелы.
+ * с тегами поселения и высоты верха, как у карьера. С готовой лестницы шахтёр копает галерею с ветками на рабочей
+ * глубине ({@link MinePlanner.Shaft#tunnels()}, J2). Состояние проходки определяется блоками, включая факелы.
+ *
+ * <p>J3: свою шахту (лестницу, галерею и ветки) шахтёр копает только при заказах угля или сырого железа на доске
+ * (или если роль закреплена командой). Если заказы есть, а копать нечем или негде, заказанное на время отмечается
+ * «не добыть» — план отдаёт его другим путям (древесный уголь) или игроку, и спрос на шахтёра пропадает.
  */
 final class MinerWork implements CitizenJob {
     private static final int LENGTH = 24;
@@ -46,8 +55,13 @@ final class MinerWork implements CitizenJob {
             BlockTags.REDSTONE_ORES, BlockTags.DIAMOND_ORES, BlockTags.EMERALD_ORES);
     private record Entrance(BlockPos pos, Direction direction) {}
     record Step(BlockPos target, BlockPos stand, boolean light) {}
+    /** Отметка «копать нельзя» внутри поиска шага; наружу не выходит. */
+    private static final Step STOP = new Step(BlockPos.ZERO, BlockPos.ZERO, false);
 
     private final ConstructionSites sites;
+    private final WorkOrderSource orders;
+    /** Можно копать свою лестницу: есть заказы шахтёра или роль закреплена командой (J3). */
+    private boolean own;
     private final JobSupply supply = new JobSupply();
     private final ToolSupply pickaxe = new ToolSupply(ToolSupply.Kind.MINING_PICKAXE);
     private final WarehouseDelivery delivery = new WarehouseDelivery(
@@ -60,7 +74,10 @@ final class MinerWork implements CitizenJob {
     private long siteSearch;
     private String reason = "";
 
-    MinerWork(ConstructionSites sites) { this.sites = sites; }
+    MinerWork(ConstructionSites sites, WorkOrderSource orders) {
+        this.sites = sites;
+        this.orders = orders;
+    }
 
     private static Direction direction(BannerBlockEntity banner) {
         if (banner.getCustomName() == null) return null;
@@ -133,10 +150,11 @@ final class MinerWork implements CitizenJob {
         return null;
     }
 
-    /** Шаг работы: сначала знамёна игрока, затем своя лестница (J1). */
+    /** Шаг работы: сначала знамёна игрока, затем своя лестница (J1) и туннели под ней (J2). */
     private Step next(ServerLevel level, Village village, WarehouseJournal warehouses, long now) {
         var banner = find(level, village);
         if (banner != null) return banner;
+        if (!own) return null;
         var site = shaft(level, village, warehouses, now);
         return site == null ? null : descent(level, village, site);
     }
@@ -192,38 +210,88 @@ final class MinerWork implements CitizenJob {
 
     /**
      * Следующий шаг лестницы: ступени по порядку, в ступени — сверху вниз, после выемки ступени — факел, если он ей
-     * положен. {@code null} — лестница готова или упёрлась (пустота под ногами, сыпучий потолок, жидкость рядом,
-     * не природный блок, запретная зона, незагруженный чанк).
+     * положен. Готовая лестница переходит к туннелям рабочей глубины (J2). {@code null} — работы нет: всё выкопано,
+     * или лестница упёрлась (пустота под ногами, сыпучий потолок, жидкость рядом, не природный блок, запретная зона,
+     * незагруженный чанк).
      */
     private static Step descent(ServerLevel level, Village village, MinePlanner.Shaft shaft) {
         var zones = ZoneBanners.of(level, village);
         for (int k = 0; k < shaft.steps(); k++) {
-            var cell = shaft.cell(k);
-            var feet = new BlockPos(cell.x(), cell.y(), cell.z());
-            if (!level.isLoaded(feet) || Zone.blocksWork(zones, cell.x(), cell.z(), cell.x(), cell.z())) return null;
-            var floor = feet.below();
-            if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return null;
-            var roof = level.getBlockState(feet.above(MinePlanner.HEADROOM));
-            if (roof.getBlock() instanceof FallingBlock || !roof.getFluidState().isEmpty()) return null;
-            var previous = k == 0 ? cell : shaft.cell(k - 1);
-            var stand = new BlockPos(previous.x(), previous.y(), previous.z());
-            for (int h = MinePlanner.HEADROOM - 1; h >= 0; h--) {
-                var pos = feet.above(h);
-                var state = level.getBlockState(pos);
-                if (state.isAir() || (h == 0 && state.is(Blocks.TORCH))) continue;
-                if (!diggable(level, pos, state)) return null;
-                for (var side : Direction.values()) {
-                    var near = pos.relative(side);
-                    if (!level.isLoaded(near) || !level.getFluidState(near).isEmpty()) return null;
-                }
-                return new Step(pos, stand, false);
-            }
+            var feet = pos(shaft.cell(k));
+            var stand = k == 0 ? feet : pos(shaft.cell(k - 1));
+            var cut = cut(level, zones, feet, stand, MinePlanner.HEADROOM);
+            if (cut == STOP) return null;
+            if (cut != null) return cut;
             if (k % TORCH_EVERY == TORCH_EVERY / 2 && level.getBlockState(feet).isAir()) {
                 if (ProtectedBlocks.isProtected(level, feet) || !Blocks.TORCH.defaultBlockState().canSurvive(level, feet)) return null;
                 return new Step(feet, stand, true);
             }
         }
+        for (var tunnel : shaft.tunnels()) {
+            var step = tunnel(level, village, zones, tunnel);
+            if (step != null) return step;
+        }
         return null;
+    }
+
+    /**
+     * Следующий шаг туннеля (J2): клетки по порядку, в клетке — сверху вниз, затем факел на каждой
+     * {@link MinePlanner#TUNNEL_TORCH}-й клетке. {@code null} — туннель выкопан, его начало ещё не открыто
+     * (галерея не дошла до ветки) или он остановлен: граница территории, жидкость рядом с вырезаемым блоком,
+     * пустота под ногами, сыпучий потолок, не природный блок, запретная зона, незагруженный чанк. Остановленный туннель
+     * не мешает следующим.
+     */
+    private static Step tunnel(ServerLevel level, Village village, List<Zone> zones, MinePlanner.Tunnel tunnel) {
+        var stand = pos(tunnel.origin());
+        if (!open(level, stand)) return null;
+        for (int i = 0; i < tunnel.length(); i++) {
+            var cell = tunnel.cell(i);
+            if (!CitizenController.inside(village, cell.x(), cell.z())) return null;
+            var feet = pos(cell);
+            var cut = cut(level, zones, feet, stand, 2);
+            if (cut == STOP) return null;
+            if (cut != null) return cut;
+            // Факел, который нельзя поставить, пропускается: туннель от этого не останавливается.
+            if (tunnel.torch(i) && level.getBlockState(feet).isAir() && !ProtectedBlocks.isProtected(level, feet)
+                    && Blocks.TORCH.defaultBlockState().canSurvive(level, feet)) return new Step(feet, stand, true);
+            stand = feet;
+        }
+        return null;
+    }
+
+    /**
+     * Выемка клетки высотой {@code height} с ногами в {@code feet}: верхний ещё не снятый блок; {@code null} — клетка
+     * открыта; {@link #STOP} — копать нельзя. Жидкость не вскрывается: блок не снимается, если рядом с ним вода или лава.
+     */
+    private static Step cut(ServerLevel level, List<Zone> zones, BlockPos feet, BlockPos stand, int height) {
+        if (!level.isLoaded(feet) || Zone.blocksWork(zones, feet.getX(), feet.getZ(), feet.getX(), feet.getZ())) return STOP;
+        var floor = feet.below();
+        if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return STOP;
+        var roof = level.getBlockState(feet.above(height));
+        if (roof.getBlock() instanceof FallingBlock || !roof.getFluidState().isEmpty()) return STOP;
+        for (int h = height - 1; h >= 0; h--) {
+            var pos = feet.above(h);
+            var state = level.getBlockState(pos);
+            if (state.isAir() || (h == 0 && state.is(Blocks.TORCH))) continue;
+            if (!diggable(level, pos, state)) return STOP;
+            for (var side : Direction.values()) {
+                var near = pos.relative(side);
+                if (!level.isLoaded(near) || !level.getFluidState(near).isEmpty()) return STOP;
+            }
+            return new Step(pos, stand, false);
+        }
+        return null;
+    }
+
+    /** Клетка проходима: в ногах воздух или факел, в голове воздух. */
+    private static boolean open(ServerLevel level, BlockPos feet) {
+        if (!level.isLoaded(feet)) return false;
+        var state = level.getBlockState(feet);
+        return (state.isAir() || state.is(Blocks.TORCH)) && level.getBlockState(feet.above()).isAir();
+    }
+
+    private static BlockPos pos(MinePlanner.Cell cell) {
+        return new BlockPos(cell.x(), cell.y(), cell.z());
     }
 
     /** Блок лестницы: по правилу карьера или любая руда; без block entity, не постройка, разрушимый. */
@@ -293,7 +361,11 @@ final class MinerWork implements CitizenJob {
         }
         if (step == null) {
             retry = now + 40;
+            var open = orders.orders(village.id(), Profession.MINER);
+            own = !open.isEmpty() || CitizenRoles.pinned(worker);
             var next = next(level, village, warehouses, now);
+            if (next == null) idle(level, village, open, now);
+            else reason = "";
             if (delivery.needed(worker, next == null ? 1 : 12)) {
                 if (delivery.start(level, worker, village, warehouses, Set.of())) retry = now;
                 return;
@@ -307,6 +379,7 @@ final class MinerWork implements CitizenJob {
                 if (sites.economy() != null) fetching = pickaxe.start(level, worker, village, warehouses,
                         sites.economy().ledger(village.id()), Set.of());
                 if (fetching) retry = now;
+                else unavailable(village, open, ToolSupply.Kind.MINING_PICKAXE.missing, now);
                 return;
             }
             step = next;
@@ -348,6 +421,23 @@ final class MinerWork implements CitizenJob {
             if (!rest.isEmpty()) Block.popResource(level, worker.blockPosition(), rest);
         }
         worker.swing(InteractionHand.MAIN_HAND);
+    }
+
+    /** Работы нет: без заказов шахтёр ждёт их; с заказами — отметка «не добыть» с причиной. */
+    private void idle(ServerLevel level, Village village, List<WorkOrder> open, long now) {
+        if (!own) {
+            reason = "нет заказов";
+            return;
+        }
+        if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) reason = "mob_griefing=false: копать нельзя";
+        else if (shaft != null) reason = "шахта выработана или упёрлась";
+        else reason = "нет места для шахты";
+        unavailable(village, open, reason, now);
+    }
+
+    /** Заказанное шахтёру на время отдаётся другим путям: план пересчитает его без шахтёра (A30). */
+    private void unavailable(Village village, List<WorkOrder> open, String why, long now) {
+        for (var order : open) orders.unavailable(village.id(), order.item(), why, now);
     }
 
     public void release(Villager worker) {

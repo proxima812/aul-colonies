@@ -188,7 +188,9 @@ class RequestPlannerTest {
         assertEquals("plan/craft/test:torch_b", covered.orders().getFirst().id());
         var fallback = plan(List.of(build("minecraft:torch", 4)), Map.of(), new ReservationLedger(), torchA, torchB);
         assertEquals("test:torch_a", find(fallback, BUILD + "/minecraft:torch").craft().orElseThrow().recipe().id(), "Otherwise the first by ID");
-        assertEquals(Map.of("minecraft:coal", 1L, "minecraft:stick", 1L), fallback.player());
+        assertEquals(Map.of("minecraft:stick", 1L), fallback.player());
+        assertEquals(Profession.MINER, find(fallback, BUILD + "/minecraft:torch").craft().orElseThrow().inputs().getFirst().producer()
+                .orElseThrow(), "Coal is mined (J3)");
 
         var wheat = recipe("test:wheat", "minecraft:wheat", 9, ingredient(1, "minecraft:hay_block"));
         var hay = recipe("test:hay_block", "minecraft:hay_block", 1, ingredient(9, "minecraft:wheat"));
@@ -198,10 +200,10 @@ class RequestPlannerTest {
         assertEquals(9, unpacked.orders().getFirst().count(), "A hay bale on the stock is unpacked");
         assertEquals("test:wheat", unpacked.orders().getFirst().recipe());
 
-        var coal = recipe("test:coal", "minecraft:coal", 9, ingredient(1, "minecraft:coal_block"));
-        var block = recipe("test:coal_block", "minecraft:coal_block", 1, ingredient(9, "minecraft:coal"));
-        var player = plan(List.of(build("minecraft:coal", 3)), Map.of(), new ReservationLedger(), coal, block);
-        assertEquals(Map.of("minecraft:coal", 3L), player.player(), "The player is asked for coal, not for a coal block");
+        var redstone = recipe("test:redstone", "minecraft:redstone", 9, ingredient(1, "minecraft:redstone_block"));
+        var block = recipe("test:redstone_block", "minecraft:redstone_block", 1, ingredient(9, "minecraft:redstone"));
+        var player = plan(List.of(build("minecraft:redstone", 3)), Map.of(), new ReservationLedger(), redstone, block);
+        assertEquals(Map.of("minecraft:redstone", 3L), player.player(), "The player is asked for redstone, not for a redstone block");
     }
 
     @Test void ingredientVariantsShareStockAndPickTheCheapestRest() {

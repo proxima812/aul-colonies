@@ -230,7 +230,8 @@ public final class CitizenController {
      * открыта стройка или план развития нашёл нехватку кроватей. Ремесленники — по числу заказов изготовления на доске.
      * Курьер — кормление, доставка со склада к стройке и сбор груза. Плавильщик (A27) и пастух (A29) —
      * когда на доске есть заказы их профессии. Каменотёсы (A28, R10) — по объёму заказов карьера, как лесорубы, но не
-     * больше числа карьеров (одно место без карьера: его выбирает сам каменотёс). В управляемом поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed})
+     * больше числа карьеров (одно место без карьера: его выбирает сам каменотёс). Шахтёр (J3) — работа у именного знамени
+     * или заказы угля и сырого железа на доске, не больше {@code minersPerVillage}. В управляемом поселении ({@link net.aulcolonies.economy.WorkOrderSource#managed})
      * лесорубы и фермеры — по объёму заказов своей профессии: без заказов спроса нет, и работник становится резервом для
      * других профессий. В неуправляемом поселении лесорубы и фермеры, как раньше, равны квотам. Одна строка — одна
      * профессия; верх каждой — квота от населения (R2, {@link WorkforcePlanner#quota}): лесорубы и фермеры — один на
@@ -269,7 +270,9 @@ public final class CitizenController {
                         lumberjacks),
                 new WorkforcePlanner.Demand(Profession.FARMER, managed ? gatherers(village, Profession.FARMER) : farmers, farmers),
                 new WorkforcePlanner.Demand(Profession.QUARRYMAN, gatherers(village, Profession.QUARRYMAN), quarrymen),
-                new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village) ? 1 : 0, 1),
+                // J3: шахтёр — работа у именного знамени или заказы угля и сырого железа; одна шахта — не больше одного.
+                new WorkforcePlanner.Demand(Profession.MINER, mineNeeded.contains(village)
+                        || !orders.orders(village, Profession.MINER).isEmpty() ? 1 : 0, worker(quotas.minersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SHEPHERD, orders.orders(village, Profession.SHEPHERD).isEmpty() ? 0 : 1,
                         worker(quotas.shepherdsPerVillage(), adults)));
     }
