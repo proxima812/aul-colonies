@@ -5,6 +5,7 @@ import net.aulcolonies.core.ModConstants;
 import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.NeedPolicy;
 import net.aulcolonies.economy.PriorityTable;
+import net.aulcolonies.governance.Approval;
 import net.aulcolonies.governance.MayorOffice;
 import net.aulcolonies.governance.MayorPolicy;
 import net.aulcolonies.village.Village;
@@ -13,6 +14,7 @@ import net.aulcolonies.village.VillageState;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
@@ -86,8 +88,10 @@ public final class VillageGovernance {
         var candidates = all.stream().map(villager -> new MayorOffice.Candidate(villager.getUUID(), !villager.isBaby())).toList();
         var tagged = holder(all);
         long today = level.getGameTime() / DAY_TICKS;
+        var input = input(level, session, economy, village, all);
         // G3: в день выборов считаются голоса; победитель-житель (или заместитель при мэре-игроке) получает тег должности.
-        var election = VillageElections.advance(level, village, today, all, tagged);
+        // G9: в остальные дни — замер одобрения мэра; низкое одобрение три дня подряд назначает досрочные выборы.
+        var election = VillageElections.advance(level, village, today, all, tagged, survey(economy, village, all, input));
         var mayor = MayorOffice.appoint(village.id().value(), election.preferred(), candidates);
         VillageElections.acting(level, village, tagged, mayor);
         for (var villager : all) {
@@ -101,7 +105,6 @@ public final class VillageGovernance {
             reports.remove(village.id());
             return Optional.empty();
         }
-        var input = input(level, session, economy, village, all);
         var decision = MayorPolicy.decide(mayor.get(), input);
         long now = level.getGameTime();
         var report = new Report(now / DAY_TICKS, now, mayor.get(), input, decision,
@@ -144,6 +147,23 @@ public final class VillageGovernance {
         }
         return new MayorPolicy.Input(residents, Math.max(0, beds - residents), food, foodNorm, logs, logNorm, site.isPresent(), shortOfWood,
                 waitedDays);
+    }
+
+    /**
+     * Показатели одобрения мэра (G9): взрослые жители и сколько из них со своей кроватью (память {@code HOME}), еда склада не
+     * ниже нормы, очередь заказов плана в норме ({@link Approval#queueInNorm}).
+     */
+    private static Approval.Survey survey(VillageEconomy economy, Village village, List<Villager> all, MayorPolicy.Input input) {
+        int adults = 0;
+        int housed = 0;
+        for (var villager : all) {
+            if (villager.isBaby()) continue;
+            adults++;
+            if (villager.getBrain().hasMemoryValue(MemoryModuleType.HOME)) housed++;
+        }
+        int orders = economy.requests().plan(village.id()).map(snapshot -> snapshot.plan().orders().size()).orElse(0);
+        return new Approval.Survey(adults, housed, input.food() >= input.foodNorm(),
+                Approval.queueInNorm(orders, adults, input.oldestPlayerRequestDays()));
     }
 
     /** Житель с тегом должности (при нескольких — с меньшим UUID). */
