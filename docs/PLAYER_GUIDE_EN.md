@@ -169,6 +169,7 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 - **If the player mayor is away.** If the elected player has not been on the server for more than 3 in-game days, the resident deputy becomes the acting mayor: it decides for the village, and the priorities the player set stay in force. The bell summary and `/aul village mayor` show the acting mayor and how many days the mayor has been away. When the player comes back to the server, they govern the village again (`/aul mayor`), and players on the territory get a message. Presence is noted while the village territory is loaded or when the mayor uses `/aul mayor`.
 - Players on the village territory get the election result in chat; the bell summary shows when the election is (including an early one) and whether voting is open.
 - **Cities and districts.** In a settlement with 30 or more adults every district has its own election, mayor and deputy under the same rules. The district's villagers (by their bed) and village members standing in the district vote: `/aul vote` and `/aul candidate` apply to the district you stand in. A player has one vote and one candidacy per city — voting in another district withdraws the earlier vote. Approval and recall are measured over the district's villagers. Priorities and members are still shared by the city: the mayor of the bell district manages them (for another district's mayor `/aul mayor` replies that they are a district mayor). When districts are redrawn (the city grew or shrank), elections of the districts without the bell start over.
+- **City council of mayors.** When there are enough beds and the city can start a new building — a small warehouse, a workshop with furnaces or a sawmill — the district mayors choose it by majority. Each mayor votes by character: the steward for the workshop, the builder for the sawmill, the cautious one for the warehouse, the trader for whatever comes first in the plan. A tie is decided by the mayor of the bell district. The votes and the outcome are shown (in Russian) by `/aul village plan` and `/aul mayor plan`. A player mayor's NPC deputy votes for them. A village has no council: buildings follow the plan order as before.
 
 ## 11. Roads
 
@@ -182,7 +183,25 @@ When a village has enough beds and nothing to build, its builder lays a road to 
 - Roads are laid only through loaded terrain: stay between the villages for the road to grow.
 - Progress is shown in the bell summary: "Road to "Name" — 40%"; a finished road is shown as "done".
 
-## 12. Commands
+## 12. Explosion protection
+
+Explosions do not damage a village's territory: creepers, TNT and TNT minecarts, ghast fireballs, wither skulls, end crystals, beds and respawn anchors neither break nor set fire to blocks there, knock down item frames and paintings, break armor stands or hurt villagers. An explosion outside the edge only breaks blocks outside; the border is the territory circle, block by block.
+
+- Only a loaded village protects (its center is near players or kept loaded by the server). A distant unloaded village protects nothing.
+- Players, other mobs and animals take explosion damage as usual; wind charges work as in vanilla.
+- A server administrator can turn the protection off with the `protection.explosions` setting.
+
+## 13. Town hall
+
+The town hall is the largest public building of a village: a 13×7 hall with a stone plinth, a log frame, light walls, a tall spruce roof and a pediment over the door. Inside are an aisle to the lectern, benches along the walls and torches.
+
+- The village orders the town hall itself when it has a mayor and at least 10 adult villagers, there are enough beds and nothing more urgent is waiting (repair, warehouse, workshop, sawmill, road). One town hall per village, built as close to the centre as possible.
+- **Villagers cannot make a lectern** (a bookshelf needs leather and paper). Until there is a free lectern in the warehouse, the town hall does not start: the village asks you for one lectern through the warehouse market, and the development plan (`/aul mayor plan` for a player mayor, `/aul village plan` for admins) says the town hall needs a lectern. The other materials (logs, planks, cobblestone, glass panes, torches) the village gathers and makes itself; the wood species follows its stock.
+- Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
+- The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.
+- The plan book on the lectern and villager meetings in the town hall are not implemented yet.
+
+## 14. Commands
 
 For players:
 - `/aul help` — command list;
