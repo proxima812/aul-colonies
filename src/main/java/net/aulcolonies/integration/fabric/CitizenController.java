@@ -113,6 +113,14 @@ public final class CitizenController {
     }
 
     /** Поселения, где план развития последним решением признал кроватей достаточно (ENOUGH_BEDS). */
+    private final Map<VillageId, Workplaces> workplaces = new HashMap<>();
+
+    boolean updateWorkplaces(VillageId village, Workplaces capacity, int adults) {
+        workplaces.put(village, capacity);
+        int quota = WorkforcePlanner.quota(config.citizens().lumberjacksPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
+        return orders.managed(village) && Math.min(quota, gatherers(village, Profession.LUMBERJACK)) > capacity.lumberjacks();
+    }
+
     private final Set<VillageId> housed = new HashSet<>();
 
     public void housed(VillageId village, boolean value) {
@@ -177,6 +185,11 @@ public final class CitizenController {
                 : housingNeeded.contains(village) || bellNeeded.contains(village) ? 1 : 0;
         int lumberjacks = WorkforcePlanner.quota(quotas.lumberjacksPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
         int farmers = WorkforcePlanner.quota(quotas.farmersPerVillage(), adults, WorkforcePlanner.ADULTS_PER_GATHERER);
+        if (managed) {
+            var capacity = workplaces.getOrDefault(village, Workplaces.INITIAL);
+            farmers = Math.min(farmers, capacity.farmers());
+            lumberjacks = Math.min(lumberjacks, capacity.lumberjacks());
+        }
         return List.of(new WorkforcePlanner.Demand(Profession.BUILDER, builders, worker(quotas.buildersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.CRAFTER, WorkforcePlanner.crafters(orders.orders(village, Profession.CRAFTER).size()),
                         worker(quotas.craftersPerVillage(), adults)),
@@ -476,7 +489,7 @@ public final class CitizenController {
         return villager.getVillagerData().profession().is(VillagerProfession.FARMER);
     }
 
-    private static boolean isNitwit(Villager villager) {
+    static boolean isNitwit(Villager villager) {
         return villager.getVillagerData().profession().is(VillagerProfession.NITWIT);
     }
 

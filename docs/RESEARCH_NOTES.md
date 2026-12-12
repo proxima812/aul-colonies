@@ -424,3 +424,7 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 ### Взросление жителей (R7, 2026-12-12)
 
 В MineColonies [CitizenData](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/CitizenData.java) передаёт признак детства сущности [EntityCitizen](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/citizen/EntityCitizen.java), а [CitizenManager](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/managers/CitizenManager.java) исключает детей при поиске свободных работников. В AUL Colonies достаточно ванильного возраста жителя. Ограничиваем прибавку нулём, чтобы не затронуть ожидание родителей, и сохраняем отбор взрослых для профессий. Код не переносился.
+
+### Рабочие места R8
+
+В MineColonies [WorkerBuildingModule](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/modules/WorkerBuildingModule.java) проверяет занятость и повторное назначение, [BuildingFarmer](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingFarmer.java) связывает предел участков с уровнем здания. Для AUL Colonies используем вместимость как дополнительную границу квоты, уже существующие метки и фактическую площадь посевов. Исходники и ресурсы не переносились.

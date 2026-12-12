@@ -83,13 +83,16 @@ public final class VillageDevelopment {
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         // Мастерская (A31): печи нет, а плану понадобилась бы плавка; строится, когда кроватей хватает.
         boolean workshop = loaded && economy.requests().workshopNeeded(village.id());
+        boolean sawmill = loaded && session.citizens().updateWorkplaces(village.id(), Workplaces.survey(level, village),
+                (int) residents.stream().filter(v -> !CitizenController.isNitwit(v) && !VillageMigration.migrating(v)).count())
+                && open.isEmpty() && !workshop;
         // Ремонт (2026-12-09): кроватей хватает и стройки нет — повреждённый дом с меткой чинится раньше мастерской.
         var repair = loaded && decision == HousingRule.Decision.ENOUGH_BEDS ? damaged(server, level, economy, village) : null;
         // Дорога к соседней деревне (этап 7.2): кроватей хватает, ремонта, мастерской и стройки нет — строитель прокладывает её.
-        boolean road = loaded && session.citizens().housed(village.id()) && repair == null && !workshop && open.isEmpty()
+        boolean road = loaded && session.citizens().housed(village.id()) && repair == null && !workshop && !sawmill && open.isEmpty()
                 && constructions.roads().update(level, session, village);
         session.citizens().housingNeeded(village.id(), HousingRule.needsHousing(input)
-                || (decision == HousingRule.Decision.ENOUGH_BEDS && (workshop || repair != null || road)));
+                || (decision == HousingRule.Decision.ENOUGH_BEDS && (workshop || sawmill || repair != null || road)));
         String detail = switch (decision) {
             case BUILD -> {
                 // Жилые чертежи библиотеки (в том числе из датапаков) по нехватке кроватей с чередованием; первый, для
@@ -105,6 +108,8 @@ public final class VillageDevelopment {
             case ENOUGH_BEDS -> repair != null ? (builder ? "ремонт: " + session.citizens().constructions().repair(level, village,
                     repair.blueprint(), repair.building().origin(), repair.building().transform(), economy, session.warehouses()).message()
                     : "нужен ремонт дома: строителя назначит планировщик рабочей силы")
+                    : sawmill ? (builder ? "лесопилка: " + build(server, level, session, economy, village, Workplaces.SAWMILL)
+                    : "нужна лесопилка: строителя назначит планировщик рабочей силы")
                     : !workshop ? (road ? "дорога " + constructions.roads().describe(village.id()) : "") : builder ? "мастерская: " + build(server, level, session, economy, village, WORKSHOP)
                     : "нужна мастерская с печами: строителя назначит планировщик рабочей силы";
             case NO_BUILDER -> session.config().citizens().buildersPerVillage() == 0

@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: open sawmill with a central workbench and two log racks",
+  "size": { "x": 5, "y": 4, "z": 5 },
+  "palette": {
+    ".": "minecraft:air",
+    "L": "minecraft:oak_log[axis=y]",
+    "P": "minecraft:oak_planks",
+    "T": "minecraft:crafting_table",
+    "S": "minecraft:oak_slab[type=bottom]"
+  },
+  "layers": [
+    ["LPPPL", "PPPPP", "PPPPP", "PPPPP", "LPPPL"],
+    ["L...L", "L...L", "L.T.L", "L...L", "L...L"],
+    ["L...L", ".....", ".....", ".....", "L...L"],
+    ["SSSSS", "SSSSS", "SSSSS", "SSSSS", "SSSSS"]
+  ]
+}
