@@ -180,6 +180,9 @@ public final class VillageRequests {
         long apples = stock.getOrDefault("minecraft:golden_apple", 0L);
         long healing = potions.getOrDefault(HealerWork.HEALING_POTION, 0L);
         session.citizens().healerNeeded(village.id(), HealerWork.needed(residents, apples, healing));
+        // Воины (M3): спрос не больше оружия ближнего боя на складе и в руках воинов.
+        session.citizens().weapons(village.id(), session.config().citizens().warriorsPerVillage() > 0
+                ? CombatWork.weapons(Profession.WARRIOR, stock, residents) : 0);
         transit.forEach((item, count) -> stock.merge(item, count, Long::sum));
         var plan = RequestPlanner.plan(aged.requests(), stock, report.ledger(), settings);
         // Печи нет: понадобилась бы плавка — поселению нужна мастерская с печами (план развития её построит).

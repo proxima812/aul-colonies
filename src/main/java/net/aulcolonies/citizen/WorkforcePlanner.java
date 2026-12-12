@@ -147,6 +147,23 @@ public final class WorkforcePlanner {
         return orders;
     }
 
+    /** Взрослых на одного воина в спросе (M3). Начальное значение, не баланс. */
+    public static final int ADULTS_PER_WARRIOR = 8;
+    /** Сколько воинов добавляет к спросу рейд у деревни (M3). Начальное значение, не баланс. */
+    public static final int RAID_WARRIORS = 2;
+
+    /**
+     * Спрос воинов (M3): один на {@link #ADULTS_PER_WARRIOR} взрослых, но не меньше одного, и ещё {@link #RAID_WARRIORS}
+     * во время рейда — и не больше, чем есть оружия ближнего боя на складе и в руках воинов: безоружный воин не дерётся.
+     * Верх задаёт квота ({@link Demand#target()}).
+     */
+    public static int warriors(int adults, boolean raid, long weapons) {
+        if (adults < 0 || weapons < 0) throw new IllegalArgumentException("Negative adults or weapons: " + adults + ", " + weapons);
+        if (adults == 0 || weapons == 0) return 0;
+        long wanted = Math.max(1, adults / ADULTS_PER_WARRIOR) + (raid ? RAID_WARRIORS : 0);
+        return (int) Math.min(wanted, weapons);
+    }
+
     /**
      * Квота профессии с учётом населения (R2): по одному работнику на {@code adultsPerWorker} взрослых с округлением вниз,
      * но не меньше одного и не больше квоты конфигурации. Маленькая деревня не отдаёт всех жителей одной профессии и

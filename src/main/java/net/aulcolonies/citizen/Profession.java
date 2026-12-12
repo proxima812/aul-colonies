@@ -26,7 +26,9 @@ public enum Profession {
     /** Переселенец (P11): временная закреплённая роль основателя дочерней деревни. */
     SETTLER(0xC08040, "Settler"),
     /** Разведчик (J4): обходит окрестности и заполняет карту находок для нового поселения. */
-    SCOUT(0x7FB069, "Scout");
+    SCOUT(0x7FB069, "Scout"),
+    /** Воин (M3): бой ближнего боя на территории; основа боевых ролей (лучник, маг, всадник). */
+    WARRIOR(0xC0C0C0, "Warrior");
 
     private final int color;
     private final String englishName;
