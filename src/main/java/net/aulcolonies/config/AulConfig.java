@@ -77,7 +77,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
                         int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
                         int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage) {
             this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
-                    couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, guardsPerVillage, merchantsPerVillage, 1);
+                    couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, guardsPerVillage, merchantsPerVillage, 2);
         }
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick) { this(aiEnabled, maxUpdatesPerTick, 1, 1); }
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage) {
