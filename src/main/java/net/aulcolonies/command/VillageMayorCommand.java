@@ -4,7 +4,9 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.governance.Approval;
+import net.aulcolonies.governance.Election;
 import net.aulcolonies.integration.fabric.VillageElections;
+import net.aulcolonies.integration.fabric.VillageGovernance;
 import net.aulcolonies.village.VillageId;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -17,7 +19,7 @@ import java.util.stream.Collectors;
 /**
  * {@code /aul village mayor [UUID]} (G1): мэр поселения (без UUID — где стоит источник, иначе ближайшего), его характер,
  * состояние поселения на утро игрового дня, поправки приоритетов и объяснения решений, срок и выборы (G3), одобрение мэра
- * и причина отзыва (G9).
+ * и причина отзыва (G9), и. о. при отсутствии мэра-игрока и день его последнего присутствия (G10).
  */
 final class VillageMayorCommand {
     private VillageMayorCommand() {}
@@ -52,16 +54,29 @@ final class VillageMayorCommand {
         var value = report.get();
         var input = value.input();
         var decision = value.decision();
-        var term = value.term();
+        // Свежее состояние выборов (G10: день присутствия мэра-игрока обновляется чаще, чем решение дня); иначе — из решения.
+        var term = VillageElections.current(source.getServer(), village.get()).or(value::term);
+        long today = source.getServer().overworld().getGameTime() / VillageGovernance.DAY_TICKS;
+        long absent = term.map(data -> VillageElections.acting(source.getServer(), data, today)).orElse(0L);
         var player = term.flatMap(VillageElections.Data::mayor);
         source.sendSuccess(() -> Component.literal("AUL Colonies: мэр поселения " + uuid + " — " + (player.isPresent()
-                ? "игрок " + player.get().name() + " (" + player.get().id() + "), решает NPC-заместитель " + value.mayor() : value.mayor()) + " | характер "
+                ? "игрок " + player.get().name() + " (" + player.get().id() + "), " + (absent > 0 ? "и. о. — NPC-заместитель " : "решает NPC-заместитель ")
+                + value.mayor() : value.mayor()) + " | характер "
                 + decision.character().name().toLowerCase(java.util.Locale.ROOT) + " | день " + value.day() + " (тик " + value.tick() + ")"), false);
         term.ifPresent(data -> source.sendSuccess(() -> Component.literal("выборы (G3): срок " + data.term() + " с дня " + data.startDay()
                 + (data.pendingRecall().isPresent() ? ", досрочные выборы в день " : ", выборы в день ") + data.electionDay()
                 + (data.votingOpen(value.day()) ? " (голосование игроков открыто)" : "")
                 + ", стаж мэра " + data.streak() + " | заместитель " + data.deputy().map(UUID::toString).orElse("нет")
                 + " | кандидатов-игроков " + data.candidates().size() + ", голосов игроков " + data.votes().size()), false));
+        if (player.isPresent()) {
+            var seen = term.flatMap(VillageElections.Data::seen);
+            source.sendSuccess(() -> Component.literal(absent > 0
+                    ? "и. о. мэра (G10): игрока " + player.get().name() + " нет на сервере " + absent + " дн. (последний раз в день "
+                    + seen.map(String::valueOf).orElse("?") + ", порог " + Election.ABSENCE_DAYS + " дн.) → NPC-заместитель " + value.mayor()
+                    + " действует за мэра с приоритетами, которые оставил игрок; полномочия /aul mayor вернутся, когда игрок зайдёт"
+                    : "присутствие мэра-игрока (G10): " + (seen.isEmpty() ? "ещё не отмечалось" : "последний раз на сервере в день " + seen.get())
+                    + "; без него дольше " + Election.ABSENCE_DAYS + " дн. заместитель становится и. о."), false);
+        }
         term.flatMap(VillageElections.Data::approval).ifPresent(state -> source.sendSuccess(() -> Component.literal("одобрение мэра (G9): "
                 + state.percent() + "% в день " + state.day() + " — " + survey(state.survey()) + " | ниже " + Approval.RECALL_PERCENT
                 + "% дней подряд: " + state.lowDays() + " из " + Approval.RECALL_DAYS), false));
