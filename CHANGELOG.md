@@ -11,6 +11,7 @@
 **Деревни**
 - Находит ванильные деревни по колоколу, жителям и кроватям; реестр и журналы сохраняются, повреждённые данные не перезаписываются.
 - Каждая деревня получает имя (из UUID, без сохранения) и уровень: хутор → деревня → село → город.
+- G12: город от 30 взрослых и детерминированное деление на участки (`Districts`, вложение `aul_colonies:districts` на чанке центра), строка участков в сводке у колокола, команда `/aul village districts`.
 
 **Склады**
 - В новых деревнях три стеклянных склада.
@@ -52,7 +53,7 @@
 - Сообщения на языке клиента: русский или английский.
 
 **Команды и настройки**
-- `/aul`: `help`, `version`, `status`, `villages`, `warehouses`, `village` (`needs`, `requests`, `priority`, `plan`, `plot`, `stats`, `mayor`, `members`), `citizen role`, `build`, `blueprint`, `debug perf`, `house`, `vote`, `candidate`, `mayor [priority|plan|members]`; для игроков — `village join`, `village leave`, `village order`.
+- `/aul`: `help`, `version`, `status`, `villages`, `warehouses`, `village` (`needs`, `requests`, `priority`, `plan`, `plot`, `stats`, `mayor`, `members`, `districts`), `citizen role`, `build`, `blueprint`, `debug perf`, `house`, `vote`, `candidate`, `mayor [priority|plan|members]`; для игроков — `village join`, `village leave`, `village order`.
 - Конфигурация `config/aul_colonies.json`: обнаружение, квоты профессий, склады, удержание симуляции.
 - Выделенный сервер без игроков (по умолчанию выключено): политика `simulation.activation`, бюджет областей с очередью по времени симуляции, возврат сохранённых на диске областей после рестарта, по выбору отмена паузы пустого сервера.
 

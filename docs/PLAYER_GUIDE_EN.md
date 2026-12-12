@@ -18,6 +18,7 @@ Sneak + right-click a bell inside a village territory to see its summary. Any pl
 The summary shows:
 - the village name, its villagers and beds;
 - the village level and what is needed for the next one: hamlet → village (6 villagers and 1 mod house) → large village (12 villagers and 3 houses) → town (25 villagers and 6 houses). The level does not unlock anything yet;
+- for a settlement with 30 or more adult villagers, its districts: "City, 2 districts: №1 — 17 adults, №2 — 15 adults". The settlement is split into districts of 15–25 villagers by clusters of beds and buildings; the split is recalculated only when a growth threshold is crossed and does not affect the mayor or elections yet;
 - yesterday's deliveries: the three largest deliveries to the warehouse;
 - the current construction with progress or the reason it is paused;
 - the road to a neighbouring village with its progress (or "repair" while a finished road is re-checked), and roads already finished;
