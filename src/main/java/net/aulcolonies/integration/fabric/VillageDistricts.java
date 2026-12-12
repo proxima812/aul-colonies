@@ -20,8 +20,8 @@ import java.util.Optional;
 /**
  * Город и деление на участки в игре (G12). Раз в игровой день {@link VillageGovernance} передаёт жителей территории в
  * {@link #update}: по числу взрослых {@link Districts#count} решает, сколько участков нужно; деление пересчитывается
- * ({@link Districts#divide} по кроватям и меткам построек) только когда это число изменилось. На управление деление пока не
- * влияет: выборы, мэр и приоритеты общие для всего поселения.
+ * ({@link Districts#divide} по кроватям и меткам построек) только когда это число изменилось. У каждого участка города свои
+ * выборы, мэр и заместитель (G13, {@link VillageElections}); приоритеты пока общие для всего поселения.
  *
  * <p><b>Хранение без новой схемы сохранений:</b> {@link Data} — вложение {@code aul_colonies:districts} на чанке центра,
  * рядом с вложениями выборов и членов ({@link VillageElections}, {@link VillageMembers}); сохраняется вместе с чанком.
@@ -108,11 +108,21 @@ public final class VillageDistricts {
         int[] adults = new int[districts.size()];
         for (var villager : VillageGovernance.villagers(level, village)) {
             if (villager.isBaby()) continue;
-            var home = villager.getBrain().getMemory(MemoryModuleType.HOME)
-                    .filter(pos -> pos.dimension().equals(level.dimension())).map(pos -> pos.pos()).orElse(villager.blockPosition());
-            adults[Districts.locate(districts, home.getX(), home.getZ()) - 1]++;
+            adults[district(level, data.get(), villager) - 1]++;
         }
         return Optional.of(new Census(data.get(), adults));
+    }
+
+    /** Номер участка жителя: участок его кровати-дома (память {@code HOME}), без неё — участок, где он стоит. */
+    public static int district(ServerLevel level, Data data, Villager villager) {
+        var home = villager.getBrain().getMemory(MemoryModuleType.HOME)
+                .filter(pos -> pos.dimension().equals(level.dimension())).map(pos -> pos.pos()).orElse(villager.blockPosition());
+        return Districts.locate(data.districts(), home.getX(), home.getZ());
+    }
+
+    /** Участок с колоколом (G13) — тот, к которому относится центр поселения; его выборы продолжают выборы деревни. */
+    public static int bell(Data data, Village village) {
+        return Districts.locate(data.districts(), village.center().x(), village.center().z());
     }
 
     /** Повреждённое деление (нет участков, номера не по порядку) читается как его отсутствие и пересчитывается. */
