@@ -105,6 +105,7 @@ public final class AulCommands {
                         .then(gamemaster(VillagePlanCommand.node(bootstrap)))
                         .then(gamemaster(VillageRequestsCommand.node(bootstrap)))
                         .then(gamemaster(VillageMayorCommand.node(bootstrap)))
+                        .then(gamemaster(VillageDistrictsCommand.node(bootstrap)))
                         // Членство и заказ игрока (G2) — без прав оператора.
                         .then(Commands.literal("join").executes(context -> VillageMembers.join(context.getSource().getPlayerOrException(), bootstrap)))
                         .then(Commands.literal("leave").executes(context -> VillageMembers.leave(context.getSource().getPlayerOrException(), bootstrap)))
@@ -166,7 +167,7 @@ public final class AulCommands {
                 + "/aul status, /aul villages [страница|here], /aul warehouses [страница|detail UUID|stock UUID_поселения [страница]], "
                 + "/aul village priority [категория 0..1000|reset] [UUID], /aul village stats [дней] [UUID], "
                 + "/aul warehouses containers add UUID_поселения <x y z>|remove <x y z>|list UUID_поселения [страница], "
-                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan] — полномочия избранного игрока-мэра на территории своей деревни. Авторы: proxima812 и const_proxima."), false);
+                + "/aul village needs, /aul village requests [UUID], /aul village mayor [UUID], /aul village districts [UUID], /aul village plot [чертёж], /aul citizen role <жители> <роль|auto>, /aul blueprint list|import <структура> [чертёж] — для операторов. Игрокам: Shift+ПКМ по колоколу — сводка, Shift+ПКМ пустой рукой по сундуку склада — прилавок, /aul village join|leave — членство в деревне, /aul village order [take|deliver|drop] — заказ работы для своей деревни со сдачей на её склад, /aul vote [имя] и /aul candidate — выборы мэра (для членов деревни), /aul mayor [priority|plan] — полномочия избранного игрока-мэра на территории своей деревни. Авторы: proxima812 и const_proxima."), false);
         return Command.SINGLE_SUCCESS;
     }
 
