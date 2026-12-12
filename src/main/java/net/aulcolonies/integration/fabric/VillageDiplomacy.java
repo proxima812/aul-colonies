@@ -18,6 +18,7 @@ import net.aulcolonies.village.VillageLocation;
 import net.aulcolonies.village.VillageState;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -59,7 +60,10 @@ public final class VillageDiplomacy {
     public static final int AID_REACH = State.REACH;
     private static final int ANNOUNCE_RADIUS = 256;
 
-    /** Нарушение границ засчитывается игроку у деревни не чаще раза в игровой день. */
+    /**
+     * Нарушение границ засчитывается игроку у деревни не чаще раза в игровой день. Записи прошлых дней удаляются при новой
+     * записи, записи игрока — при его отключении, всё — при остановке сервера.
+     */
     private record Crossing(UUID player, VillageId village) {}
 
     private static final Map<Crossing, Long> CROSSED = new HashMap<>();
@@ -74,6 +78,10 @@ public final class VillageDiplomacy {
             if (entity.level() instanceof ServerLevel level) killed(bootstrap, level, entity, source.getEntity());
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> CROSSED.clear());
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            var id = handler.getPlayer().getUUID();
+            CROSSED.keySet().removeIf(key -> key.player().equals(id));
+        });
     }
 
     private static long today(MinecraftServer server) {
@@ -171,6 +179,7 @@ public final class VillageDiplomacy {
         var key = new Crossing(player.getUUID(), village);
         var last = CROSSED.get(key);
         if (last != null && last == today) return;
+        CROSSED.values().removeIf(day -> day != today);
         CROSSED.put(key, today);
         var found = session.villages().find(village);
         if (found.isEmpty()) return;
