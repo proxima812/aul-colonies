@@ -61,7 +61,7 @@ public final class VillagePlots {
 
     private record StartKey(Structure structure, long chunk) {}
 
-    /** Запреты территории: куски структур, склады журнала, контейнеры поселений, защищённые блоки и зоны знамён. */
+    /** Запреты территории: куски структур, склады журнала, контейнеры поселений, защищённые блоки, карьеры и зоны знамён. */
     public static Survey survey(ServerLevel level, int centerX, int centerZ, int radius, WarehouseJournal journal) {
         int minX = centerX - radius - MARGIN, maxX = centerX + radius + MARGIN;
         int minZ = centerZ - radius - MARGIN, maxZ = centerZ + radius + MARGIN;
@@ -124,6 +124,8 @@ public final class VillagePlots {
                 areas.add(PlotPlanner.Area.block(PlotPlanner.Kind.CONTAINER, block.x(), block.y(), block.z()));
             }
         }
+        // Карьеры (R10): дом не ляжет на котлован.
+        areas.addAll(QuarryWork.areas(level, minX, minZ, maxX, maxZ));
         // Зоны игрока из именных знамён (P4): «Не рубить», «Поле» и т. п. закрыты для построек целиком.
         for (var zone : ZoneBanners.scan(level, minX, minZ, maxX, maxZ)) {
             areas.add(new PlotPlanner.Area(PlotPlanner.Kind.ZONE, zone.x() - zone.radius(), level.getMinY(), zone.z() - zone.radius(),

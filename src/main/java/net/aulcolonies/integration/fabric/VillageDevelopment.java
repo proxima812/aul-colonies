@@ -86,9 +86,12 @@ public final class VillageDevelopment {
         // Спрос на строителя держится, пока не хватает кроватей: и до стройки, и пока она идёт.
         // Мастерская (A31): печи нет, а плану понадобилась бы плавка; строится, когда кроватей хватает.
         boolean workshop = loaded && open.isEmpty() && economy.requests().workshopNeeded(village.id());
-        boolean sawmill = loaded && session.citizens().updateWorkplaces(village.id(), Workplaces.survey(level, village),
-                (int) residents.stream().filter(v -> !CitizenController.isNitwit(v) && !VillageMigration.migrating(v)).count())
-                && open.isEmpty() && !workshop;
+        int adults = (int) residents.stream().filter(v -> !CitizenController.isNitwit(v) && !VillageMigration.migrating(v)).count();
+        var places = loaded ? Workplaces.survey(level, village) : Workplaces.INITIAL;
+        boolean sawmill = loaded && session.citizens().updateWorkplaces(village.id(), places, adults) && open.isEmpty() && !workshop;
+        // R10: заказов карьера больше, чем на имеющиеся карьеры, и все они заняты — открыть ещё один. Это метка в мире,
+        // а не стройка: строитель не нужен.
+        String quarry = loaded ? quarry(level, session, village, places, adults, residents) : "";
         // Ремонт (2026-12-09): кроватей хватает и стройки нет — повреждённый дом с меткой чинится раньше мастерской.
         var repair = loaded && decision == HousingRule.Decision.ENOUGH_BEDS ? damaged(server, level, economy, village) : null;
         boolean available = loaded && decision == HousingRule.Decision.ENOUGH_BEDS && repair == null && open.isEmpty();
@@ -126,9 +129,25 @@ public final class VillageDevelopment {
                     : "строителя назначит планировщик рабочей силы; стройка начнётся на следующей проверке";
             default -> "";
         };
+        if (!quarry.isEmpty()) detail = detail.isEmpty() ? quarry : detail + "; " + quarry;
         var plan = new Plan(level == null ? 0 : level.getGameTime(), input, decision, detail);
         plans.put(village.id(), plan);
         return plan;
+    }
+
+    /** Новый карьер (R10), если он нужен; пояснение для {@code /aul village plan} или пустая строка. */
+    private static String quarry(ServerLevel level, ServerSession session, Village village, Workplaces places, int adults,
+                                 java.util.List<Villager> residents) {
+        var citizens = session.citizens();
+        int quarrymen = (int) residents.stream().filter(v -> CitizenRoles.get(v).orElse(null) == Profession.QUARRYMAN).count();
+        if (!citizens.quarryNeeded(village.id(), places, adults, quarrymen)) return "";
+        var opened = QuarryWork.open(level, village, citizens.constructions().openAreas(village.center().dimension()));
+        if (opened.isEmpty()) return "нужен ещё один карьер: место не найдено";
+        var pit = opened.get();
+        citizens.updateWorkplaces(village.id(), places.withQuarry(pit), adults);
+        ModConstants.LOGGER.info("[AUL Colonies] Village {} opened quarry {} at {} {}", village.id().value(), places.quarries().size() + 1,
+                pit.x(), pit.z());
+        return "новый карьер " + (places.quarries().size() + 1) + ": " + pit.x() + " " + pit.z();
     }
 
     /** Пересчитываем место перед выбором стройки: после работы кладовщика склад уже может быть не нужен. */
