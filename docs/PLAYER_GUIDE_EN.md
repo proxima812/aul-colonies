@@ -143,12 +143,12 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Shepherd | shears sheep for wool orders | shears; without them it does not shear |
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
-| Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner | a pickaxe capable of mining iron ore and torches |
+| Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples from storage |
 | Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
 | Unassigned | a villager with no work yet | — |
 
-To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging.
+To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging. Without a banner, an assigned miner digs its own spiral staircase down on flat ground between the village core and its edge.
 
 A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 
