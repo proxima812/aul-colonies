@@ -18,6 +18,12 @@
   "profession.aul_colonies.settler": "Переселенец",
   "profession.aul_colonies.scout": "Разведчик",
   "profession.aul_colonies.warrior": "Воин",
+  "gear.aul_colonies.leather": "кожа",
+  "gear.aul_colonies.copper": "медь",
+  "gear.aul_colonies.chainmail": "кольчуга",
+  "gear.aul_colonies.iron": "железо",
+  "gear.aul_colonies.diamond": "алмаз",
+  "gear.aul_colonies.netherite": "незерит",
   "office.aul_colonies.mayor": "Мэр",
   "sign.aul_colonies.warehouse": "Склад"
 }

@@ -560,7 +560,9 @@ public final class CitizenController {
         }
         if (role.isEmpty()) return;
         var profession = role.get();
-        Component label = label(profession, villager.getCustomName(), villager.getTags().contains(VillageGovernance.MAYOR_TAG));
+        // M4: у бойца в строке роли — уровень брони («[Воин · железо]»).
+        var gear = CitizenCombat.style(profession).isPresent() ? CombatGear.label(villager).orElse(null) : null;
+        Component label = label(profession, villager.getCustomName(), villager.getTags().contains(VillageGovernance.MAYOR_TAG), gear);
         if (display == null) {
             if (!villager.getPassengers().isEmpty()) return;
             display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);
@@ -576,7 +578,13 @@ public final class CitizenController {
 
     /** Текст тега с должностью: под ролью строка «[Мэр]» (G1), если житель — мэр поселения. */
     public static Component label(Profession profession, Component customName, boolean mayor) {
-        var base = label(profession, customName);
+        return label(profession, customName, mayor, null);
+    }
+
+    /** Текст тега с должностью и уровнем снаряжения бойца (M4) в строке роли; {@code gear == null} — без уровня. */
+    public static Component label(Profession profession, Component customName, boolean mayor, Component gear) {
+        Component role = gear == null ? roleLabel(profession) : roleLabel(profession, gear);
+        Component base = customName == null ? role : Component.empty().append(customName.copy()).append("\n").append(role);
         if (!mayor) return base;
         Component office = Component.literal("[").append(Component.translatableWithFallback("office.aul_colonies.mayor", "Mayor")).append("]")
                 .withStyle(style -> style.withColor(0xFFFF55));
@@ -593,6 +601,14 @@ public final class CitizenController {
     public static Component roleLabel(Profession profession) {
         return Component.literal("[")
                 .append(Component.translatableWithFallback(profession.translationKey(), profession.englishName()))
+                .append("]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(profession.color())));
+    }
+
+    /** Роль с уровнем снаряжения бойца (M4): «[Воин · железо]». */
+    public static Component roleLabel(Profession profession, Component gear) {
+        return Component.literal("[")
+                .append(Component.translatableWithFallback(profession.translationKey(), profession.englishName()))
+                .append(" · ").append(gear)
                 .append("]").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(profession.color())));
     }
 

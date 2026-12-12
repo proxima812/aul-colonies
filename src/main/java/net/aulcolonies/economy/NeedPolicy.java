@@ -115,6 +115,14 @@ public final class NeedPolicy {
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /** Норма снаряжения войск (M4): меч или кусок брони, {@code need:combat/<предмет>}, приоритет категории стройки. */
+    public static Request combat(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Combat gear norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "combat/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма запаса факелов для освещения: {@code count} штук, приоритет категории стройки. */
     public static Request lighting(long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");

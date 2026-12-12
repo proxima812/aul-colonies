@@ -159,7 +159,7 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Quarryman | digs the quarry: stone, sand, gravel, clay, dirt (for road holes) | a pickaxe; without one it does not dig |
 | Shepherd | shears sheep for wool orders | shears; without them it does not shear |
 | Guard | places torches in dark spots of the territory and builds iron golems | torches and iron in the warehouse |
-| Warrior | patrols the village by day and fights hostile mobs on the territory (zombies, skeletons, spiders, pillagers) with a sword; when wounded retreats to the bell and eats | a sword in the warehouse; food for healing |
+| Warrior | patrols the village by day and fights hostile mobs on the territory (zombies, skeletons, spiders, pillagers) with a sword; when wounded retreats to the bell and eats | a sword and armour in the warehouse (the crafter makes them from warehouse materials); food for healing |
 | Merchant | carries surplus to a neighbouring village with emeralds (within 160 blocks, in loaded terrain) and brings emeralds back | — |
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples or healing potions from storage |
@@ -175,6 +175,8 @@ A village with 8 or more adults builds a stable on its own. The herder claims an
 A “Field” banner by water lets farmers start new farmland with a hoe and seeds. Completed sawmills provide additional jobs for lumberjacks. By default, children in an active village grow up in about 10 minutes at 20 TPS.
 
 **Warriors.** To get a warrior, put a sword in a warehouse chest: the village keeps one warrior per 8 adults (at least one) and two more during a raid, but no more than it has swords and no more than the `citizens.warriorsPerVillage` quota (2 by default). The warrior takes the best sword, fights only hostile mobs on the territory and never players, villagers, golems or animals. The sword wears out; healing needs food in the warehouse. The sword is not shown in hand — it stays in the villager's inventory.
+
+**Warrior gear.** While the village has fewer warriors than it wants, it orders a sword from the crafter on its own, and armour for its warriors at the best tier the warehouse has material for: diamonds, iron (ingots or raw — the smelter smelts it), copper or leather. A warrior wears the best armour (leather → copper → chainmail → iron → diamond → netherite), and the tier shows in the tag: "[Warrior · iron]", or "[Warrior · iron 3/4]" for an incomplete set. Armour protects and wears out as it does for a player; when a warrior dies it drops in full. By day a warrior takes removed armour and a worse sword back to the warehouse, takes better gear from it, and repairs a worn piece with material from the warehouse (leather, an ingot, a diamond). The village does not make chainmail or netherite — put finished pieces in a warehouse chest and a warrior will take them. Armour is not shown on the villager — only the tier in the tag.
 
 A homeless villager, or a surplus villager from an overcrowded village, moves on their own to a place with free beds and food.
 
