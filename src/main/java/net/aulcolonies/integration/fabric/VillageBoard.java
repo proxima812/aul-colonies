@@ -120,9 +120,16 @@ public final class VillageBoard {
         if (mayor.isPresent()) {
             var reasons = mayor.get().decision().reasons();
             var acting = PlayerText.citizen(viewer, citizenName(level, mayor.get().mayor()));
-            var term = mayor.get().term();
+            // Свежее состояние выборов: день присутствия мэра-игрока (G10) обновляется чаще, чем решение дня.
+            var term = VillageElections.read(level, village).or(() -> mayor.get().term());
             var player = term.flatMap(VillageElections.Data::mayor);
-            if (player.isPresent()) {
+            long absent = term.map(data -> VillageElections.acting(level.getServer(), data, level.getGameTime() / VillageGovernance.DAY_TICKS)).orElse(0L);
+            if (player.isPresent() && absent > 0) {
+                // G10: мэра-игрока нет дольше 3 дней — NPC-заместитель действует как и. о.
+                lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + player.get().name() + (ru ? " (игрок, нет " + absent + " дн.); и. о. мэра — "
+                        : " (player, away " + absent + " days); acting mayor: ") + acting + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst()))
+                        .withStyle(ChatFormatting.YELLOW));
+            } else if (player.isPresent()) {
                 // Мэр-игрок (G3): за него решает NPC-заместитель.
                 lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + player.get().name() + (ru ? " (игрок); за мэра решает " : " (player); acting: ") + acting
                         + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));

@@ -71,6 +71,8 @@ public final class VillageGovernance {
             }
             var level = CitizenController.level(server, village);
             if (level == null || !VillageDevelopment.territoryLoaded(level, village)) continue;
+            // G10: присутствие мэра-игрока отмечается при каждой проверке, а не раз в день, — вернувшийся мэр сразу снова мэр.
+            VillageElections.presence(level, village);
             var previous = reports.get(village.id());
             if (previous != null && previous.day() == level.getGameTime() / DAY_TICKS) continue;
             try {
@@ -89,8 +91,10 @@ public final class VillageGovernance {
         var tagged = holder(all);
         long today = level.getGameTime() / DAY_TICKS;
         var input = input(level, session, economy, village, all);
+        VillageElections.presence(level, village);
         // G3: в день выборов считаются голоса; победитель-житель (или заместитель при мэре-игроке) получает тег должности.
         // G9: в остальные дни — замер одобрения мэра; низкое одобрение три дня подряд назначает досрочные выборы.
+        // G10: мэра-игрока нет дольше 3 дней — заместитель с тегом должности действует как и. о. с приоритетами игрока.
         var election = VillageElections.advance(level, village, today, all, tagged, survey(economy, village, all, input));
         var mayor = MayorOffice.appoint(village.id().value(), election.preferred(), candidates);
         VillageElections.acting(level, village, tagged, mayor);
