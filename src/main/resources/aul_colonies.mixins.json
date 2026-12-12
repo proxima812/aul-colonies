@@ -2,8 +2,8 @@
   "required": true,
   "package": "net.aulcolonies.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["BlockItemMixin", "ChunkGeneratorMixin", "LevelChunkMixin", "MinecraftServerMixin", "VillagerAccessor", "VillagerBrainMixin",
-    "VillagerGoalPackagesMixin", "VillagerPanicTriggerMixin"],
+  "mixins": ["BlockItemMixin", "ChunkGeneratorMixin", "LevelChunkMixin", "MinecraftServerMixin", "ServerExplosionMixin", "VillagerAccessor",
+    "VillagerBrainMixin", "VillagerGoalPackagesMixin", "VillagerPanicTriggerMixin"],
   "client": ["client.LanguageManagerMixin", "client.TextDisplayAccessor"],
   "injectors": {"defaultRequire": 1}
 }

@@ -8,8 +8,13 @@ import java.util.Optional;
 /** Валидированный снимок настроек одной серверной сессии. */
 public record AulConfig(int schemaVersion, General general, Villages villages,
                         Citizens citizens, Feature economy, Feature construction, WorldGeneration worldGeneration,
-                        Simulation simulation) {
+                        Simulation simulation, Protection protection) {
     public static final int SCHEMA_VERSION = 1;
+
+    public AulConfig(int schemaVersion, General general, Villages villages, Citizens citizens,
+                     Feature economy, Feature construction, WorldGeneration worldGeneration, Simulation simulation) {
+        this(schemaVersion, general, villages, citizens, economy, construction, worldGeneration, simulation, Protection.defaults());
+    }
 
     public AulConfig(int schemaVersion, General general, Villages villages, Citizens citizens,
                      Feature economy, Feature construction, WorldGeneration worldGeneration) {
@@ -32,11 +37,12 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
         Objects.requireNonNull(construction, "construction");
         Objects.requireNonNull(worldGeneration, "worldGeneration");
         Objects.requireNonNull(simulation, "simulation");
+        Objects.requireNonNull(protection, "protection");
     }
 
     public static AulConfig defaults() {
         return new AulConfig(SCHEMA_VERSION, new General(true, false),
-                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 2, 1, 1, 1, 2, 2),
+                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 2, 1, 1, 1, 2, 1, 2),
                 new Feature(true), new Feature(false), new WorldGeneration(true));
     }
 
@@ -69,15 +75,26 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
      * на доске, но не больше {@code craftersPerVillage}; курьер — только когда правило кормления видит, кого кормить, и еда
      * есть на складе, но не больше {@code couriersPerVillage}; плавильщик — только при заказах печи на доске, но не больше
      * {@code smeltersPerVillage}; каменотёс — по объёму заказов карьера, но не больше числа карьеров (R10) и {@code quarrymenPerVillage}; пастух —
-     * только при заказах шерсти, но не больше {@code shepherdsPerVillage}; воин (M3) — по числу взрослых и рейду, пока на складе
-     * или в руках воинов есть оружие ближнего боя, но не больше {@code warriorsPerVillage}. Квота — верх: действующую квоту ограничивает
+     * только при заказах шерсти, но не больше {@code shepherdsPerVillage}; шахтёр (J3) — при работе у именного знамени или
+     * заказах угля и сырого железа, не больше {@code minersPerVillage} (0 или 1: у поселения одна шахта; 0 запрещает
+     * автоматического шахтёра, и план не заказывает его добычу); воин (M3) — по числу взрослых и рейду, пока на складе или в руках
+     * воинов есть оружие ближнего боя, но не больше {@code warriorsPerVillage}. Квота — верх: действующую квоту ограничивает
      * население ({@code WorkforcePlanner.quota}, R2).
      */
     public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
                            int buildersPerVillage, int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage,
                            int quarrymenPerVillage, int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage,
-                           int childGrowthMultiplier, int warriorsPerVillage) {
+                           int childGrowthMultiplier, int minersPerVillage, int warriorsPerVillage) {
         /** Без явной квоты воинов (M3) их нет: прежние сценарии не получают нового работника. */
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
+                        int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
+                        int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage, int childGrowthMultiplier,
+                        int minersPerVillage) {
+            this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
+                    couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, guardsPerVillage, merchantsPerVillage,
+                    childGrowthMultiplier, minersPerVillage, 0);
+        }
+        /** Без явной квоты шахтёров их нет: так прежние сценарии не получают нового работника (J3). */
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
                         int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
                         int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage, int childGrowthMultiplier) {
@@ -144,11 +161,20 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
             requireRange(shepherdsPerVillage, 0, 4, "shepherdsPerVillage");
             requireRange(guardsPerVillage, 0, 4, "guardsPerVillage");
             requireRange(merchantsPerVillage, 0, 4, "merchantsPerVillage");
+            requireRange(minersPerVillage, 0, 1, "minersPerVillage");
             requireRange(warriorsPerVillage, 0, 8, "warriorsPerVillage");
         }
     }
 
     public record Feature(boolean enabled) {}
+
+    /**
+     * Защита территории ACTIVE-деревень (M1): при {@code explosions} взрывы не разрушают блоки территории,
+     * не ломают рамки, картины и стойки и не ранят жителей на ней.
+     */
+    public record Protection(boolean explosions) {
+        public static Protection defaults() { return new Protection(true); }
+    }
     public record WorldGeneration(boolean glassWarehouses) {}
 
     /**

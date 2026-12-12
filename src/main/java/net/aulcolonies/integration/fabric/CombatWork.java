@@ -155,9 +155,8 @@ final class CombatWork implements CitizenJob {
         if (stage != Stage.RETREAT) {
             stage = Stage.RETREAT;
             retreatSince = now;
-            var bell = BellPost.find(level, village);
             var center = village.center();
-            rally = bell != null ? bell : new BlockPos(center.x(), center.y(), center.z());
+            rally = BellPost.find(level, village).orElseGet(() -> new BlockPos(center.x(), center.y(), center.z()));
         }
         // У колокола или после долгого пути (колокол недостижим) житель лечится там, где стоит.
         boolean arrived = CitizenJob.close(villager, rally, 3) || now - retreatSince > WalkProgress.TIMEOUT;

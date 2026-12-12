@@ -71,6 +71,7 @@ public final class ConfigLoader {
         JsonObject construction = section(root, "construction");
         JsonObject worldGeneration = section(root, "worldGeneration");
         JsonObject simulation = section(root, "simulation");
+        JsonObject protection = section(root, "protection");
         return new AulConfig(AulConfig.SCHEMA_VERSION,
                 new AulConfig.General(bool(general, "enabled", defaults.general().enabled()),
                         bool(general, "debugLogging", defaults.general().debugLogging())),
@@ -93,6 +94,7 @@ public final class ConfigLoader {
                         integer(citizens, "guardsPerVillage", 0, 4, defaults.citizens().guardsPerVillage()),
                         integer(citizens, "merchantsPerVillage", 0, 4, defaults.citizens().merchantsPerVillage()),
                         integer(citizens, "childGrowthMultiplier", 1, 16, defaults.citizens().childGrowthMultiplier()),
+                        integer(citizens, "minersPerVillage", 0, 1, defaults.citizens().minersPerVillage()),
                         integer(citizens, "warriorsPerVillage", 0, 8, defaults.citizens().warriorsPerVillage())),
                 new AulConfig.Feature(bool(economy, "enabled", defaults.economy().enabled())),
                 new AulConfig.Feature(bool(construction, "enabled", defaults.construction().enabled())),
@@ -103,7 +105,8 @@ public final class ConfigLoader {
                         integer(simulation, "tickingRadiusChunks", 0, 4, defaults.simulation().tickingRadiusChunks()),
                         integer(simulation, "maxLoadedChunks", 1, 4096, defaults.simulation().maxLoadedChunks()),
                         rotation(simulation, defaults.simulation().rotationIntervalTicks()),
-                        bool(simulation, "preventEmptyServerPause", defaults.simulation().preventEmptyServerPause(), false)));
+                        bool(simulation, "preventEmptyServerPause", defaults.simulation().preventEmptyServerPause(), false)),
+                new AulConfig.Protection(bool(protection, "explosions", defaults.protection().explosions())));
     }
 
     /** {@code activation} главнее прежнего {@code keepActiveVillagesLoaded}; неверное значение выключает удержание. */

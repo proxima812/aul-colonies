@@ -207,9 +207,10 @@ public final class GlassWarehouseGameTest {
         helper.assertTrue(count == sticks, "Generation/replay must not add or erase inventory contents");
         helper.assertTrue(level.getBlockState(piece.worldPosition(3, 1, 0)).isAir()
                 && level.getBlockState(piece.worldPosition(3, 2, 0)).isAir(), "Entrance must be open");
-        for (int x = 0; x < 7; x++) for (int z = 0; z < 7; z++) {
-            helper.assertTrue(level.getBlockState(piece.worldPosition(x, 0, z)).equals(piece.palette().floor()), "Floor must match palette");
-            helper.assertTrue(level.getBlockState(piece.worldPosition(x, 4, z)).is(Blocks.GLASS), "Roof must be glass");
+        for (int x = 0; x < 7; x++) for (int z = 0; z < 7; z++) for (int y = 0; y <= piece.top(); y++) {
+            var expected = piece.expectedState(x, y, z);
+            if (expected.is(Blocks.CHEST) || expected.is(Blocks.LANTERN)) continue;
+            helper.assertTrue(level.getBlockState(piece.worldPosition(x, y, z)).is(expected.getBlock()), "Shell must match style at " + x + "," + y + "," + z);
         }
         var lantern = piece.worldPosition(3, 3, 3);
         helper.assertTrue(level.getBlockState(lantern).is(Blocks.LANTERN)

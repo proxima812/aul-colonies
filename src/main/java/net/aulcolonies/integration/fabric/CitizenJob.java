@@ -43,10 +43,11 @@ interface CitizenJob {
             case HEALER -> Optional.of(new HealerWork(sites));
             case HERDER -> Optional.of(new HerderWork(sites));
             case KEEPER -> Optional.of(new KeeperWork());
-            case MINER -> Optional.of(new MinerWork(sites));
+            case MINER -> Optional.of(new MinerWork(sites, orders));
             case GUARD -> Optional.of(new GuardWork(sites));
             case MERCHANT -> Optional.of(new MerchantWork(sites));
             case SETTLER -> Optional.of(new SettlerWork(sites));
+            case SCOUT -> Optional.of(new ScoutWork(sites));
             case WARRIOR -> CitizenCombat.style(profession).map(style -> new CombatWork(sites, style));
             default -> Optional.empty();
         };
