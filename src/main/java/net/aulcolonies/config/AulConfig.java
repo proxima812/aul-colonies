@@ -36,7 +36,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
 
     public static AulConfig defaults() {
         return new AulConfig(SCHEMA_VERSION, new General(true, false),
-                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 2, 1, 1, 1),
+                new Villages(true, 100, 200), new Citizens(true, 20, 4, 4, 2, 2, 2, 1, 2, 1, 1, 1, 2, 2),
                 new Feature(true), new Feature(false), new WorldGeneration(true));
     }
 
@@ -69,13 +69,22 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
      * на доске, но не больше {@code craftersPerVillage}; курьер — только когда правило кормления видит, кого кормить, и еда
      * есть на складе, но не больше {@code couriersPerVillage}; плавильщик — только при заказах печи на доске, но не больше
      * {@code smeltersPerVillage}; каменотёс — по объёму заказов карьера, но не больше числа карьеров (R10) и {@code quarrymenPerVillage}; пастух —
-     * только при заказах шерсти, но не больше {@code shepherdsPerVillage}. Квота — верх: действующую квоту ограничивает
+     * только при заказах шерсти, но не больше {@code shepherdsPerVillage}; воин (M3) — по числу взрослых и рейду, пока на складе
+     * или в руках воинов есть оружие ближнего боя, но не больше {@code warriorsPerVillage}. Квота — верх: действующую квоту ограничивает
      * население ({@code WorkforcePlanner.quota}, R2).
      */
     public record Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage,
                            int buildersPerVillage, int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage,
                            int quarrymenPerVillage, int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage,
-                           int childGrowthMultiplier) {
+                           int childGrowthMultiplier, int warriorsPerVillage) {
+        /** Без явной квоты воинов (M3) их нет: прежние сценарии не получают нового работника. */
+        public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
+                        int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
+                        int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage, int childGrowthMultiplier) {
+            this(aiEnabled, maxUpdatesPerTick, lumberjacksPerVillage, farmersPerVillage, buildersPerVillage, craftersPerVillage,
+                    couriersPerVillage, smeltersPerVillage, quarrymenPerVillage, shepherdsPerVillage, guardsPerVillage, merchantsPerVillage,
+                    childGrowthMultiplier, 0);
+        }
         public Citizens(boolean aiEnabled, int maxUpdatesPerTick, int lumberjacksPerVillage, int farmersPerVillage, int buildersPerVillage,
                         int craftersPerVillage, int couriersPerVillage, int smeltersPerVillage, int quarrymenPerVillage,
                         int shepherdsPerVillage, int guardsPerVillage, int merchantsPerVillage) {
@@ -135,6 +144,7 @@ public record AulConfig(int schemaVersion, General general, Villages villages,
             requireRange(shepherdsPerVillage, 0, 4, "shepherdsPerVillage");
             requireRange(guardsPerVillage, 0, 4, "guardsPerVillage");
             requireRange(merchantsPerVillage, 0, 4, "merchantsPerVillage");
+            requireRange(warriorsPerVillage, 0, 8, "warriorsPerVillage");
         }
     }
 

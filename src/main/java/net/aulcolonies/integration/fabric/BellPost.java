@@ -43,6 +43,15 @@ final class BellPost {
         return true;
     }
 
+    /** Колокол у центра (точка сбора, к которой отступают воины M3); {@code null} — колокола нет или чанк центра не загружен. */
+    static BlockPos find(ServerLevel level, Village village) {
+        var center = village.center();
+        if (level.getChunkSource().getChunkNow(center.x() >> 4, center.z() >> 4) == null) return null;
+        var origin = new BlockPos(center.x(), center.y(), center.z());
+        return level.getPoiManager().findClosest(type -> type.is(PoiTypes.MEETING), origin, REACH, PoiManager.Occupancy.ANY)
+                .filter(pos -> near(center.x(), center.y(), center.z(), pos)).orElse(null);
+    }
+
     private static boolean near(int x, int y, int z, BlockPos pos) {
         return Math.abs(pos.getX() - x) <= REACH && Math.abs(pos.getZ() - z) <= REACH && Math.abs(pos.getY() - y) <= 16;
     }

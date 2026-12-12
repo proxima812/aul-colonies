@@ -47,6 +47,7 @@ interface CitizenJob {
             case GUARD -> Optional.of(new GuardWork(sites));
             case MERCHANT -> Optional.of(new MerchantWork(sites));
             case SETTLER -> Optional.of(new SettlerWork(sites));
+            case WARRIOR -> CitizenCombat.style(profession).map(style -> new CombatWork(sites, style));
             default -> Optional.empty();
         };
     }

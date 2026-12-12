@@ -1,0 +1,372 @@
+package net.aulcolonies.integration.fabric;
+
+import net.aulcolonies.citizen.CitizenRoles;
+import net.aulcolonies.citizen.Profession;
+import net.aulcolonies.economy.NeedPolicy;
+import net.aulcolonies.economy.ReservationLedger;
+import net.aulcolonies.economy.TaskReservations;
+import net.aulcolonies.village.Village;
+import net.aulcolonies.warehouse.WarehouseJournal;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Работа боевой роли (M3) — стратегический слой боя, общий для всех боевых ролей; способ боя задаёт {@link CombatStyle}.
+ * Работа выбирает цель и кладёт её в память мозга {@code ATTACK_TARGET}, а подход и удары каждый тик мозга ведёт
+ * {@link CombatBehavior}: работы жителей обновляются по бюджету ({@code citizens.maxUpdatesPerTick}) и для боя слишком
+ * редки.
+ *
+ * <p>Порядок решений за обновление:
+ * <ol>
+ *   <li>Без оружия — днём за лучшим доступным оружием роли на склад (резерв {@code task:combat:<UUID>}); его нет —
+ *   ожидание. Безоружный житель не дерётся и паникует, как обычный.</li>
+ *   <li>Здоровье ниже {@link #RETREAT_HEALTH} — отступление к колоколу у центра (или к центру без колокола) и лечение
+ *   настоящей едой: из инвентаря, а если её нет — со склада. Бой возобновляется с {@link #RECOVERED_HEALTH}.</li>
+ *   <li>Цель — раз в {@link #SCAN_TICKS} тиков: тот, кто ранил жителя, если он враг ({@link CitizenCombat#enemy}), иначе
+ *   ближайший видимый враг в {@link #SEARCH_RADIUS} блоках внутри территории. Спящий житель просыпается, только если враг
+ *   ближе {@link #WAKE_RADIUS}. Цель, ушедшая дальше {@link #LEASH} блоков за край территории, бросается.</li>
+ *   <li>Без цели днём — обход территории: случайная точка в пределах территории раз в {@link #PATROL_TICKS} тиков.</li>
+ * </ol>
+ */
+final class CombatWork implements CitizenJob {
+    static final String OWNER_PREFIX = "task:combat:";
+    static final int SEARCH_RADIUS = 16;
+    static final int WAKE_RADIUS = 8;
+    static final int LEASH = 8;
+    static final float RETREAT_HEALTH = 0.4f;
+    static final float RECOVERED_HEALTH = 0.9f;
+    /** Еды за одну поездку на склад при лечении. */
+    static final int FOOD_BATCH = 4;
+    /** Еда для лечения, лучшая первой; лечит на свою питательность. */
+    static final List<Item> FOOD = List.of(Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.COOKED_MUTTON, Items.COOKED_SALMON,
+            Items.BAKED_POTATO, Items.COOKED_CHICKEN, Items.COOKED_RABBIT, Items.COOKED_COD, Items.BREAD, Items.APPLE, Items.CARROT);
+    private static final int SCAN_TICKS = 20;
+    private static final int PATROL_TICKS = 300;
+    private static final int EAT_TICKS = 40;
+    private static final int VERTICAL = 6;
+    private static final int RETRY_TICKS = 200;
+    private static final int UNREACHABLE_RETRY = 1200;
+    private static final String NO_PLACEHOLDER = "";
+
+    private enum Stage { PATROL, FIGHT, FETCH, RETREAT }
+
+    private record SupplyTask(ReservationLedger ledger, String owner) implements WarehouseWithdrawal.Task {
+        @Override public String placeholder(String itemId) { return NO_PLACEHOLDER; }
+    }
+
+    private final ConstructionSites sites;
+    private final CombatStyle style;
+    private Stage stage = Stage.PATROL;
+    private Stage afterFetch = Stage.PATROL;
+    private String reason = "";
+    private long nextScan;
+    private long nextPatrol;
+    private long nextBite;
+    private long retryAt;
+    private long retreatSince;
+    private BlockPos post;
+    private BlockPos rally;
+    private SupplyTask task;
+    private TreeMap<String, Long> wants = new TreeMap<>();
+    private final Map<BlockPos, Long> blacklist = new HashMap<>();
+    private final WarehouseWithdrawal withdrawal = new WarehouseWithdrawal();
+
+    CombatWork(ConstructionSites sites, CombatStyle style) {
+        this.sites = sites;
+        this.style = style;
+    }
+
+    @Override
+    public void tick(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses) {
+        var economy = sites.economy();
+        if (economy == null) {
+            reason = "экономика сессии не подключена";
+            return;
+        }
+        var ledger = economy.ledger(village.id());
+        if (task == null || task.ledger() != ledger) task = new SupplyTask(ledger, OWNER_PREFIX + villager.getUUID());
+        long now = level.getGameTime();
+        blacklist.values().removeIf(until -> until < now);
+        if (villager.isTrading()) {
+            CitizenCombat.disengage(villager);
+            reason = "торгует";
+            return;
+        }
+        if (stage == Stage.FETCH) {
+            fetch(level, villager, village, warehouses, now);
+            return;
+        }
+        if (!style.armed(villager)) {
+            CitizenCombat.disengage(villager);
+            stage = Stage.PATROL;
+            arm(level, villager, village, warehouses, now);
+            return;
+        }
+        if (stage == Stage.RETREAT || villager.getHealth() < villager.getMaxHealth() * RETREAT_HEALTH) {
+            retreat(level, villager, village, warehouses, now);
+            return;
+        }
+        if (fight(level, villager, village, now)) return;
+        patrol(level, villager, village, now);
+    }
+
+    /** Днём — на склад за лучшим доступным оружием роли. */
+    private void arm(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
+        if (now < retryAt || CitizenJob.offDuty(level, villager)) return;
+        if (!warehouses.writable()) {
+            reason = "журнал складов в защитном режиме";
+            retryAt = now + RETRY_TICKS;
+            return;
+        }
+        if (startFetch(level, villager, village, warehouses, style.gearIds(), 1, NeedPolicy.CONSTRUCTION_PRIORITY, Stage.PATROL)) {
+            reason = "";
+            return;
+        }
+        reason = "нет оружия на складе";
+        retryAt = now + RETRY_TICKS;
+    }
+
+    /** Отступление к колоколу и лечение едой; бой возобновляется, когда здоровье восстановлено. */
+    private void retreat(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
+        CitizenCombat.disengage(villager);
+        if (villager.getHealth() >= villager.getMaxHealth() * RECOVERED_HEALTH) {
+            stage = Stage.PATROL;
+            rally = null;
+            reason = "";
+            return;
+        }
+        if (stage != Stage.RETREAT) {
+            stage = Stage.RETREAT;
+            retreatSince = now;
+            var bell = BellPost.find(level, village);
+            var center = village.center();
+            rally = bell != null ? bell : new BlockPos(center.x(), center.y(), center.z());
+        }
+        // У колокола или после долгого пути (колокол недостижим) житель лечится там, где стоит.
+        boolean arrived = CitizenJob.close(villager, rally, 3) || now - retreatSince > WalkProgress.TIMEOUT;
+        if (!arrived) {
+            if (!villager.isSleeping()) CitizenJob.walk(villager, rally, 2);
+            reason = "отступает к колоколу";
+            return;
+        }
+        var food = food(villager);
+        if (food.isEmpty()) {
+            if (now >= retryAt && warehouses.writable() && !villager.isSleeping()
+                    && startFetch(level, villager, village, warehouses, ids(FOOD), FOOD_BATCH, NeedPolicy.FOOD_PRIORITY, Stage.RETREAT)) {
+                reason = "";
+                return;
+            }
+            if (now >= retryAt) retryAt = now + RETRY_TICKS;
+            reason = "нет еды для лечения на складе";
+            return;
+        }
+        if (now < nextBite) return;
+        nextBite = now + EAT_TICKS;
+        var properties = food.get(DataComponents.FOOD);
+        food.shrink(1);
+        villager.getInventory().setChanged();
+        if (properties != null) villager.heal(properties.nutrition());
+        level.playSound(null, villager.getX(), villager.getY(), villager.getZ(), SoundEvents.GENERIC_EAT.value(), SoundSource.NEUTRAL, 1.0f, 1.0f);
+        reason = "лечится";
+    }
+
+    /** Цель боя: держит текущую или раз в {@link #SCAN_TICKS} ищет новую; {@code true} — житель в бою. */
+    private boolean fight(ServerLevel level, Villager villager, Village village, long now) {
+        var target = CitizenCombat.target(villager).orElse(null);
+        if (target != null && !within(village, target, LEASH)) {
+            CitizenCombat.disengage(villager);
+            target = null;
+        }
+        if (target == null && now >= nextScan) {
+            nextScan = now + SCAN_TICKS;
+            target = find(level, villager, village);
+            if (target != null) {
+                if (villager.isSleeping()) villager.stopSleeping();
+                CitizenCombat.engage(villager, target);
+                post = null;
+            }
+        }
+        if (target == null) return false;
+        stage = Stage.FIGHT;
+        reason = "";
+        return true;
+    }
+
+    private static LivingEntity find(ServerLevel level, Villager villager, Village village) {
+        var hurtBy = villager.getBrain().getMemory(MemoryModuleType.HURT_BY_ENTITY).orElse(null);
+        if (hurtBy != null && CitizenCombat.enemy(hurtBy) && within(village, hurtBy, 0)) return hurtBy;
+        int radius = villager.isSleeping() ? WAKE_RADIUS : SEARCH_RADIUS;
+        LivingEntity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (var enemy : level.getEntitiesOfClass(LivingEntity.class, villager.getBoundingBox().inflate(radius, VERTICAL, radius),
+                entity -> CitizenCombat.enemy(entity) && within(village, entity, 0))) {
+            double distance = villager.distanceToSqr(enemy);
+            if (distance >= bestDistance || !villager.hasLineOfSight(enemy)) continue;
+            best = enemy;
+            bestDistance = distance;
+        }
+        return best;
+    }
+
+    /** Обход территории днём; ночью житель спит по ванильному распорядку. */
+    private void patrol(ServerLevel level, Villager villager, Village village, long now) {
+        stage = Stage.PATROL;
+        if (CitizenJob.offDuty(level, villager)) {
+            post = null;
+            return;
+        }
+        if (now >= nextPatrol) {
+            nextPatrol = now + PATROL_TICKS;
+            post = patrolPoint(level, villager, village);
+        }
+        if (post == null) return;
+        if (CitizenJob.close(villager, post, 2)) {
+            post = null;
+            return;
+        }
+        CitizenJob.walk(villager, post, 1);
+    }
+
+    private static BlockPos patrolPoint(ServerLevel level, Villager villager, Village village) {
+        var random = villager.getRandom();
+        var center = village.center();
+        int range = Math.max(4, village.radius() * 4 / 5);
+        for (int attempt = 0; attempt < 4; attempt++) {
+            double angle = random.nextDouble() * Math.PI * 2;
+            double distance = Math.sqrt(random.nextDouble()) * range;
+            int x = center.x() + (int) Math.round(Math.cos(angle) * distance);
+            int z = center.z() + (int) Math.round(Math.sin(angle) * distance);
+            var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (chunk == null) continue;
+            return new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z);
+        }
+        return null;
+    }
+
+    /** Поход на склад за первым из {@code ids}, свободный остаток которого больше нуля. */
+    private boolean startFetch(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, List<String> ids,
+                               long count, int priority, Stage after) {
+        var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
+        for (var id : ids) {
+            long free = stock.getOrDefault(id, 0L) - TaskReservations.reservedByOthers(task.ledger(), task.owner(), NO_PLACEHOLDER, id);
+            if (free <= 0) continue;
+            wants = new TreeMap<>(Map.of(id, Math.min(count, free)));
+            TaskReservations.sync(task.ledger(), task.owner(), priority, wants, stock, item -> NO_PLACEHOLDER);
+            if (withdrawal.start(level, villager, village, warehouses, task, wants, blacklist.keySet())) {
+                stage = Stage.FETCH;
+                afterFetch = after;
+                return true;
+            }
+            task.ledger().releaseOwner(task.owner());
+        }
+        return false;
+    }
+
+    private void fetch(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
+        var chest = withdrawal.target();
+        switch (withdrawal.tick(level, villager, village, warehouses, task, wants)) {
+            case WALKING -> reason = "";
+            case TOOK, NOTHING -> {
+                if (chest != null && !carries(villager, wants.keySet())) blacklist.put(chest, now + RETRY_TICKS);
+                endFetch();
+            }
+            case FAILED -> {
+                if (chest != null) blacklist.put(chest, now + UNREACHABLE_RETRY);
+                endFetch();
+            }
+        }
+    }
+
+    private void endFetch() {
+        task.ledger().releaseOwner(task.owner());
+        withdrawal.clear();
+        stage = afterFetch;
+        afterFetch = Stage.PATROL;
+    }
+
+    private static boolean carries(Villager villager, java.util.Set<String> ids) {
+        var inventory = villager.getInventory();
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            if (!stack.isEmpty() && ids.contains(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())) return true;
+        }
+        return false;
+    }
+
+    private static ItemStack food(Villager villager) {
+        var inventory = villager.getInventory();
+        for (var item : FOOD) {
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                var stack = inventory.getItem(slot);
+                if (stack.is(item)) return stack;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private static List<String> ids(List<Item> items) {
+        return items.stream().map(item -> BuiltInRegistries.ITEM.getKey(item).toString()).toList();
+    }
+
+    /** Сущность внутри территории или не дальше {@code extra} блоков за её краем. */
+    private static boolean within(Village village, LivingEntity entity, int extra) {
+        long dx = (long) village.center().x() - entity.getBlockX();
+        long dz = (long) village.center().z() - entity.getBlockZ();
+        long radius = (long) village.radius() + extra;
+        return dx * dx + dz * dz <= radius * radius;
+    }
+
+    /**
+     * Оружие роли {@code role} у поселения: на складе ({@code stock} по ID) и по одному у каждого вооружённого жителя этой
+     * роли. Верх спроса на роль ({@link net.aulcolonies.citizen.WorkforcePlanner#warriors}): оружие в руках воина тоже
+     * считается, иначе спрос пропадал бы, как только воин его взял.
+     */
+    static long weapons(Profession role, Map<String, Long> stock, List<Villager> residents) {
+        var style = CitizenCombat.style(role).orElse(null);
+        if (style == null) return 0;
+        long count = 0;
+        for (var id : style.gearIds()) count += stock.getOrDefault(id, 0L);
+        for (var villager : residents) {
+            if (CitizenRoles.get(villager).orElse(null) == role && style.armed(villager)) count++;
+        }
+        return count;
+    }
+
+    /** Житель больше не этой роли: цель и резерв снимаются; оружие и еду сдаст общий шаг смены роли. */
+    @Override
+    public void release(Villager villager) {
+        CitizenJob.super.release(villager);
+        CitizenCombat.disengage(villager);
+        withdrawal.clear();
+        if (task != null) task.ledger().releaseOwner(task.owner());
+        stage = Stage.PATROL;
+        post = null;
+        rally = null;
+    }
+
+    @Override
+    public String stage() {
+        var text = new StringBuilder(stage.name().toLowerCase(Locale.ROOT));
+        if (stage == Stage.FETCH && withdrawal.target() != null) text.append(' ').append(withdrawal.target().toShortString());
+        if (stage == Stage.PATROL && post != null) text.append(' ').append(post.toShortString());
+        if (!reason.isEmpty()) text.append(" (").append(reason).append(')');
+        return text.toString();
+    }
+}

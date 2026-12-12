@@ -22,7 +22,9 @@ public enum Profession {
     GUARD(0xAA0000, "Guard"),
     MERCHANT(0xFFD700, "Merchant"),
     /** Переселенец (P11): временная закреплённая роль основателя дочерней деревни. */
-    SETTLER(0xC08040, "Settler");
+    SETTLER(0xC08040, "Settler"),
+    /** Воин (M3): бой ближнего боя на территории; основа боевых ролей (лучник, маг, всадник). */
+    WARRIOR(0xC0C0C0, "Warrior");
 
     private final int color;
     private final String englishName;
