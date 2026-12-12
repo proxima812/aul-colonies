@@ -120,6 +120,8 @@ public final class RoadPlanner {
          */
         public BitSet pits() { return (BitSet) pits.clone(); }
 
+        public boolean bridge(Cell cell) { return columns.get(key(cell.x(), cell.z())).bridge(); }
+
         public int explored() { return explored; }
 
         /** Незагруженных колонн встречено: причина, если путь не найден. */
@@ -134,7 +136,7 @@ public final class RoadPlanner {
                 long key = key(node.x(), node.z());
                 if (!closed.add(key) || best.getOrDefault(key, Integer.MAX_VALUE) < node.g()) continue;
                 explored++;
-                if (goal(node.x(), node.z())) {
+                if (!columns.get(key).bridge() && goal(node.x(), node.z())) {
                     path = trace(key);
                     markPits();
                     status = Status.FOUND;
@@ -159,7 +161,7 @@ public final class RoadPlanner {
                 int x = request.fromX() + (int) Math.round(Math.cos(base + offset) * radius);
                 int z = request.fromZ() + (int) Math.round(Math.sin(base + offset) * radius);
                 long key = key(x, z);
-                if (!seen.add(key) || column(x, z) == null || !open(x, z)) continue;
+                if (!seen.add(key) || column(x, z) == null || columns.get(key).bridge() || !open(x, z)) continue;
                 int h = heuristic(x, z);
                 best.put(key, 0);
                 open.add(new Node(x, z, 0, h));
@@ -180,7 +182,7 @@ public final class RoadPlanner {
             Long before = parent.get(key(from.x(), from.z()));
             boolean pit = before != null && !columns.get(key(from.x(), from.z())).road()
                     && ground == columns.get(before).ground() - 1 && column.ground() == ground + 1;
-            int g = from.g() + (column.road() ? STREET : STEP) + climb * CLIMB + (pit ? PIT : 0);
+            int g = from.g() + (column.bridge() ? 3 * STEP : column.road() ? STREET : STEP) + climb * CLIMB + (pit ? PIT : 0);
             if (g >= best.getOrDefault(key, Integer.MAX_VALUE)) return;
             best.put(key, g);
             parent.put(key, key(from.x(), from.z()));

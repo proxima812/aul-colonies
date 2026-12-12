@@ -79,7 +79,8 @@ public final class VillageRoads {
     public enum State { SEARCHING, BUILDING, NO_PATH }
 
     /** Что делать с клеткой пути: ничего, превратить верхний блок в тропу или сначала засыпать яму землёй. */
-    enum Work { NONE, PATH, FILL }
+    static final String STONE = "minecraft:cobblestone";
+    enum Work { NONE, PATH, FILL, BRIDGE, PAVE, BLOCKED }
 
     /** Снимок для сводки у колокола и плана развития; {@code repair} — проверка готовой дороги, а не новая. */
     public record Status(VillageId target, State state, int percent, String reason, boolean repair) {}
@@ -90,6 +91,9 @@ public final class VillageRoads {
         final VillageId target;
         final ResourceKey<Level> dimension;
         RoadPlanner.Search search;
+        RoadPlanner.Request crossing;
+        boolean paving;
+        final BitSet bridges = new BitSet();
         List<Cell> path = List.of();
         /** Клетки пути, которые яма глубиной в блок: их Y — дно, тропа ложится на засыпанный блок над ним. */
         BitSet pits = new BitSet();
@@ -199,6 +203,8 @@ public final class VillageRoads {
             var kept = finished.remove(pair);
             var road = kept != null ? kept : new Road(village.id(), targetId, level.dimension());
             road.repair = true;
+            road.paving = VillageEconomy.stockById(WarehouseStock.read(level, village, session.warehouses()))
+                    .getOrDefault(STONE, 0L) >= 64;
             road.cursor = 0;
             road.retryAt = 0;
             road.reason = "";
@@ -261,8 +267,9 @@ public final class VillageRoads {
         int half = Math.max(Math.abs(from.x() - to.x()), Math.abs(from.z() - to.z())) / 2 + Math.max(village.radius(), target.radius())
                 + settings.margin();
         var survey = VillagePlots.survey(level, midX, midZ, half, session.warehouses());
-        road.search = RoadPlanner.start(new RoadPlanner.Request(from.x(), from.z(), village.radius(), to.x(), to.z(), target.radius(),
-                survey.forbidden(), settings), terrain(level));
+        road.crossing = new RoadPlanner.Request(from.x(), from.z(), village.radius(), to.x(), to.z(), target.radius(),
+                survey.forbidden(), settings);
+        road.search = RoadPlanner.start(road.crossing, terrain(level, false));
         road.reason = "";
     }
 
@@ -270,14 +277,24 @@ public final class VillageRoads {
      * Колонны {@link VillagePlots#terrain}; пашня, блоки с данными и блоки выше полного (забор, стена) передаются планировщику
      * как жидкость — для него это только «нельзя».
      */
-    private static PlotPlanner.Terrain terrain(ServerLevel level) {
+    private static PlotPlanner.Terrain terrain(ServerLevel level, boolean bridges) {
         var base = VillagePlots.terrain(level);
         return new PlotPlanner.Terrain() {
             @Override public PlotPlanner.Column column(int x, int z) {
                 var column = base.column(x, z);
-                if (column == null || column.liquid()) return column;
+                if (column == null) return null;
+                if (column.liquid()) {
+                    if (!bridges) return column;
+                    var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                    if (chunk == null) return null;
+                    int y = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+                    var water = new BlockPos(x, y, z);
+                    if (!level.getBlockState(water).is(Blocks.WATER) || ProtectedBlocks.isProtected(level, water.above())) return column;
+                    return new PlotPlanner.Column(y + 1, false, true, true);
+                }
                 var pos = new BlockPos(x, column.ground(), z);
                 var state = level.getBlockState(pos);
+                if (state.is(Blocks.COBBLESTONE)) return new PlotPlanner.Column(column.ground(), false, true);
                 if (state.is(Blocks.FARMLAND) || state.hasBlockEntity() || state.getCollisionShape(level, pos).max(Direction.Axis.Y) > 1.0) {
                     return new PlotPlanner.Column(column.ground(), true, false);
                 }
@@ -298,6 +315,12 @@ public final class VillageRoads {
                 case RUNNING -> {}
                 case FOUND -> found(level, road);
                 case NO_PATH, EXHAUSTED -> {
+                    // Сначала ищем сухой обход. Вторая попытка с тем же бюджетом допускает настил над водой.
+                    if (road.crossing != null) {
+                        road.search = RoadPlanner.start(road.crossing, terrain(level, true));
+                        road.crossing = null;
+                        return;
+                    }
                     long now = level.getGameTime();
                     if (road.repair) {
                         // Путь для проверки готовой дороги не найден: она не ломается, срок сдвигается.
@@ -323,6 +346,14 @@ public final class VillageRoads {
     private void found(ServerLevel level, Road road) {
         road.path = road.search.path();
         road.pits = road.search.pits();
+        road.bridges.clear();
+        for (int i = 0; i < road.path.size(); i++) {
+            var pos = road.pos(i);
+            if (road.search.bridge(road.path.get(i)) || (i > 0 && i + 1 < road.path.size() && level.isLoaded(pos)
+                    && level.getBlockState(pos).is(Blocks.COBBLESTONE) && level.getBlockState(pos.below()).is(Blocks.WATER)))
+                road.bridges.set(i);
+        }
+        road.crossing = null;
         road.search = null;
         road.replanning = false;
         road.cursor = 0;
@@ -408,9 +439,17 @@ public final class VillageRoads {
         var pos = road.pos(index);
         boolean pit = road.pits.get(index);
         var surface = pit ? pos.above() : pos;
+        if (road.bridges.get(index) && !level.getBlockState(surface).is(Blocks.COBBLESTONE)) {
+            if (!level.getBlockState(surface).isAir() || !level.getBlockState(surface.below()).is(Blocks.WATER)
+                    || !level.getBlockState(surface.above()).isAir() || !level.getBlockState(surface.above(2)).isAir()
+                    || ProtectedBlocks.isProtected(level, surface) || Zone.blocksWork(road.zones, surface.getX(), surface.getZ(), surface.getX(), surface.getZ()))
+                return Work.BLOCKED;
+            return Work.BRIDGE;
+        }
         if (ProtectedBlocks.isProtected(level, surface) || (pit && ProtectedBlocks.isProtected(level, pos))
                 || Zone.blocksWork(road.zones, surface.getX(), surface.getZ(), surface.getX(), surface.getZ())) return Work.NONE;
         var state = level.getBlockState(surface);
+        if (road.paving && state.is(Blocks.DIRT_PATH) && level.getBlockState(surface.above()).isAir()) return Work.PAVE;
         if (FLATTENABLE.contains(state.getBlock())) return replaceable(level.getBlockState(surface.above())) ? Work.PATH : Work.NONE;
         if (!pit || !replaceable(state) || !replaceable(level.getBlockState(surface.above()))) return Work.NONE;
         var bottom = level.getBlockState(pos);
@@ -443,7 +482,17 @@ public final class VillageRoads {
         return road.pits.get(index) ? index - 1 : index;
     }
 
-    /** Сколько ям пути ещё надо засыпать (загруженных, от курсора): столько земли просит план запросов. */
+    /** Загруженные пролёты, для которых ещё нужен булыжник. */
+    int bridgesLeft(ServerLevel level, VillageId village) {
+        var road = road(village);
+        if (road == null) return 0;
+        int count = 0;
+        for (int i = road.bridges.nextSetBit(road.cursor); i >= 0; i = road.bridges.nextSetBit(i + 1)) {
+            if (level.isLoaded(road.pos(i)) && work(level, road, i) == Work.BRIDGE) count++;
+        }
+        return count;
+    }
+
     int fillsLeft(ServerLevel level, VillageId village) {
         var road = roads.get(village);
         if (road == null || !road.ready()) return 0;

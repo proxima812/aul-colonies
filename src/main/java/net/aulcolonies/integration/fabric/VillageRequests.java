@@ -299,6 +299,14 @@ public final class VillageRequests {
         var result = new ArrayList<Request>();
         // Земля для ям дороги: по одной на яму, что ещё надо засыпать, минус земля в руках строителей. Её даёт каменотёс из
         // карьера (ProducerCatalog) или игрок; пока земли нет, строитель ждёт у ямы.
+        int bridges = roads.bridgesLeft(level, village.id());
+        if (bridges > 0) {
+            long carried = CitizenController.residents(level, village).stream()
+                    .filter(villager -> CitizenRoles.get(villager).orElse(null) == Profession.BUILDER)
+                    .mapToLong(v -> RoadWork.count(v, net.minecraft.world.item.Items.COBBLESTONE)).sum();
+            long need = Math.min(bridges, VillageRoads.DIRT_BATCH) - carried;
+            if (need > 0) result.add(NeedPolicy.roadFill(VillageRoads.STONE, need, priorities));
+        }
         int fills = roads.fillsLeft(level, village.id());
         if (fills > 0) {
             long carried = CitizenController.residents(level, village).stream()

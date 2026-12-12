@@ -27,7 +27,8 @@ public final class PlotPlanner {
      * Колонна мира: Y верхнего непрозрачного для движения блока (без листвы и заменяемых растений), признак жидкости над ним
      * и признак материала улицы на поверхности (тропа, настил).
      */
-    public record Column(int ground, boolean liquid, boolean road) {
+    public record Column(int ground, boolean liquid, boolean road, boolean bridge) {
+        public Column(int ground, boolean liquid, boolean road) { this(ground, liquid, road, false); }
         public Column(int ground, boolean liquid) { this(ground, liquid, false); }
     }
 

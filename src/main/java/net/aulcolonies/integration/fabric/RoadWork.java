@@ -63,6 +63,7 @@ final class RoadWork {
     private boolean hauling;
     /** На пути есть ямы: строитель оставляет у себя землю при сдаче груза. */
     private boolean pits;
+    private boolean stone;
     private int target = -1;
     private int timer;
     private long retryAt;
@@ -72,6 +73,7 @@ final class RoadWork {
     }
 
     /** Сколько земли строитель оставляет себе при сдаче груза: пока на пути есть ямы — партию, иначе ничего. */
+    int keptStone() { return stone ? VillageRoads.DIRT_BATCH : 0; }
     int keptDirt() { return pits ? VillageRoads.DIRT_BATCH : 0; }
 
     /** Один тик дороги; {@code true} — житель занят дорогой (идёт, работает или несёт лопату или землю). */
@@ -89,7 +91,6 @@ final class RoadWork {
             if (soil.tick(level, villager, village, warehouses, soilTask, soilWants) == WarehouseWithdrawal.Result.WALKING) return true;
             hauling = false;
             releaseSoil();
-            if (dirt(villager) == 0) return pause(villager, road, now, NO_DIRT);
         }
         if (now < retryAt) return false;
         if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) return pause(villager, road, now, "mob_griefing=false: строитель не меняет блоки");
@@ -118,23 +119,43 @@ final class RoadWork {
         if (!level.isLoaded(cell) || !level.isLoaded(cell.above())) return pause(villager, road, now, "дорога идёт через незагруженную местность");
         active = true;
         var work = roads.work(level, road, index);
-        if (work == VillageRoads.Work.FILL && dirt(villager) == 0) {
+        if (work == VillageRoads.Work.NONE) return true;
+        if (work == VillageRoads.Work.BLOCKED) {
+            roads.replan(road, "место моста занято");
+            return false;
+        }
+        stone = work == VillageRoads.Work.BRIDGE || work == VillageRoads.Work.PAVE;
+        if ((stone && count(villager, Items.COBBLESTONE) == 0) || (work == VillageRoads.Work.FILL && dirt(villager) == 0)) {
             if (startSoil(level, villager, village, warehouses)) {
                 hauling = true;
                 road.reason = "";
                 return true;
             }
-            return pause(villager, road, now, NO_DIRT);
+            if (work == VillageRoads.Work.PAVE) {
+                road.paving = false;
+                return true;
+            }
+            return pause(villager, road, now, stone ? "нет булыжника для моста" : NO_DIRT);
         }
         var surface = roads.surface(road, index);
         // Яму засыпают с соседней клетки: строитель, оказавшийся в самом блоке засыпки, сначала выходит.
         var feet = villager.blockPosition();
-        boolean inside = work == VillageRoads.Work.FILL && (feet.equals(surface) || feet.equals(surface.above()));
-        int stand = roads.standIndex(road, index);
-        if (inside || !CitizenJob.close(villager, road.pos(stand).above(), REACH)) return approach(level, villager, road, stand, now);
+        boolean inside = (work == VillageRoads.Work.FILL || stone) && (feet.equals(surface) || feet.equals(surface.above()));
+        int stand = stone ? (index > 0 ? index - 1 : Math.min(1, road.path.size() - 1)) : roads.standIndex(road, index);
+        if (inside || !CitizenJob.close(villager, surface.above(), REACH)) return approach(level, villager, road, stand, now);
         CitizenJob.look(villager, cell);
         if (timer > 0) { timer--; return true; }
         timer = ACTION_TICKS;
+        if (stone) {
+            if (!level.getEntitiesOfClass(LivingEntity.class, new AABB(surface)).isEmpty()) return true;
+            var block = Blocks.COBBLESTONE.defaultBlockState();
+            if (level.setBlockAndUpdate(surface, block)) {
+                take(villager, Items.COBBLESTONE);
+                level.gameEvent(GameEvent.BLOCK_PLACE, surface, GameEvent.Context.of(villager, block));
+                road.reason = "";
+            }
+            return true;
+        }
         if (work == VillageRoads.Work.FILL) return fill(level, villager, surface, tool);
         var above = surface.above();
         if (!level.getBlockState(above).isAir()) {
@@ -154,7 +175,7 @@ final class RoadWork {
         if (!level.getBlockState(surface).isAir()) { clear(level, villager, surface, tool); return true; }
         if (!level.getBlockState(surface.above()).isAir()) { clear(level, villager, surface.above(), tool); return true; }
         if (!level.getEntitiesOfClass(LivingEntity.class, new AABB(surface)).isEmpty()) return true;
-        if (!takeDirt(villager)) return true;
+        if (!take(villager, Items.DIRT)) return true;
         var dirt = Blocks.DIRT.defaultBlockState();
         level.setBlockAndUpdate(surface, dirt);
         level.gameEvent(GameEvent.BLOCK_CHANGE, surface, GameEvent.Context.of(villager, dirt));
@@ -192,13 +213,14 @@ final class RoadWork {
         var ledger = economy.ledger(village.id());
         soilTask = new SoilTask(ledger, OWNER_PREFIX + villager.getUUID());
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, village, warehouses));
-        long free = stock.getOrDefault(VillageRoads.DIRT, 0L)
-                - TaskReservations.reservedByOthers(ledger, soilTask.owner(), "", VillageRoads.DIRT);
+        var item = stone ? VillageRoads.STONE : VillageRoads.DIRT;
+        long free = stock.getOrDefault(item, 0L)
+                - TaskReservations.reservedByOthers(ledger, soilTask.owner(), "", item);
         if (free <= 0) {
             releaseSoil();
             return false;
         }
-        soilWants = new TreeMap<>(Map.of(VillageRoads.DIRT, Math.min(free, VillageRoads.DIRT_BATCH - dirt(villager))));
+        soilWants = new TreeMap<>(Map.of(item, Math.min(free, VillageRoads.DIRT_BATCH)));
         TaskReservations.sync(ledger, soilTask.owner(), NeedPolicy.CONSTRUCTION_PRIORITY, soilWants, stock, ignored -> "");
         if (soil.start(level, villager, village, warehouses, soilTask, soilWants, blacklist.keySet())) return true;
         releaseSoil();
@@ -212,21 +234,23 @@ final class RoadWork {
         soilWants = new TreeMap<>();
     }
 
-    static int dirt(Villager villager) {
+    static int dirt(Villager villager) { return count(villager, Items.DIRT); }
+
+    static int count(Villager villager, net.minecraft.world.item.Item item) {
         var inventory = villager.getInventory();
         int count = 0;
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             var stack = inventory.getItem(slot);
-            if (stack.is(Items.DIRT)) count += stack.getCount();
+            if (stack.is(item)) count += stack.getCount();
         }
         return count;
     }
 
-    private static boolean takeDirt(Villager villager) {
+    private static boolean take(Villager villager, net.minecraft.world.item.Item item) {
         var inventory = villager.getInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             var stack = inventory.getItem(slot);
-            if (!stack.is(Items.DIRT)) continue;
+            if (!stack.is(item)) continue;
             stack.shrink(1);
             inventory.setChanged();
             return true;
@@ -291,6 +315,7 @@ final class RoadWork {
 
     /** Строитель уходит на стройку или теряет роль: резервы лопаты и земли снимаются, взятое остаётся у него. */
     void stop(Villager villager) {
+        stone = false;
         if (fetching) shovel.release();
         fetching = false;
         if (hauling) releaseSoil();

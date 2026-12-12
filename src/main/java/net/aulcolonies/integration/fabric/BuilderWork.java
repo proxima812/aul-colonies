@@ -73,7 +73,8 @@ final class BuilderWork implements CitizenJob {
         // Колокол для центра остаётся у строителя; земля для ям дороги — тоже, пока нет стройки (со стройкой решает карта keep).
         this.delivery = new WarehouseDelivery(stack -> isCargo(stack) && !bell.keeping(stack),
                 stack -> keep.getOrDefault(BuildSite.itemId(stack.getItem()), 0)
-                        + (site == null && stack.is(Items.DIRT) ? roadDirt() : 0));
+                        + (site == null && stack.is(Items.DIRT) ? roadDirt() : 0)
+                        + (site == null && stack.is(Items.COBBLESTONE) ? road.keptStone() : 0));
     }
 
     @Override
