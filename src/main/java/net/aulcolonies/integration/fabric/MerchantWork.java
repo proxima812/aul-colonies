@@ -23,7 +23,8 @@ import java.util.TreeMap;
  * Торговец (P9): везёт излишек своей деревни в соседнюю, которой он нужен ({@link VillageTrade}), сдаёт его в её склад,
  * берёт там оплату изумрудами и приносит их на свой склад. Все предметы физически проходят через инвентарь торговца:
  * забор под резервом {@code task:trade:<UUID>} в журнале нужного поселения, путь пешком отрезками по загруженной
- * местности. Если путь не удаётся за игровой день, торговец возвращается и сдаёт груз дома.
+ * местности. Если путь не удаётся за игровой день, торговец возвращается и сдаёт груз дома. Перевозка по заказу раиса (G15)
+ * идёт тем же путём, но без оплаты: сданное засчитывается в заказ недели раиса ({@link VillageStates#delivered}).
  */
 final class MerchantWork implements CitizenJob {
     static final String OWNER_PREFIX = "task:trade:";
@@ -44,6 +45,9 @@ final class MerchantWork implements CitizenJob {
     private long retryAt;
     private long startedAt;
     private VillageTrade.Deal deal;
+    /** Своя деревня текущей сделки и сколько товара было в руках перед сдачей — для учёта перевозки раиса (G15). */
+    private net.aulcolonies.village.VillageId home;
+    private int loaded;
     private TradeTask task;
     /** Оплата сделки: изумруды покупателя, зарезервированные ещё до похода за товаром. */
     private TradeTask payment;
@@ -95,13 +99,10 @@ final class MerchantWork implements CitizenJob {
         if (found.isEmpty()) { waitFor(now, "нет сделок с соседями"); return; }
         deal = found.get();
         startedAt = now;
-        // Оплату резервируем сразу у покупателя: товар не уйдёт, если изумрудов у соседей уже нет.
-        payment = new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
-        var buyerStock = VillageEconomy.stockById(WarehouseStock.read(level, deal.buyer(), warehouses));
-        var unpaid = TaskReservations.sync(payment.ledger(), payment.owner(), NeedPolicy.CONSTRUCTION_PRIORITY,
-                new TreeMap<>(Map.of(MarketPlan.EMERALD, (long) deal.price())), buyerStock, item -> "");
-        if (!unpaid.isEmpty()) {
-            payment.ledger().releaseOwner(payment.owner());
+        home = village.id();
+        payment = null;
+        // G15: перевозка по заказу раиса — внутри государства и без оплаты.
+        if (!deal.transport() && !reservePayment(level, villager, warehouses, economy)) {
             deal = null;
             waitFor(now, "у соседей нет свободных изумрудов");
             return;
@@ -119,6 +120,18 @@ final class MerchantWork implements CitizenJob {
         stage = Stage.FETCH;
     }
 
+    /** Оплату резервируем сразу у покупателя: товар не уйдёт, если изумрудов у соседей уже нет. */
+    private boolean reservePayment(ServerLevel level, Villager villager, WarehouseJournal warehouses, VillageEconomy economy) {
+        payment = new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
+        var buyerStock = VillageEconomy.stockById(WarehouseStock.read(level, deal.buyer(), warehouses));
+        var unpaid = TaskReservations.sync(payment.ledger(), payment.owner(), NeedPolicy.CONSTRUCTION_PRIORITY,
+                new TreeMap<>(Map.of(MarketPlan.EMERALD, (long) deal.price())), buyerStock, item -> "");
+        if (unpaid.isEmpty()) return true;
+        payment.ledger().releaseOwner(payment.owner());
+        payment = null;
+        return false;
+    }
+
     private void fetch(ServerLevel level, Villager villager, Village village, WarehouseJournal warehouses, long now) {
         var chest = withdrawal.target();
         switch (withdrawal.tick(level, villager, village, warehouses, task, wants)) {
@@ -126,7 +139,8 @@ final class MerchantWork implements CitizenJob {
             case TOOK, NOTHING -> {
                 task.ledger().releaseOwner(task.owner());
                 withdrawal.clear();
-                if (carried(villager, deal.item()) == 0) { deal = null; waitFor(now, "товар забрали раньше"); return; }
+                loaded = carried(villager, deal.item());
+                if (loaded == 0) { deal = null; waitFor(now, "товар забрали раньше"); return; }
                 stage = Stage.TRAVEL;
             }
             case FAILED -> {
@@ -180,6 +194,12 @@ final class MerchantWork implements CitizenJob {
     /** Товар сдан: оплата — изумруды из склада покупателя под резервом в его журнале. */
     private void startCollect(ServerLevel level, Villager villager, WarehouseJournal warehouses, VillageEconomy economy, long now) {
         stage = Stage.RETURN;
+        if (deal.transport()) {
+            // G15: перевозка раиса без оплаты — сданное засчитывается в заказ недели раиса.
+            int given = Math.max(0, loaded - carried(villager, deal.item()));
+            if (home != null) VillageStates.delivered(level.getServer(), home, deal.buyer().id(), deal.item(), given);
+            return;
+        }
         task = payment != null ? payment : new TradeTask(economy.ledger(deal.buyer().id()), OWNER_PREFIX + villager.getUUID());
         wants = new TreeMap<>(Map.of(MarketPlan.EMERALD, (long) deal.price()));
         var stock = VillageEconomy.stockById(WarehouseStock.read(level, deal.buyer(), warehouses));
@@ -263,7 +283,8 @@ final class MerchantWork implements CitizenJob {
     @Override
     public String stage() {
         var text = new StringBuilder(stage.name().toLowerCase(java.util.Locale.ROOT));
-        if (deal != null) text.append(' ').append(deal.item()).append(" ×").append(deal.count()).append(" → ").append(deal.buyer().id().value());
+        if (deal != null) text.append(' ').append(deal.item()).append(" ×").append(deal.count()).append(" → ").append(deal.buyer().id().value())
+                .append(deal.transport() ? " (перевозка раиса)" : "");
         if (!reason.isEmpty()) text.append(" (").append(reason).append(')');
         return text.toString();
     }
