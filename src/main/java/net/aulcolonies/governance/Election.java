@@ -38,6 +38,19 @@ public final class Election {
     public static final int REPUTATION_WEIGHT = 10;
     /** Размах поправки голоса жителя: от −VOTE_SWING до +VOTE_SWING. */
     public static final int VOTE_SWING = 250;
+    /**
+     * Мэр-игрок, которого не было на сервере больше стольких игровых дней, уступает действия NPC-заместителю — и. о. (G10).
+     */
+    public static final int ABSENCE_DAYS = 3;
+
+    /**
+     * Сколько полных игровых дней мэра-игрока нет: {@code today - seen}, где {@code seen} — последний день, когда он был на
+     * сервере; не меньше нуля.
+     */
+    public static long absentDays(long seen, long today) { return Math.max(0, today - seen); }
+
+    /** Мэр-игрок отсутствует дольше {@link #ABSENCE_DAYS} дней: за него действует и. о. (G10). */
+    public static boolean absent(long seen, long today) { return absentDays(seen, today) > ABSENCE_DAYS; }
 
     /** Игрок, который может быть кандидатом: имя для вывода и репутация у деревни. */
     public record Player(UUID id, String name, int reputation) {
