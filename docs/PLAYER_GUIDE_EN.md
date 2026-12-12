@@ -23,6 +23,7 @@ The summary shows:
 - the current construction with progress or the reason it is paused;
 - the road to a neighbouring village with its progress (or "repair" while a finished road is re-checked), and roads already finished;
 - the mayor and its main decision;
+- scouting: how many chunks around the scout has surveyed and the best site for a new settlement;
 - up to five items the village needs from you;
 - your reputation with this village.
 
@@ -146,6 +147,7 @@ The village assigns roles according to its needs; a player cannot pick a role. T
 | Miner | digs a horizontal tunnel up to 24 blocks long in the direction named on a banner, or its own spiral staircase down to y 16 with a branching gallery at the bottom | a pickaxe capable of mining iron ore and torches |
 | Healer | helps injured adult villagers | golden apples from storage |
 | Herder | breeds cows, chickens and pigs and collects regular eggs | manual assignment by an operator, wheat, wheat seeds or carrots |
+| Scout | walks the surroundings up to 224 blocks from the centre and records forest, sand, stone, water and flat ground; the best sites for a new settlement appear in the bell summary | a village of 6 or more villagers; walks only where the terrain is already loaded |
 | Unassigned | a villager with no work yet | — |
 
 To start a tunnel, place a banner named “Mine East”, “Mine West”, “Mine North” or “Mine South” at foot level in front of a wall. Choose a clear route. A miner can remove player structures made from natural stone. Remove the banner to stop digging. Without a banner, an assigned miner digs its own spiral staircase down on flat ground between the village core and its edge, then a gallery with side branches at the bottom, lit with torches from storage. A branch stops before water or lava.
@@ -169,6 +171,7 @@ A village is run by a mayor: the mayor adjusts the village priorities (food, hou
 - **If the player mayor is away.** If the elected player has not been on the server for more than 3 in-game days, the resident deputy becomes the acting mayor: it decides for the village, and the priorities the player set stay in force. The bell summary and `/aul village mayor` show the acting mayor and how many days the mayor has been away. When the player comes back to the server, they govern the village again (`/aul mayor`), and players on the territory get a message. Presence is noted while the village territory is loaded or when the mayor uses `/aul mayor`.
 - Players on the village territory get the election result in chat; the bell summary shows when the election is (including an early one) and whether voting is open.
 - **Cities and districts.** In a settlement with 30 or more adults every district has its own election, mayor and deputy under the same rules. The district's villagers (by their bed) and village members standing in the district vote: `/aul vote` and `/aul candidate` apply to the district you stand in. A player has one vote and one candidacy per city — voting in another district withdraws the earlier vote. Approval and recall are measured over the district's villagers. Priorities and members are still shared by the city: the mayor of the bell district manages them (for another district's mayor `/aul mayor` replies that they are a district mayor). When districts are redrawn (the city grew or shrank), elections of the districts without the bell start over.
+- **City council of mayors.** When there are enough beds and the city can start a new building — a small warehouse, a workshop with furnaces or a sawmill — the district mayors choose it by majority. Each mayor votes by character: the steward for the workshop, the builder for the sawmill, the cautious one for the warehouse, the trader for whatever comes first in the plan. A tie is decided by the mayor of the bell district. The votes and the outcome are shown (in Russian) by `/aul village plan` and `/aul mayor plan`. A player mayor's NPC deputy votes for them. A village has no council: buildings follow the plan order as before.
 
 ## 11. Roads
 
@@ -196,7 +199,17 @@ Mobs and fire do not damage a loaded village's territory either: endermen neithe
 - Players trample farmland and set blocks on fire as usual; lava may ignite an adjacent block, but the fire does not spread further.
 - A server administrator can turn this protection off with the `protection.mobGriefing` setting.
 
-## 13. Commands
+## 13. Town hall
+
+The town hall is the largest public building of a village: a 13×7 hall with a stone plinth, a log frame, light walls, a tall spruce roof and a pediment over the door. Inside are an aisle to the lectern, benches along the walls and torches.
+
+- The village orders the town hall itself when it has a mayor and at least 10 adult villagers, there are enough beds and nothing more urgent is waiting (repair, warehouse, workshop, sawmill, road). One town hall per village, built as close to the centre as possible.
+- **Villagers cannot make a lectern** (a bookshelf needs leather and paper). Until there is a free lectern in the warehouse, the town hall does not start: the village asks you for one lectern through the warehouse market, and the development plan (`/aul mayor plan` for a player mayor, `/aul village plan` for admins) says the town hall needs a lectern. The other materials (logs, planks, cobblestone, glass panes, torches) the village gathers and makes itself; the wood species follows its stock.
+- Once built, the town hall replaces the bell as the mayor's residence (admins see it in `/aul village mayor`). The meeting place is the hall in front of the lectern.
+- The town hall has no bell. If you hang one yourself, it belongs to this village and does not create a new one.
+- The plan book on the lectern and villager meetings in the town hall are not implemented yet.
+
+## 14. Commands
 
 For players:
 - `/aul help` — command list;
