@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ModConstants;
+import net.aulcolonies.governance.Approval;
 import net.aulcolonies.governance.Election;
 import net.aulcolonies.governance.MayorOffice;
 import net.aulcolonies.governance.Membership;
@@ -33,7 +34,9 @@ import java.util.stream.Stream;
 /**
  * Выборы мэра в игре (G3): срок, расписание, голоса игроков и подсчёт ({@link Election}). Раз в игровой день
  * {@link VillageGovernance} вызывает {@link #advance}: при наступлении дня выборов голоса жителей считаются по правилам
- * {@link Election}, голоса и заявки игроков берутся из хранилища, победитель становится мэром.
+ * {@link Election}, голоса и заявки игроков берутся из хранилища, победитель становится мэром. В остальные дни
+ * записывается одобрение мэра ({@link Approval}, G9); одобрение ниже порога три дня подряд отзывает мэра — досрочные
+ * выборы на следующий день по тем же правилам, голосование игроков открыто в день отзыва.
  *
  * <p><b>Хранение:</b> {@link Data} лежит во вложении Fabric Data Attachment на чанке центра деревни и сохраняется вместе
  * с чанком — без новой схемы сохранений мода, как у {@link ProtectedBlocks}. Выбрано вместо тегов на
@@ -48,13 +51,38 @@ import java.util.stream.Stream;
  * Серверный поток.
  */
 public final class VillageElections {
-    /** Состояние выборов деревни: срок, мэр-игрок, заместитель, заявки и голоса игроков следующих выборов. */
+    /**
+     * Отзыв мэра (G9): в сроке {@code term} одобрение было ниже порога {@link Approval#RECALL_DAYS} дня подряд (последний
+     * замер — {@code state}); досрочные выборы — на следующий день после {@code state.day()}.
+     */
+    public record Recall(int term, Approval.State state) {
+        public long electionDay() { return state.day() + 1; }
+    }
+
+    /**
+     * Состояние выборов деревни: срок, мэр-игрок, заместитель, заявки и голоса игроков следующих выборов, последний замер
+     * одобрения мэра и последний отзыв (G9; в мирах до G9 их нет).
+     */
     public record Data(int term, long startDay, int streak, Optional<Election.Player> mayor, Optional<UUID> deputy,
-                       List<Election.Player> candidates, Map<UUID, UUID> votes) {
+                       List<Election.Player> candidates, Map<UUID, UUID> votes, Optional<Approval.State> approval,
+                       Optional<Recall> recall) {
         static final Codec<Election.Player> PLAYER = RecordCodecBuilder.create(instance -> instance.group(
                 UUIDUtil.CODEC.fieldOf("id").forGetter(Election.Player::id),
                 Codec.STRING.fieldOf("name").forGetter(Election.Player::name),
                 Codec.INT.fieldOf("reputation").forGetter(Election.Player::reputation)).apply(instance, Election.Player::new));
+        static final Codec<Approval.Survey> SURVEY = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.INT.fieldOf("adults").forGetter(Approval.Survey::adults),
+                Codec.INT.fieldOf("housed").forGetter(Approval.Survey::housed),
+                Codec.BOOL.fieldOf("food").forGetter(Approval.Survey::food),
+                Codec.BOOL.fieldOf("queue").forGetter(Approval.Survey::queue)).apply(instance, Approval.Survey::new));
+        static final Codec<Approval.State> APPROVAL = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.LONG.fieldOf("day").forGetter(Approval.State::day),
+                SURVEY.fieldOf("survey").forGetter(Approval.State::survey),
+                Codec.INT.fieldOf("percent").forGetter(Approval.State::percent),
+                Codec.INT.fieldOf("low_days").forGetter(Approval.State::lowDays)).apply(instance, Approval.State::new));
+        static final Codec<Recall> RECALL = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.INT.fieldOf("term").forGetter(Recall::term),
+                APPROVAL.fieldOf("approval").forGetter(Recall::state)).apply(instance, Recall::new));
         static final Codec<Data> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.INT.fieldOf("term").forGetter(Data::term),
                 Codec.LONG.fieldOf("start_day").forGetter(Data::startDay),
@@ -62,19 +90,51 @@ public final class VillageElections {
                 PLAYER.optionalFieldOf("mayor").forGetter(Data::mayor),
                 UUIDUtil.CODEC.optionalFieldOf("deputy").forGetter(Data::deputy),
                 PLAYER.listOf().fieldOf("candidates").forGetter(Data::candidates),
-                Codec.unboundedMap(UUIDUtil.STRING_CODEC, UUIDUtil.CODEC).fieldOf("votes").forGetter(Data::votes)).apply(instance, Data::new));
+                Codec.unboundedMap(UUIDUtil.STRING_CODEC, UUIDUtil.CODEC).fieldOf("votes").forGetter(Data::votes),
+                APPROVAL.optionalFieldOf("approval").forGetter(Data::approval),
+                RECALL.optionalFieldOf("recall").forGetter(Data::recall)).apply(instance, Data::new));
 
         public Data {
             candidates = List.copyOf(candidates);
             votes = Map.copyOf(votes);
         }
 
+        /** Состояние без замера одобрения и отзыва (как в мирах до G9). */
+        public Data(int term, long startDay, int streak, Optional<Election.Player> mayor, Optional<UUID> deputy,
+                    List<Election.Player> candidates, Map<UUID, UUID> votes) {
+            this(term, startDay, streak, mayor, deputy, candidates, votes, Optional.empty(), Optional.empty());
+        }
+
         static Data fresh(long day) {
             return new Data(1, day, 1, Optional.empty(), Optional.empty(), List.of(), Map.of());
         }
 
-        Data withCandidates(List<Election.Player> value) { return new Data(term, startDay, streak, mayor, deputy, value, votes); }
-        Data withVotes(Map<UUID, UUID> value) { return new Data(term, startDay, streak, mayor, deputy, candidates, value); }
+        Data withCandidates(List<Election.Player> value) { return new Data(term, startDay, streak, mayor, deputy, value, votes, approval, recall); }
+        Data withVotes(Map<UUID, UUID> value) { return new Data(term, startDay, streak, mayor, deputy, candidates, value, approval, recall); }
+        Data withOffice(int streakValue, Optional<Election.Player> mayorValue, Optional<UUID> deputyValue) {
+            return new Data(term, startDay, streakValue, mayorValue, deputyValue, candidates, votes, approval, recall);
+        }
+
+        /** Отзыв в текущем сроке: досрочные выборы назначены. */
+        public Optional<Recall> pendingRecall() { return recall.filter(value -> value.term() == term); }
+
+        /** Текущий срок начался досрочными выборами после отзыва прежнего мэра. */
+        public Optional<Recall> recalledBefore() { return recall.filter(value -> value.term() == term - 1); }
+
+        /** Игровой день выборов: обычный ({@link Election#electionDay}) или досрочный после отзыва, если он раньше. */
+        public long electionDay() {
+            long regular = Election.electionDay(startDay);
+            return pendingRecall().map(value -> Math.min(regular, value.electionDay())).orElse(regular);
+        }
+
+        /** Выборы пора проводить: наступил день выборов (или он пропущен, пока территория была не загружена). */
+        public boolean due(long day) { return day >= electionDay(); }
+
+        /** Окно голосования игроков — игровой день перед выборами (при отзыве — день отзыва). */
+        public boolean votingOpen(long day) { return day == electionDay() - 1; }
+
+        /** Через сколько игровых дней откроется окно голосования (0 — открыто или уже пора). */
+        public long daysToVoting(long day) { return Math.max(0, electionDay() - 1 - day); }
     }
 
     /** Результат ежедневной проверки: состояние (пусто, если чанк центра не загружен) и житель, которого стоит оставить мэром. */
@@ -100,7 +160,7 @@ public final class VillageElections {
      * выборов — проводит их. Возвращает состояние и жителя, которого надо оставить мэром (победитель-житель или заместитель
      * при мэре-игроке; иначе — прежний мэр с тегом или заместитель при вакансии).
      */
-    static Outcome advance(ServerLevel level, Village village, long today, List<Villager> all, Optional<UUID> tagged) {
+    static Outcome advance(ServerLevel level, Village village, long today, List<Villager> all, Optional<UUID> tagged, Approval.Survey survey) {
         var chunk = chunk(level, village);
         if (chunk == null) return new Outcome(Optional.empty(), tagged);
         var data = chunk.getAttached(TYPE);
@@ -108,30 +168,62 @@ public final class VillageElections {
             data = Data.fresh(today);
             chunk.setAttached(TYPE, data);
         }
-        if (!Election.due(data.startDay(), today)) return new Outcome(Optional.of(data), tagged.or(data::deputy));
+        if (!data.due(today)) {
+            var next = approve(level, village, data, today, survey);
+            if (!next.equals(data)) chunk.setAttached(TYPE, next);
+            return new Outcome(Optional.of(next), tagged.or(next::deputy));
+        }
+        var early = data.pendingRecall().isPresent();
         var residents = residents(all);
         var incumbent = data.mayor().map(Election.Player::id).or(() -> tagged);
         var ballot = ballot(level, village, data, residents, incumbent);
         int nextTerm = data.term() + 1;
         var result = Election.count(village.id().value(), nextTerm, residents, ballot.contenders(), data.votes());
+        // Новый срок — новый счёт одобрения: сегодняшний замер без дней ниже порога; отзыв остаётся для объяснения.
+        var approval = Optional.of(new Approval.State(today, survey, Approval.percent(survey), 0));
         Data next;
         Optional<UUID> preferred;
         if (result.isEmpty()) {
-            next = new Data(nextTerm, today, data.streak(), data.mayor(), data.deputy(), List.of(), Map.of());
+            next = new Data(nextTerm, today, data.streak(), data.mayor(), data.deputy(), List.of(), Map.of(), approval, data.recall());
             preferred = tagged.or(data::deputy);
         } else {
             var winner = result.get().winner();
             boolean kept = incumbent.filter(winner.candidate()::equals).isPresent();
             var player = winner.player() ? ballot.players().stream().filter(entry -> entry.id().equals(winner.candidate())).findFirst() : Optional.<Election.Player>empty();
             var deputy = result.get().deputy();
-            next = new Data(nextTerm, today, kept ? data.streak() + 1 : 1, player, deputy, List.of(), Map.of());
+            next = new Data(nextTerm, today, kept ? data.streak() + 1 : 1, player, deputy, List.of(), Map.of(), approval, data.recall());
             preferred = player.isPresent() ? deputy : Optional.of(winner.candidate());
-            announce(level, village, result.get(), ballot, nextTerm);
-            ModConstants.LOGGER.info("[AUL Colonies] Village {} election, term {}: {} wins ({} votes), deputy {}", village.id().value(), nextTerm,
-                    winner.candidate(), winner.votes(), deputy.map(UUID::toString).orElse("none"));
+            announce(level, village, result.get(), ballot, nextTerm, early);
+            ModConstants.LOGGER.info("[AUL Colonies] Village {} {}election, term {}: {} wins ({} votes), deputy {}", village.id().value(),
+                    early ? "early " : "", nextTerm, winner.candidate(), winner.votes(), deputy.map(UUID::toString).orElse("none"));
         }
         chunk.setAttached(TYPE, next);
         return new Outcome(Optional.of(next), preferred);
+    }
+
+    /**
+     * Замер одобрения за день (G9). Одобрение ниже порога {@link Approval#RECALL_DAYS} дня подряд отзывает мэра: досрочные
+     * выборы назначаются на завтра, голосование игроков открыто сегодня, отозванный мэр теряет надбавку за стаж. Если
+     * обычные выборы и так завтра, отзыв не нужен.
+     */
+    private static Data approve(ServerLevel level, Village village, Data data, long today, Approval.Survey survey) {
+        var state = Approval.next(data.approval(), today, survey);
+        var next = new Data(data.term(), data.startDay(), data.streak(), data.mayor(), data.deputy(), data.candidates(), data.votes(),
+                Optional.of(state), data.recall());
+        if (data.pendingRecall().isPresent() || !Approval.recall(state) || data.electionDay() <= today + 1) return next;
+        next = new Data(data.term(), data.startDay(), 0, data.mayor(), data.deputy(), data.candidates(), data.votes(), Optional.of(state),
+                Optional.of(new Recall(data.term(), state)));
+        ModConstants.LOGGER.info("[AUL Colonies] Village {}: mayor recalled on day {} (approval {}% for {} days), early election on day {}",
+                village.id().value(), today, state.percent(), state.lowDays(), today + 1);
+        for (var viewer : level.players()) {
+            if (!CitizenController.inside(village, viewer.getBlockX(), viewer.getBlockZ())) continue;
+            viewer.sendSystemMessage(Component.literal(PlayerText.village(viewer, village.id()) + PlayerText.t(viewer,
+                    ": одобрение мэра ниже " + Approval.RECALL_PERCENT + "% " + state.lowDays() + " дня подряд (сейчас " + state.percent()
+                            + "%) — мэр отозван. Досрочные выборы на рассвете, голосование открыто: /aul vote.",
+                    ": mayor approval has been below " + Approval.RECALL_PERCENT + "% for " + state.lowDays() + " days (now " + state.percent()
+                            + "%) — the mayor is recalled. Early election at dawn, voting is open: /aul vote.")).withStyle(ChatFormatting.GOLD));
+        }
+        return next;
     }
 
     /** После назначения: запоминает NPC-заместителя при мэре-игроке и сбрасывает стаж, если NPC-мэра заменили посреди срока. */
@@ -141,13 +233,11 @@ public final class VillageElections {
         if (data == null) return;
         var updated = data;
         if (data.mayor().isPresent()) {
-            if (!npcMayor.equals(data.deputy())) updated = new Data(data.term(), data.startDay(), data.streak(), data.mayor(), npcMayor,
-                    data.candidates(), data.votes());
+            if (!npcMayor.equals(data.deputy())) updated = data.withOffice(data.streak(), data.mayor(), npcMayor);
         } else {
             var deputy = data.deputy().filter(value -> !npcMayor.filter(value::equals).isPresent());
             int streak = previousTagged.isPresent() && !previousTagged.equals(npcMayor) ? 1 : data.streak();
-            if (streak != data.streak() || !deputy.equals(data.deputy())) updated = new Data(data.term(), data.startDay(), streak, data.mayor(),
-                    deputy, data.candidates(), data.votes());
+            if (streak != data.streak() || !deputy.equals(data.deputy())) updated = data.withOffice(streak, data.mayor(), deputy);
         }
         if (!updated.equals(data)) chunk.setAttached(TYPE, updated);
     }
@@ -177,7 +267,7 @@ public final class VillageElections {
         var votes = new HashMap<UUID, UUID>();
         data.votes().forEach((voter, target) -> { if (!voter.equals(player) && !target.equals(player)) votes.put(voter, target); });
         var next = new Data(data.term(), data.startDay(), mayor ? 1 : data.streak(), mayor ? Optional.empty() : data.mayor(), data.deputy(),
-                candidates, votes);
+                candidates, votes, data.approval(), data.recall());
         if (!next.equals(data)) chunk.setAttached(TYPE, next);
         if (mayor) {
             ModConstants.LOGGER.info("[AUL Colonies] Village {}: player mayor {} left, deputy {} acts", village.id().value(), player,
@@ -224,13 +314,14 @@ public final class VillageElections {
         return player ? name : PlayerText.citizen(viewer, name);
     }
 
-    private static void announce(ServerLevel level, Village village, Election.Result result, Ballot ballot, int term) {
+    private static void announce(ServerLevel level, Village village, Election.Result result, Ballot ballot, int term, boolean early) {
         var winner = result.winner();
         var deputy = result.deputy();
         for (var viewer : level.players()) {
             if (!CitizenController.inside(village, viewer.getBlockX(), viewer.getBlockZ())) continue;
             boolean ru = PlayerText.russian(viewer);
-            var text = new StringBuilder(PlayerText.village(viewer, village.id())).append(ru ? ": выборы мэра, срок " : ": mayor election, term ")
+            var text = new StringBuilder(PlayerText.village(viewer, village.id()))
+                    .append(early ? (ru ? ": досрочные выборы мэра, срок " : ": early mayor election, term ") : (ru ? ": выборы мэра, срок " : ": mayor election, term "))
                     .append(term).append(ru ? ". Победил " : ". Winner: ").append(shown(viewer, ballot, winner.candidate()))
                     .append(winner.player() ? (ru ? " (игрок)" : " (player)") : "")
                     .append(" — ").append(winner.votes()).append(ru ? " гол." : " votes");
@@ -320,7 +411,7 @@ public final class VillageElections {
         var list = new ArrayList<>(here.data().candidates());
         list.add(new Election.Player(player.getUUID(), player.getName().getString(), reputation));
         here.chunk().setAttached(TYPE, here.data().withCandidates(list));
-        long days = Election.electionDay(here.data().startDay()) - here.today();
+        long days = here.data().electionDay() - here.today();
         player.sendSystemMessage(Component.literal(PlayerText.village(player, here.village().id()) + PlayerText.t(player,
                 ": вы кандидат на выборах мэра (через " + days + " дн.). Голосование — в последний день срока: /aul vote.",
                 ": you are a candidate in the mayor election (in " + days + " days). Voting opens on the last day of the term: /aul vote."))
@@ -334,7 +425,7 @@ public final class VillageElections {
         if (here == null) return 0;
         var data = here.data();
         var ballot = ballot(here);
-        boolean open = Election.votingOpen(data.startDay(), here.today());
+        boolean open = data.votingOpen(here.today());
         if (name == null || name.isBlank()) {
             list(player, here, ballot, open);
             return 1;
@@ -345,7 +436,7 @@ public final class VillageElections {
             return 0;
         }
         if (!open) {
-            long days = Election.daysToVoting(data.startDay(), here.today());
+            long days = data.daysToVoting(here.today());
             tell(player, ChatFormatting.YELLOW, "Голосование ещё не открыто: оно идёт в последний день срока (через " + days + " дн.).",
                     "Voting is not open yet: it runs on the last day of the term (in " + days + " days).");
             return 0;
@@ -401,9 +492,10 @@ public final class VillageElections {
     private static void list(ServerPlayer player, Here here, Ballot ballot, boolean open) {
         var data = here.data();
         boolean ru = PlayerText.russian(player);
-        long days = Election.electionDay(data.startDay()) - here.today();
+        long days = data.electionDay() - here.today();
         player.sendSystemMessage(Component.literal(PlayerText.village(player, here.village().id()) + (ru ? ": срок мэра " : ": mayor term ") + data.term()
-                + (ru ? ", выборы " : ", election ") + (days <= 0 ? (ru ? "на рассвете" : "at dawn") : (ru ? "через " + days + " дн." : "in " + days + " days"))
+                + (data.pendingRecall().isPresent() ? (ru ? ", мэр отозван — досрочные выборы " : ", the mayor is recalled — early election ")
+                : (ru ? ", выборы " : ", election ")) + (days <= 0 ? (ru ? "на рассвете" : "at dawn") : (ru ? "через " + days + " дн." : "in " + days + " days"))
                 + (open ? (ru ? ". Голосование открыто!" : ". Voting is open!") : (ru ? ". Голосование — в последний день срока."
                 : ". Voting runs on the last day of the term."))).withStyle(open ? ChatFormatting.GOLD : ChatFormatting.YELLOW));
         var mine = data.votes().get(player.getUUID());
