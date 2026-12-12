@@ -1,0 +1,104 @@
+{
+  "format": 1,
+  "description": "AUL Colonies original: town hall 13x8x7 with a pediment over the door, a lectern for the village plan book and a meeting hall",
+  "size": { "x": 13, "y": 8, "z": 7 },
+  "palette": {
+    ".": "minecraft:air",
+    "C": "minecraft:cobblestone",
+    "L": "minecraft:oak_log[axis=y]",
+    "X": "minecraft:oak_log[axis=x]",
+    "Z": "minecraft:oak_log[axis=z]",
+    "F": "minecraft:spruce_planks",
+    "P": "minecraft:oak_planks",
+    "W": "minecraft:birch_planks",
+    "-": "minecraft:glass_pane[east=true,west=true]",
+    "|": "minecraft:glass_pane[north=true,south=true]",
+    "D": "minecraft:oak_door[facing=north,half=lower,hinge=left]",
+    "d": "minecraft:oak_door[facing=north,half=upper,hinge=left]",
+    "R": "minecraft:lectern[facing=south]",
+    "n": "minecraft:spruce_stairs[facing=south,half=bottom]",
+    "s": "minecraft:spruce_stairs[facing=north,half=bottom]",
+    "e": "minecraft:spruce_stairs[facing=east,half=bottom]",
+    "w": "minecraft:spruce_stairs[facing=west,half=bottom]",
+    "h": "minecraft:oak_stairs[facing=west,half=bottom]",
+    "k": "minecraft:oak_stairs[facing=east,half=bottom]",
+    "N": "minecraft:wall_torch[facing=south]",
+    "S": "minecraft:wall_torch[facing=north]",
+    "E": "minecraft:wall_torch[facing=east]",
+    "V": "minecraft:wall_torch[facing=west]"
+  },
+  "layers": [
+    [
+      "LCCCCCCCCCCCL",
+      "CFFFFFPFFFFFC",
+      "CFFFFFPFFFFFC",
+      "CFFFFFPFFFFFC",
+      "CFFFFFPFFFFFC",
+      "CFFFFFPFFFFFC",
+      "LCCCCCCCCCCCL"
+    ],
+    [
+      "LCCCCCCCCCCCL",
+      "C.....R.....C",
+      "Ch.........kC",
+      "Ch.........kC",
+      "Ch.........kC",
+      "C...........C",
+      "LCCCLCDCLCCCL"
+    ],
+    [
+      "LW--WWLWW--WL",
+      "W...........W",
+      "|...........|",
+      "|...........|",
+      "|...........|",
+      "W...........W",
+      "LW--LWdWL--WL"
+    ],
+    [
+      "LW--WWLWW--WL",
+      "WE...N.N...VW",
+      "|...........|",
+      "|...........|",
+      "|...........|",
+      "WE...S.S...VW",
+      "LW--LWWWL--WL"
+    ],
+    [
+      "LXXXXXXXXXXXL",
+      "Z...........Z",
+      "Z...........Z",
+      "Z...........Z",
+      "Z...........Z",
+      "Z...........Z",
+      "LXXXXXXXXXXXL"
+    ],
+    [
+      "nnnnnnnnnnnnn",
+      "W...........W",
+      "W...........W",
+      "|...........|",
+      "W...........W",
+      "W...e...w...W",
+      "sssseW-Wwssss"
+    ],
+    [
+      ".............",
+      "nnnnnnnnnnnnn",
+      "WFFFFFFFFFFFW",
+      "|FFFFFFFFFFF|",
+      "WFFFFFFFFFFFW",
+      "ssssseWwsssss",
+      ".....eWw....."
+    ],
+    [
+      ".............",
+      ".............",
+      "nnnnnnnnnnnnn",
+      "FFFFFFFFFFFFF",
+      "ssssssFssssss",
+      "......F......",
+      "......F......"
+    ]
+  ]
+}
