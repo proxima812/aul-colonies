@@ -14,6 +14,20 @@
   "profession.aul_colonies.miner": "Miner",
   "profession.aul_colonies.guard": "Guard",
   "profession.aul_colonies.merchant": "Merchant",
+  "profession.aul_colonies.alchemist": "Alchemist",
   "profession.aul_colonies.settler": "Settler",
-  "office.aul_colonies.mayor": "Mayor"
+  "profession.aul_colonies.scout": "Scout",
+  "profession.aul_colonies.warrior": "Warrior",
+  "profession.aul_colonies.archer": "Archer",
+  "profession.aul_colonies.mage": "Mage",
+  "gear.aul_colonies.leather": "leather",
+  "gear.aul_colonies.copper": "copper",
+  "gear.aul_colonies.chainmail": "chainmail",
+  "gear.aul_colonies.iron": "iron",
+  "gear.aul_colonies.diamond": "diamond",
+  "gear.aul_colonies.netherite": "netherite",
+  "office.aul_colonies.mayor": "Mayor",
+  "office.aul_colonies.rais": "Rais",
+  "faction.aul_colonies.name": "%2$s",
+  "sign.aul_colonies.warehouse": "Warehouse"
 }

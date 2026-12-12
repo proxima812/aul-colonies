@@ -9,6 +9,7 @@ import net.aulcolonies.core.ServerSession;
 import net.aulcolonies.economy.EconomyStatistics;
 import net.aulcolonies.economy.ItemSpec;
 import net.aulcolonies.economy.WorkOrder;
+import net.aulcolonies.governance.Admission;
 import net.aulcolonies.governance.Membership;
 import net.aulcolonies.village.Reputation;
 import net.aulcolonies.village.Village;
@@ -34,6 +35,8 @@ import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -53,9 +56,14 @@ import java.util.function.Supplier;
  * <p><b>Заказ.</b> Член берёт с доски поселения ({@code WorkOrderBoard}) верхний заказ, не захваченный другим членом
  * (не больше стопки), и сдаёт предметы командой у склада своей деревни: предметы переносятся из инвентаря в сундук склада,
  * сданное пишется в суточную статистику под источником {@link #STATISTICS_SOURCE} — так же, как сдача жителя. Принимается
- * не больше остатка заявки и текущей нужды заказа на доске, поэтому одну нужду нельзя закрыть дважды. Выполненный заказ даёт
- * {@link Reputation#ORDER_DONE} репутации. Заявка освобождается при выходе, отказе, исчезновении заказа с доски и без сдачи
+ * не больше остатка заявки и текущей нужды заказа на доске, поэтому одну нужду нельзя закрыть дважды. Сдача даёт репутацию
+ * соразмерно стоимости ({@link Reputation#contribution}, G8), выполненный заказ — ещё {@link Reputation#ORDER_DONE}. Заявка освобождается при выходе, отказе, исчезновении заказа с доски и без сдачи
  * дольше {@link Membership#CLAIM_DAYS} дней (проверяется при чтении, как снятие захвата в MineColonies). Серверный поток.
+ *
+ * <p><b>Приём и исключение (G11).</b> Режим вступления, заявки и недавно исключённые ({@link Admission}) лежат во вложении
+ * {@link #ADMISSION} на том же чанке центра; значение по умолчанию (открыто, без заявок) не хранится. В режиме «по заявке»
+ * {@code join} подаёт заявку, мэр-игрок ({@code /aul mayor members}) или оператор ({@code /aul village members}) её принимает
+ * или отклоняет; исключение снимает членство, заказ, голос и кандидатуру, как выход.
  */
 public final class VillageMembers {
     /** Источник суточной статистики для сдач игроков (рядом с ID профессий жителей). */
@@ -89,6 +97,27 @@ public final class VillageMembers {
     /** Список членов деревни на чанке её центра. */
     public static final AttachmentType<Membership.Roster> TYPE = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "members"), builder -> builder.persistent(ROSTER));
+    static final Codec<Admission.Applicant> APPLICANT = RecordCodecBuilder.create(instance -> instance.group(
+            UUIDUtil.CODEC.fieldOf("id").forGetter(Admission.Applicant::id),
+            Codec.STRING.fieldOf("name").forGetter(Admission.Applicant::name),
+            Codec.LONG.fieldOf("day").forGetter(Admission.Applicant::day),
+            Codec.BOOL.optionalFieldOf("approved", false).forGetter(Admission.Applicant::approved)).apply(instance, Admission.Applicant::new));
+    static final Codec<Admission.Excluded> EXCLUDED = RecordCodecBuilder.create(instance -> instance.group(
+            UUIDUtil.CODEC.fieldOf("id").forGetter(Admission.Excluded::id),
+            Codec.STRING.fieldOf("name").forGetter(Admission.Excluded::name),
+            Codec.LONG.fieldOf("day").forGetter(Admission.Excluded::day)).apply(instance, Admission.Excluded::new));
+    /** Неизвестный режим читается как «открыто» — значение по умолчанию. */
+    static final Codec<Admission.Mode> MODE = Codec.STRING.xmap(
+            value -> "application".equals(value) ? Admission.Mode.APPLICATION : Admission.Mode.OPEN,
+            mode -> mode.name().toLowerCase(Locale.ROOT));
+    static final Codec<Admission> ADMISSION_CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            MODE.optionalFieldOf("mode", Admission.Mode.OPEN).forGetter(Admission::mode),
+            APPLICANT.listOf().lenientOptionalFieldOf("applicants", List.of()).forGetter(Admission::applicants),
+            EXCLUDED.listOf().lenientOptionalFieldOf("excluded", List.of()).forGetter(Admission::excluded)).apply(instance, Admission::new));
+
+    /** Режим вступления, заявки и недавно исключённые (G11) на чанке центра деревни. */
+    public static final AttachmentType<Admission> ADMISSION = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "admission"), builder -> builder.persistent(ADMISSION_CODEC));
     /** Указатель у игрока: UUID деревни, в которой он состоит; переживает смерть. */
     public static final AttachmentType<UUID> PLAYER = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "membership"), builder -> builder.persistent(UUIDUtil.CODEC).copyOnDeath());
@@ -138,6 +167,17 @@ public final class VillageMembers {
         else chunk.setAttached(TYPE, roster);
     }
 
+    /** Правила приёма на сегодня (истёкшие заявки и отметки исключения сняты). */
+    private static Admission admission(LevelChunk chunk, long today) {
+        return chunk.getAttachedOrElse(ADMISSION, Admission.DEFAULT).expire(today);
+    }
+
+    private static void write(LevelChunk chunk, Admission admission) {
+        if (admission.isDefault()) {
+            if (chunk.hasAttached(ADMISSION)) chunk.removeAttached(ADMISSION);
+        } else if (!admission.equals(chunk.getAttached(ADMISSION))) chunk.setAttached(ADMISSION, admission);
+    }
+
     // ---- Команды ----
 
     private record Here(ServerSession session, ServerLevel level, Village village, LevelChunk chunk, Membership.Roster roster, long today) {}
@@ -171,7 +211,10 @@ public final class VillageMembers {
         return session.get();
     }
 
-    /** {@code /aul village join}: вступить в деревню, на территории которой стоит игрок. */
+    /**
+     * {@code /aul village join}: вступить в деревню, на территории которой стоит игрок. В режиме «по заявке» и недавно
+     * исключённому — подать заявку; с принятой заявкой — вступить в любом режиме.
+     */
     public static int join(ServerPlayer player, ModBootstrap bootstrap) {
         var here = here(player, bootstrap);
         if (here == null) return 0;
@@ -183,31 +226,230 @@ public final class VillageMembers {
                     "You are already a member of " + name + ". Work: /aul village order.");
             return 0;
         }
+        var refusal = refusal(player, here.session(), here.village(), here.roster());
+        if (refusal.isPresent()) {
+            player.sendSystemMessage(Component.literal(refusal.get()).withStyle(ChatFormatting.RED));
+            return 0;
+        }
+        var admission = admission(here.chunk(), here.today());
+        if (admission.needsApplication(id)) return apply(player, here, admission);
+        admit(player, here.village(), here.chunk(), here.roster(), admission, here.today());
+        return 1;
+    }
+
+    /**
+     * Почему игрок не может вступить в деревню (текст на его языке): он член другой деревни, изгой или мест нет. Пусто —
+     * может.
+     */
+    private static Optional<String> refusal(ServerPlayer player, ServerSession session, Village village, Membership.Roster roster) {
+        var name = PlayerText.village(player, village.id());
         var previous = player.getAttached(PLAYER);
-        if (previous != null && !previous.equals(here.village().id().value()) && stillMember(player, here.session(), previous)) {
+        if (previous != null && !previous.equals(village.id().value()) && stillMember(player, session, previous)) {
             var other = PlayerText.village(player, new VillageId(previous));
-            tell(player, ChatFormatting.RED, "Вы член деревни " + other + ": сначала выйдите из неё (/aul village leave).",
-                    "You are a member of " + other + ": leave it first (/aul village leave).");
+            return Optional.of(PlayerText.t(player, "Вы член деревни " + other + ": сначала выйдите из неё (/aul village leave).",
+                    "You are a member of " + other + ": leave it first (/aul village leave)."));
+        }
+        if (Reputation.standing(VillageReputation.get(player, village.id())) == Reputation.Standing.OUTCAST) {
+            return Optional.of(PlayerText.t(player, "Деревня " + name + " не принимает изгоев: сначала верните доверие.",
+                    name + " does not accept outcasts: regain its trust first."));
+        }
+        if (roster.full()) {
+            return Optional.of(PlayerText.t(player, "В деревне " + name + " уже " + Membership.MAX_MEMBERS + " членов-игроков.",
+                    name + " already has " + Membership.MAX_MEMBERS + " player members."));
+        }
+        return Optional.empty();
+    }
+
+    /** Заявка вместо вступления (режим «по заявке» или недавнее исключение); мэр-игрок на сервере получает уведомление. */
+    private static int apply(ServerPlayer player, Here here, Admission admission) {
+        var id = player.getUUID();
+        var name = PlayerText.village(player, here.village().id());
+        if (admission.applicant(id).isPresent()) {
+            write(here.chunk(), admission);
+            tell(player, ChatFormatting.YELLOW, "Ваша заявка в деревню " + name + " уже подана и ждёт решения мэра.",
+                    "Your application to " + name + " is already filed and awaits the mayor's decision.");
             return 0;
         }
-        if (Reputation.standing(VillageReputation.get(player, here.village().id())) == Reputation.Standing.OUTCAST) {
-            tell(player, ChatFormatting.RED, "Деревня " + name + " не принимает изгоев: сначала верните доверие.",
-                    name + " does not accept outcasts: regain its trust first.");
+        if (admission.full()) {
+            tell(player, ChatFormatting.RED, "У деревни " + name + " уже " + Admission.MAX_APPLICANTS + " заявок: попробуйте позже.",
+                    name + " already has " + Admission.MAX_APPLICANTS + " applications: try again later.");
             return 0;
         }
-        if (here.roster().full()) {
-            tell(player, ChatFormatting.RED, "В деревне " + name + " уже " + Membership.MAX_MEMBERS + " членов-игроков.",
-                    name + " already has " + Membership.MAX_MEMBERS + " player members.");
-            return 0;
-        }
-        write(here.chunk(), here.roster().with(Membership.Member.joined(id, player.getName().getString(), here.today())));
-        player.setAttached(PLAYER, here.village().id().value());
-        ModConstants.LOGGER.info("[AUL Colonies] Player {} joined village {}", id, here.village().id().value());
+        var playerName = player.getName().getString();
+        write(here.chunk(), admission.apply(id, playerName, here.today()));
+        ModConstants.LOGGER.info("[AUL Colonies] Player {} applied to village {}", id, here.village().id().value());
+        boolean excluded = admission.excluded(id) && admission.mode() == Admission.Mode.OPEN;
+        tell(player, ChatFormatting.GREEN, (excluded ? "Вас недавно исключили из деревни " + name + ": вернуться можно только по заявке. "
+                        : "Деревня " + name + " принимает по заявкам. ") + "Заявка подана; мэр примет или отклонит её (заявка действует "
+                        + Admission.APPLICATION_DAYS + " дн.).",
+                (excluded ? "You were recently expelled from " + name + ": you may only return by application. "
+                        : name + " admits members by application. ") + "Application filed; the mayor will accept or reject it (it stays open for "
+                        + Admission.APPLICATION_DAYS + " day(s)).");
+        VillageElections.playerMayor(here.level(), here.village()).map(mayor -> here.level().getServer().getPlayerList().getPlayer(mayor))
+                .ifPresent(mayor -> mayor.sendSystemMessage(Component.literal(PlayerText.t(mayor,
+                        "Заявка в деревню " + PlayerText.village(mayor, here.village().id()) + " от " + playerName + ": /aul mayor members accept "
+                                + playerName + " или reject " + playerName + ".",
+                        "Application to " + PlayerText.village(mayor, here.village().id()) + " from " + playerName + ": /aul mayor members accept "
+                                + playerName + " or reject " + playerName + ".")).withStyle(ChatFormatting.GOLD)));
+        return 1;
+    }
+
+    /** Вступление: игрок в списке членов, его заявка и отметка исключения сняты, указатель у игрока поставлен. */
+    private static void admit(ServerPlayer player, Village village, LevelChunk chunk, Membership.Roster roster, Admission admission, long today) {
+        var id = player.getUUID();
+        var name = PlayerText.village(player, village.id());
+        write(chunk, roster.with(Membership.Member.joined(id, player.getName().getString(), today)));
+        write(chunk, admission.admitted(id));
+        if (chunk.getLevel() instanceof ServerLevel level) VillageTaxes.sync(level, village);
+        player.setAttached(PLAYER, village.id().value());
+        ModConstants.LOGGER.info("[AUL Colonies] Player {} joined village {}", id, village.id().value());
         tell(player, ChatFormatting.GREEN, "Вы вступили в деревню " + name + ". Работа для деревни: /aul village order; голос на выборах: /aul vote; "
                         + "кандидатура — через " + Membership.CANDIDATE_DAYS + " дн. членства: /aul candidate. Выход: /aul village leave.",
                 "You joined " + name + ". Work for the village: /aul village order; vote in elections: /aul vote; stand after "
                         + Membership.CANDIDATE_DAYS + " day(s) of membership: /aul candidate. Leave: /aul village leave.");
-        return 1;
+    }
+
+    // ---- Управление членами (G11): мэр-игрок и оператор ----
+
+    /** Состояние приёма деревни для показа: список членов и правила приёма на сегодня. */
+    public record Overview(Membership.Roster roster, Admission admission, long today) {}
+
+    /** Список членов и правила приёма; пусто, если чанк центра не загружен. */
+    public static Optional<Overview> overview(ServerLevel level, Village village) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Optional.empty();
+        long today = level.getGameTime() / VillageGovernance.DAY_TICKS;
+        return Optional.of(new Overview(chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY), admission(chunk, today), today));
+    }
+
+    /** Итог действия над членом или заявкой. */
+    public enum Outcome {
+        /** Сделано. */
+        DONE,
+        /** Заявка принята, и игрок, бывший на сервере, сразу вступил. */
+        ADMITTED,
+        /** Чанк центра деревни не загружен. */
+        UNLOADED,
+        /** Нет такого игрока (или начало имени неоднозначно). */
+        UNKNOWN,
+        /** Исключить самого себя нельзя: для этого есть {@code leave}. */
+        SELF
+    }
+
+    /** Итог: что вышло, имя игрока, был ли освобождён его заказ и оставил ли он должность мэра. */
+    public record Change(Outcome outcome, String name, boolean released, boolean mayor) {
+        static Change of(Outcome outcome) { return new Change(outcome, "", false, false); }
+    }
+
+    /** Режим вступления; пусто — чанк центра не загружен, иначе изменился ли режим. */
+    public static Optional<Boolean> setMode(ServerLevel level, Village village, Admission.Mode mode, String actor) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Optional.empty();
+        var admission = admission(chunk, level.getGameTime() / VillageGovernance.DAY_TICKS);
+        write(chunk, admission.withMode(mode));
+        if (admission.mode() == mode) return Optional.of(false);
+        ModConstants.LOGGER.info("[AUL Colonies] {} set admission of village {} to {}", actor, village.id().value(), mode);
+        return Optional.of(true);
+    }
+
+    /**
+     * Принять заявку игрока {@code query} (имя или его однозначное начало). Если игрок на сервере и может вступить, он
+     * вступает сразу; иначе заявка помечается принятой, и игрок вступит при следующем {@code /aul village join}.
+     */
+    public static Change accept(ServerSession session, ServerLevel level, Village village, String query, String actor) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Change.of(Outcome.UNLOADED);
+        long today = level.getGameTime() / VillageGovernance.DAY_TICKS;
+        var admission = admission(chunk, today);
+        var applicant = Admission.byName(admission.applicants(), Admission.Applicant::name, query);
+        if (applicant.isEmpty()) {
+            write(chunk, admission);
+            return Change.of(Outcome.UNKNOWN);
+        }
+        var id = applicant.get().id();
+        var roster = chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY);
+        if (roster.contains(id)) {
+            write(chunk, admission.admitted(id));
+            return new Change(Outcome.ADMITTED, applicant.get().name(), false, false);
+        }
+        ModConstants.LOGGER.info("[AUL Colonies] {} accepted application of {} to village {}", actor, id, village.id().value());
+        var online = level.getServer().getPlayerList().getPlayer(id);
+        if (online != null && refusal(online, session, village, roster).isEmpty()) {
+            admit(online, village, chunk, roster, admission, today);
+            return new Change(Outcome.ADMITTED, applicant.get().name(), false, false);
+        }
+        write(chunk, admission.approve(id, today));
+        if (online != null) tell(online, ChatFormatting.GREEN, "Мэр принял вашу заявку в деревню " + PlayerText.village(online, village.id())
+                        + ": вступите командой /aul village join на её территории (в течение " + Admission.APPLICATION_DAYS + " дн.).",
+                "The mayor accepted your application to " + PlayerText.village(online, village.id()) + ": join with /aul village join on its territory (within "
+                        + Admission.APPLICATION_DAYS + " day(s)).");
+        return new Change(Outcome.DONE, applicant.get().name(), false, false);
+    }
+
+    /** Отклонить заявку игрока {@code query}. */
+    public static Change reject(ServerLevel level, Village village, String query, String actor) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Change.of(Outcome.UNLOADED);
+        var admission = admission(chunk, level.getGameTime() / VillageGovernance.DAY_TICKS);
+        var applicant = Admission.byName(admission.applicants(), Admission.Applicant::name, query);
+        if (applicant.isEmpty()) {
+            write(chunk, admission);
+            return Change.of(Outcome.UNKNOWN);
+        }
+        write(chunk, admission.withoutApplicant(applicant.get().id()));
+        ModConstants.LOGGER.info("[AUL Colonies] {} rejected application of {} to village {}", actor, applicant.get().id(), village.id().value());
+        var online = level.getServer().getPlayerList().getPlayer(applicant.get().id());
+        if (online != null) tell(online, ChatFormatting.YELLOW, "Ваша заявка в деревню " + PlayerText.village(online, village.id()) + " отклонена.",
+                "Your application to " + PlayerText.village(online, village.id()) + " was rejected.");
+        return new Change(Outcome.DONE, applicant.get().name(), false, false);
+    }
+
+    /**
+     * Исключить члена {@code query}: как выход — членство и заказ снимаются, голос и кандидатура на выборах тоже, мэр-игрок
+     * оставляет должность заместителю. Затем {@link Admission#EXCLUSION_DAYS} дней игрок вступает только по заявке.
+     * {@code self} — кто исключает (самого себя нельзя).
+     */
+    public static Change exclude(ServerLevel level, Village village, String query, Optional<UUID> self, String actor) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Change.of(Outcome.UNLOADED);
+        long today = level.getGameTime() / VillageGovernance.DAY_TICKS;
+        var roster = chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY);
+        var member = Admission.byName(roster.members(), Membership.Member::name, query);
+        if (member.isEmpty()) return Change.of(Outcome.UNKNOWN);
+        if (self.filter(member.get().id()::equals).isPresent()) return new Change(Outcome.SELF, member.get().name(), false, false);
+        return exclude(level, village, chunk, roster, member.get(), today, actor);
+    }
+
+    /** Исключить члена по UUID — за неуплату налога (P12); последствия те же, что у {@link #exclude}. */
+    static Change expel(ServerLevel level, Village village, UUID player, String actor) {
+        var chunk = chunk(level, village);
+        if (chunk == null) return Change.of(Outcome.UNLOADED);
+        var roster = chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY);
+        var member = roster.member(player);
+        if (member.isEmpty()) return Change.of(Outcome.UNKNOWN);
+        return exclude(level, village, chunk, roster, member.get(), level.getGameTime() / VillageGovernance.DAY_TICKS, actor);
+    }
+
+    private static Change exclude(ServerLevel level, Village village, LevelChunk chunk, Membership.Roster roster, Membership.Member target,
+                                  long today, String actor) {
+        var id = target.id();
+        write(chunk, roster.without(id));
+        VillageTaxes.sync(level, village);
+        write(chunk, admission(chunk, today).exclude(id, target.name(), today));
+        boolean mayor = VillageElections.resign(level, village, id, target.name());
+        boolean released = target.claim().isPresent();
+        ModConstants.LOGGER.info("[AUL Colonies] {} expelled player {} from village {}{}", actor, id, village.id().value(),
+                mayor ? " (mayor office vacated)" : "");
+        var online = level.getServer().getPlayerList().getPlayer(id);
+        if (online != null) {
+            if (village.id().value().equals(online.getAttached(PLAYER))) online.removeAttached(PLAYER);
+            tell(online, ChatFormatting.RED, "Вас исключили из деревни " + PlayerText.village(online, village.id()) + (released ? "; ваш заказ освобождён" : "")
+                            + "; голос и кандидатура на выборах сняты. Ближайшие " + Admission.EXCLUSION_DAYS
+                            + " дн. вернуться можно только по заявке.",
+                    "You were expelled from " + PlayerText.village(online, village.id()) + (released ? "; your order is released" : "")
+                            + "; your vote and candidacy are withdrawn. For the next " + Admission.EXCLUSION_DAYS + " day(s) you may return only by application.");
+        }
+        return new Change(Outcome.DONE, target.name(), released, mayor);
     }
 
     /**
@@ -262,7 +504,10 @@ public final class VillageMembers {
         }
         var roster = chunk.getAttachedOrElse(TYPE, Membership.Roster.EMPTY);
         var member = roster.member(id);
-        if (member.isPresent()) write(chunk, roster.without(id));
+        if (member.isPresent()) {
+            write(chunk, roster.without(id));
+            VillageTaxes.sync(level, village.get());
+        }
         player.removeAttached(PLAYER);
         boolean mayor = VillageElections.resign(level, village.get(), id, player.getName().getString());
         ModConstants.LOGGER.info("[AUL Colonies] Player {} left village {}{}", id, village.get().id().value(), mayor ? " (mayor office vacated)" : "");
@@ -316,9 +561,14 @@ public final class VillageMembers {
         boolean ru = PlayerText.russian(player);
         var name = PlayerText.village(player, here.village().id());
         player.sendSystemMessage(Component.literal(name + (ru ? ": вы член деревни " + member.days(here.today()) + " дн.; вклад — сдано "
-                + member.delivered() + ", выполнено заказов " + member.completed() + "." : ": member for " + member.days(here.today())
-                + " day(s); contribution — delivered " + member.delivered() + ", orders completed " + member.completed() + "."))
+                + member.delivered() + ", выполнено заказов " + member.completed() + "; репутация "
+                + VillageReputation.describe(player, here.village().id()) + "." : ": member for " + member.days(here.today())
+                + " day(s); contribution — delivered " + member.delivered() + ", orders completed " + member.completed() + "; reputation "
+                + VillageReputation.describe(player, here.village().id()) + "."))
                 .withStyle(ChatFormatting.GOLD));
+        // P12: налог члена — ставка, долг и срок, счёт.
+        VillageTaxes.status(here.level(), here.village(), member.id()).ifPresent(tax -> player.sendSystemMessage(Component.literal(
+                VillageTaxes.describe(tax, ru)).withStyle(tax.due().arrears() > 0 ? ChatFormatting.RED : ChatFormatting.GRAY)));
         if (member.claim().isPresent()) {
             showClaim(player, here, member.claim().get(), orders);
             return 1;
@@ -456,14 +706,20 @@ public final class VillageMembers {
         var credited = member.credit(total, here.today());
         write(here.chunk(), here.roster().with(credited));
         boolean done = credited.claim().isEmpty();
+        // P12: сданное закрывает долг по налогу по цене покупки прилавка.
+        int tax = VillageTaxes.credit(here.level(), here.village(), member.id(), moved);
         ModConstants.LOGGER.info("[AUL Colonies] Player {} delivered {} for order {} in village {}{}", member.id(), total, claim.order(),
                 here.village().id().value(), done ? " (completed)" : "");
         player.sendSystemMessage(Component.literal(PlayerText.t(player, "Сдано на склад: ", "Delivered to storage: ")).append(item(player, claim.item()))
                 .append(" ×" + total + (done ? PlayerText.t(player, ". Заказ выполнен — спасибо!", ". Order completed — thank you!")
-                        : PlayerText.t(player, ". Осталось " + (claim.remaining() - total) + ".", ". " + (claim.remaining() - total) + " to go.")))
+                        : PlayerText.t(player, ". Осталось " + (claim.remaining() - total) + ".", ". " + (claim.remaining() - total) + " to go."))
+                        + (tax > 0 ? PlayerText.t(player, " В счёт налога: " + tax + " изум.", " Counted towards your tax: " + tax + " emerald(s).") : ""))
                 .withStyle(done ? ChatFormatting.GOLD : ChatFormatting.GREEN));
-        if (done) VillageReputation.add(player, here.level(), here.village(), Reputation.ORDER_DONE,
-                PlayerText.t(player, "заказ выполнен", "order completed"));
+        // G8: репутация соразмерно стоимости сданного (нарастающим итогом по заявке) и бонус за выполненный заказ.
+        int stack = moved.keySet().stream().mapToInt(VillageMarket::maxStack).max().orElse(64);
+        int earned = Reputation.contribution(claim.delivered(), total, stack) + (done ? Reputation.ORDER_DONE : 0);
+        VillageReputation.add(player, here.level(), here.village(), earned, done ? PlayerText.t(player, "заказ выполнен", "order completed")
+                : PlayerText.t(player, "сдача по заказу", "order delivery"));
         return 1;
     }
 

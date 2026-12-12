@@ -57,7 +57,11 @@ public final class VillageGreeting {
             if (village.isEmpty()) continue;
             var id = village.get().id();
             next.put(player.getUUID(), id);
-            if (!id.equals(where.get(player.getUUID()))) player.displayClientMessage(line(bootstrap, server, id, player), true);
+            if (!id.equals(where.get(player.getUUID()))) {
+                player.displayClientMessage(line(bootstrap, server, id, player), true);
+                // G17: член фракции при напряжённости или вражде нарушает границу.
+                VillageDiplomacy.entered(player, session.get(), id);
+            }
         }
         where = next;
     }
@@ -65,7 +69,10 @@ public final class VillageGreeting {
     /** Строка при входе на территорию на языке игрока. */
     public static MutableComponent line(ModBootstrap bootstrap, MinecraftServer server, VillageId id, net.minecraft.server.level.ServerPlayer player) {
         boolean ru = PlayerText.russian(player);
-        var line = Component.literal(PlayerText.village(player, id)).withStyle(ChatFormatting.GOLD);
+        // G16: имя деревни и фракция её цветом.
+        var line = VillageFactions.greeting(player, server, id);
+        // G17: отношение фракции игрока к фракции деревни, кроме мира.
+        bootstrap.session(server).flatMap(session -> VillageDiplomacy.greeting(player, session, server, id)).ifPresent(line::append);
         var plan = bootstrap.development(server).flatMap(development -> development.plan(id))
                 .filter(last -> last.input().territoryLoaded());
         var requests = bootstrap.economy(server).flatMap(economy -> economy.requests().plan(id));

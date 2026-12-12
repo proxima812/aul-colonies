@@ -14,6 +14,20 @@
   "profession.aul_colonies.miner": "Шахтёр",
   "profession.aul_colonies.guard": "Стражник",
   "profession.aul_colonies.merchant": "Торговец",
+  "profession.aul_colonies.alchemist": "Алхимик",
   "profession.aul_colonies.settler": "Переселенец",
-  "office.aul_colonies.mayor": "Мэр"
+  "profession.aul_colonies.scout": "Разведчик",
+  "profession.aul_colonies.warrior": "Воин",
+  "profession.aul_colonies.archer": "Лучник",
+  "profession.aul_colonies.mage": "Маг",
+  "gear.aul_colonies.leather": "кожа",
+  "gear.aul_colonies.copper": "медь",
+  "gear.aul_colonies.chainmail": "кольчуга",
+  "gear.aul_colonies.iron": "железо",
+  "gear.aul_colonies.diamond": "алмаз",
+  "gear.aul_colonies.netherite": "незерит",
+  "office.aul_colonies.mayor": "Мэр",
+  "office.aul_colonies.rais": "Раис",
+  "faction.aul_colonies.name": "%1$s",
+  "sign.aul_colonies.warehouse": "Склад"
 }

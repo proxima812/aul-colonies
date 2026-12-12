@@ -46,6 +46,10 @@ public final class NeedPolicy {
     public static final String BELL_OWNER = NeedPlanner.OWNER_PREFIX + "bell";
     public static final String BELL_ITEM = "minecraft:bell";
 
+    /** Владелец нормы кафедры для ратуши (B3): кафедру жители не делают, её приносит игрок. */
+    public static final String TOWN_HALL_OWNER = NeedPlanner.OWNER_PREFIX + "town_hall";
+    public static final String LECTERN_ITEM = "minecraft:lectern";
+
     private NeedPolicy() {}
 
     /** Норма одного сундука для основания (P11): {@code need:expedition}, приоритет категории стройки. */
@@ -59,6 +63,13 @@ public final class NeedPolicy {
     public static Request bell(PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");
         return Request.stockNorm(BELL_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(BELL_ITEM), 1, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /** Норма одной кафедры для ратуши (B3): {@code need:town_hall}, приоритет категории стройки. */
+    public static Request townHall(PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        return Request.stockNorm(TOWN_HALL_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(LECTERN_ITEM), 1,
+                priorities.priority(NeedKind.CONSTRUCTION));
     }
 
     /** Норма запаса инструмента: {@code need:tools/<вид>}, точный предмет, приоритет категории стройки. */
@@ -77,12 +88,55 @@ public final class NeedPolicy {
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
     }
 
+    /** Норма конюшни (M8): сёдла и корм для разведения лошадей, {@code need:stable/<предмет>}, приоритет категории стройки. */
+    public static Request stable(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Stable norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "stable/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
     /** Норма материалов голема: {@code need:golem/<предмет>}, приоритет категории стройки. */
     public static Request golem(String item, long count, PriorityTable priorities) {
         Objects.requireNonNull(priorities, "priorities");
         if (count <= 0) throw new IllegalArgumentException("Golem norm must be positive");
         return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "golem/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
                 ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /**
+     * Норма входа варки зелий (M6): {@code need:alchemy/<предмет>}, точный предмет, приоритет категории стройки. Адский
+     * нарост и стержень ифрита не изготавливаются — их план запросов просит у игрока.
+     */
+    public static Request alchemy(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Alchemy norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "alchemy/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /** Норма снаряжения войск (M4): меч или кусок брони, {@code need:combat/<предмет>}, приоритет категории стройки. */
+    public static Request combat(String item, long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Combat gear norm must be positive");
+        return Request.stockNorm(NeedPlanner.OWNER_PREFIX + "combat/" + item.substring(item.indexOf(':') + 1), NeedKind.CONSTRUCTION,
+                ItemSpec.item(item), count, priorities.priority(NeedKind.CONSTRUCTION));
+    }
+
+    /** Владелец нормы стрел для лучников (M5). */
+    public static final String ARROW_OWNER = NeedPlanner.OWNER_PREFIX + "arrows";
+    public static final String ARROW_ITEM = "minecraft:arrow";
+
+    /**
+     * Норма запаса стрел для лучников (M5): {@code need:arrows}, приоритет категории стройки. Стрелы изготавливает
+     * ремесленник по рецепту игры (кремень, палка, перо — четыре стрелы); кремня и перьев жители не добывают, их план
+     * запросов просит у игрока.
+     */
+    public static Request arrows(long count, PriorityTable priorities) {
+        Objects.requireNonNull(priorities, "priorities");
+        if (count <= 0) throw new IllegalArgumentException("Arrow norm must be positive");
+        return Request.stockNorm(ARROW_OWNER, NeedKind.CONSTRUCTION, ItemSpec.item(ARROW_ITEM), count,
+                priorities.priority(NeedKind.CONSTRUCTION));
     }
 
     /** Норма запаса факелов для освещения: {@code count} штук, приоритет категории стройки. */

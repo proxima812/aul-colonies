@@ -2,6 +2,8 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageNames;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
@@ -23,7 +25,12 @@ public final class PlayerText {
         return russian(entity) ? ru : en;
     }
 
-    /** Имя деревни в кавычках на языке игрока. */
+    /** Строка в чат игроку на его языке ({@code ru} или {@code en}) цветом {@code color}. */
+    public static void tell(ServerPlayer player, ChatFormatting color, String ru, String en) {
+        player.sendSystemMessage(Component.literal(t(player, ru, en)).withStyle(color));
+    }
+
+        /** Имя деревни в кавычках на языке игрока. */
     public static String village(Entity entity, VillageId id) {
         var name = VillageNames.village(id);
         return russian(entity) ? "«" + name + "»" : "\"" + VillageNames.latin(name) + "\"";

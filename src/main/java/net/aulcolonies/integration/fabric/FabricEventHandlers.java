@@ -36,17 +36,30 @@ public final class FabricEventHandlers {
         VillageGreeting.register(bootstrap);
         // Зоны из именных знамён (P4): кэш сбрасывается при остановке сервера.
         ZoneBanners.register();
+        // Карьеры поселений (R10): кэш меток сбрасывается при остановке сервера.
+        QuarryWork.register();
+        // Захваты варочных стоек алхимиков: сбрасываются при остановке сервера.
+        AlchemistWork.register();
         // Прилавок склада: Shift+ПКМ пустой рукой по сундуку склада — ванильное окно торговли (P5).
         VillageMarket.register(bootstrap);
         VillageMarket.registerSync();
         // Репутация игрока у каждой деревни (P6).
         VillageReputation.register(bootstrap);
+        VillageDiplomacy.register(bootstrap);
         // Переселение жителей в деревни со свободными кроватями и едой.
         VillageMigration.register(bootstrap);
         // Основание дочерних деревень (P11).
         VillageFounding.register(bootstrap);
         // Дом игрока и налог (P8).
         PlayerHousing.register(bootstrap);
+        // Сход жителей в ратуше или у колокола (B5).
+        VillageAssembly.register(bootstrap);
+        // Налог членов деревни (P12).
+        VillageTaxes.register(bootstrap);
+        // Кредит игроку ресурсами (P13): проценты и просрочка.
+        VillageCredit.register(bootstrap);
+        // Книга планов на кафедре ратуши (B4).
+        TownHallBook.register(bootstrap);
         // Тег профессии не должен пережить жителя.
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> discardRoleLabels(entity));
         // Ванильная конверсия (молния, зомби) пересаживает первого пассажира на новую сущность.

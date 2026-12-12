@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -45,6 +46,10 @@ import java.util.UUID;
  * (первый удар — предупреждение), убийство враждебного моба на территории, сделки прилавка, кража со склада и подарок
  * складу. Кража определяется при закрытии сундука склада: что пропало из сундука и появилось у игрока; вернуть взятое
  * можно в течение {@link Reputation#GRACE_TICKS} тиков. Изменения передаются жителям территории ванильными сплетнями.
+ *
+ * <p>G8: сдача по заказу даёт репутацию соразмерно стоимости ({@link Reputation#contribution}); без вклада репутация
+ * медленно убывает к нулю ({@link Reputation#decayed}). Убывание считается лениво при чтении от дня во вложении
+ * {@link #SINCE}, поэтому не нужен обход игроков, а офлайн-игрок теряет репутацию так же, как онлайн.
  */
 public final class VillageReputation {
     public static final AttachmentType<Map<String, Integer>> TYPE = AttachmentRegistry.create(
@@ -70,20 +75,59 @@ public final class VillageReputation {
     /** Регистрирует тип вложения до загрузки миров. */
     public static void initialize() {}
 
-    public static int get(Player player, VillageId village) {
-        return player.getAttachedOrElse(TYPE, Map.of()).getOrDefault(village.value().toString(), 0);
+    /**
+     * День отсчёта убывания репутации (G8) у каждой деревни: день последнего вклада, а после потери — с сохранённым простоем
+     * ({@link Reputation#since}). Отдельное вложение, чтобы {@link #TYPE} из миров P6 читалось как прежде; нет записи —
+     * убывания нет, пока игрок не зайдёт на сервер ({@link #startDecay}) или репутация не изменится.
+     */
+    public static final AttachmentType<Map<String, Long>> SINCE = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath(ModConstants.MOD_ID, "reputation_since"),
+            builder -> builder.persistent(Codec.unboundedMap(Codec.STRING, Codec.LONG)).copyOnDeath());
+
+    private static long today(Player player) {
+        return player.level().getGameTime() / VillageGovernance.DAY_TICKS;
     }
 
-    /** Меняет репутацию, сообщает игроку строкой над хотбаром и рассказывает жителям территории. */
+    /** Текущая репутация с учётом убывания без вклада (G8); сохранённое значение меняется только в {@link #add}. */
+    public static int get(Player player, VillageId village) {
+        var key = village.value().toString();
+        int stored = player.getAttachedOrElse(TYPE, Map.of()).getOrDefault(key, 0);
+        var since = player.getAttachedOrElse(SINCE, Map.of()).get(key);
+        return since == null ? stored : Reputation.decayed(stored, today(player) - since);
+    }
+
+    /** Репутация из миров до G8 начинает убывать со дня первого входа игрока после обновления. */
+    private static void startDecay(ServerPlayer player) {
+        var scores = player.getAttachedOrElse(TYPE, Map.of());
+        var since = player.getAttachedOrElse(SINCE, Map.<String, Long>of());
+        if (since.keySet().containsAll(scores.keySet())) return;
+        var next = new HashMap<>(since);
+        long today = today(player);
+        for (var key : scores.keySet()) next.putIfAbsent(key, today);
+        player.setAttached(SINCE, Map.copyOf(next));
+    }
+
+    /**
+     * Меняет репутацию, сообщает игроку строкой над хотбаром и рассказывает жителям территории. Сначала закрепляет убывание
+     * на сегодня; рост — вклад — начинает отсчёт убывания заново (G8).
+     */
     public static void add(ServerPlayer player, ServerLevel level, Village village, int delta, String why) {
         if (delta == 0) return;
         var key = village.id().value().toString();
-        var current = new HashMap<>(player.getAttachedOrElse(TYPE, Map.of()));
-        int before = current.getOrDefault(key, 0);
+        long today = today(player);
+        var scores = new HashMap<>(player.getAttachedOrElse(TYPE, Map.of()));
+        var since = new HashMap<>(player.getAttachedOrElse(SINCE, Map.<String, Long>of()));
+        int stored = scores.getOrDefault(key, 0);
+        int before = get(player, village.id());
         int after = Reputation.clamp((long) before + delta);
+        long previous = since.getOrDefault(key, today);
+        long start = Reputation.since(previous, today, delta);
+        if (after == stored && start == previous && since.containsKey(key)) return;
+        scores.put(key, after);
+        since.put(key, start);
+        player.setAttached(TYPE, Map.copyOf(scores));
+        player.setAttached(SINCE, Map.copyOf(since));
         if (after == before) return;
-        current.put(key, after);
-        player.setAttached(TYPE, Map.copyOf(current));
         var standing = Reputation.standing(after);
         boolean ru = PlayerText.russian(player);
         player.displayClientMessage(Component.literal(PlayerText.village(player, village.id()) + (ru ? ": репутация " : ": reputation ")
@@ -126,8 +170,23 @@ public final class VillageReputation {
             });
             return InteractionResult.PASS;
         });
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> startDecay(handler.getPlayer()));
         ServerTickEvents.END_SERVER_TICK.register(server -> tick(bootstrap, server));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { OPEN.clear(); PENDING.clear(); WARNED.clear(); });
+    }
+
+    /**
+     * Перенос между складом и игроком по команде (кредит P13): если у игрока есть незакрытый снимок сундука, сдвигает в нём
+     * инвентарь на перенесённое ({@code toPlayer > 0} — игрок получил, {@code < 0} — отдал), чтобы перенос не засчитался
+     * при закрытии сундука ни кражей, ни подарком, ни пополнением счёта.
+     */
+    static void transferred(UUID player, String item, long toPlayer) {
+        if (toPlayer == 0) return;
+        OPEN.computeIfPresent(player, (id, snapshot) -> {
+            var inventory = new HashMap<>(snapshot.inventory());
+            inventory.merge(item, toPlayer, Long::sum);
+            return new Snapshot(snapshot.village(), snapshot.level(), snapshot.pair(), snapshot.chest(), inventory);
+        });
     }
 
     private static void hit(ServerPlayer attacker, ServerLevel level, Village village) {
@@ -142,6 +201,8 @@ public final class VillageReputation {
             return;
         }
         add(attacker, level, village, Reputation.HIT, PlayerText.t(attacker, "удар жителя", "hitting a villager"));
+        // G17: удар игрока-члена другой фракции портит отношения фракций.
+        VillageDiplomacy.playerDeed(attacker, village, net.aulcolonies.governance.Relation.Cause.AGGRESSION, net.aulcolonies.governance.Diplomacy.HIT);
     }
 
     private static void tick(ModBootstrap bootstrap, MinecraftServer server) {
@@ -197,6 +258,8 @@ public final class VillageReputation {
             int delta = Reputation.settle(entry.getValue().value());
             add(player, level, village.get(), delta, delta < 0 ? PlayerText.t(player, "кража со склада", "theft from the warehouse")
                     : PlayerText.t(player, "подарок деревне", "gift to the village"));
+            // G17: подарок и кража игрока-члена другой фракции меняют отношения фракций.
+            VillageDiplomacy.stash(player, village.get(), delta);
         }
     }
 

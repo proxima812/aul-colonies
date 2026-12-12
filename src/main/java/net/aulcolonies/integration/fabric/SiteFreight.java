@@ -106,7 +106,7 @@ final class SiteFreight {
         if (wants.isEmpty()) return null;
         if (target == null) {
             // Не множим сундуки из-за закрытой крышки. Для ремонта и самой стройки склада отдельный буфер не нужен.
-            if (nearby || site.repair() || site.blueprint().id().startsWith(VillageDevelopment.WAREHOUSE)
+            if (nearby || site.repair() || VillageDevelopment.isWarehouse(site.blueprint().id())
                     || !SiteDepot.allowed(level, village, journal)) return null;
             wants.clear();
             wants.put(SiteDepot.ITEM, 1L);

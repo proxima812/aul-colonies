@@ -2,7 +2,6 @@ package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.core.ModBootstrap;
 import net.aulcolonies.core.ServerSession;
-import net.aulcolonies.governance.Election;
 import net.aulcolonies.village.Village;
 import net.aulcolonies.village.VillageId;
 import net.aulcolonies.village.VillageLocation;
@@ -24,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -58,6 +58,11 @@ public final class VillageBoard {
             viewer.sendSystemMessage(Component.literal(PlayerText.t(viewer, "Ваша репутация: ", "Your reputation: ")
                     + VillageReputation.describe(viewer, village.get().id()))
                     .withStyle(ChatFormatting.AQUA));
+            // P12: члену деревни — налог, долг и срок.
+            if (VillageMembers.member(level, village.get(), viewer.getUUID())) {
+                VillageTaxes.status(level, village.get(), viewer.getUUID()).ifPresent(tax -> viewer.sendSystemMessage(Component.literal(
+                        VillageTaxes.describe(tax, PlayerText.russian(viewer))).withStyle(tax.due().arrears() > 0 ? ChatFormatting.RED : ChatFormatting.AQUA)));
+            }
             return InteractionResult.SUCCESS;
         });
     }
@@ -88,6 +93,17 @@ public final class VillageBoard {
             lines.add(Component.literal((ru ? "Уровень: " : "Tier: ") + tier.label(ru) + " (" + net.aulcolonies.village.VillageTier.progress(residents, buildings, ru) + ")")
                     .withStyle(ChatFormatting.GOLD));
         }
+        // G12: город и его участки (у деревни строки нет — поведение прежнее).
+        VillageDistricts.census(level, village).ifPresent(census -> {
+            var line = new StringBuilder(ru ? "Город, участков " + census.data().districts().size() + ": "
+                    : "City, " + census.data().districts().size() + " districts: ");
+            for (var district : census.data().districts()) {
+                if (district.index() > 1) line.append(", ");
+                line.append("№").append(district.index()).append(" — ").append(census.adults()[district.index() - 1])
+                        .append(ru ? " взр." : " adults");
+            }
+            lines.add(Component.literal(line.toString()).withStyle(ChatFormatting.GOLD));
+        });
         // Летопись: что жители сдали на склад за прошлый игровой день. В первый день мира вчерашнего дня нет.
         if (session.warehouses().writable()) chronicle(session.warehouses().statistics(), id, level.getGameTime(), ru).ifPresent(lines::add);
 
@@ -117,28 +133,58 @@ public final class VillageBoard {
                     .withStyle(ChatFormatting.GRAY));
         }
 
+        // J4: карта разведчика — сколько осмотрено и лучшее место для нового поселения (пустая карта строки не даёт).
+        VillageSurvey.read(level, village).filter(map -> !map.isEmpty()).ifPresent(map -> {
+            var best = VillageSurvey.best(level, village, session.villages().villages());
+            String place = best.map(spot -> (ru ? "лучшее место для нового поселения — " : "best site for a new settlement: ")
+                    + spot.x() + ", " + spot.z()).orElse(ru ? "места для нового поселения пока нет" : "no site for a new settlement yet");
+            lines.add(Component.literal((ru ? "Разведка: осмотрено участков " : "Scouting: chunks surveyed ") + map.size() + "; " + place)
+                    .withStyle(ChatFormatting.GRAY));
+        });
+
         var mayor = bootstrap.economy(level.getServer()).flatMap(economy -> economy.governance().report(id));
         if (mayor.isPresent()) {
             var reasons = mayor.get().decision().reasons();
             var acting = PlayerText.citizen(viewer, citizenName(level, mayor.get().mayor()));
-            var term = mayor.get().term();
+            // Свежее состояние выборов: день присутствия мэра-игрока (G10) обновляется чаще, чем решение дня.
+            var term = VillageElections.read(level, village).or(() -> mayor.get().term());
             var player = term.flatMap(VillageElections.Data::mayor);
-            if (player.isPresent()) {
+            long absent = term.map(data -> VillageElections.acting(level.getServer(), data, level.getGameTime() / VillageGovernance.DAY_TICKS)).orElse(0L);
+            // G13: в городе главная строка — мэр участка с колоколом, он принимает решения дня за весь город.
+            var bell = mayor.get().districts().stream().filter(entry -> entry.seat().bell()).findFirst();
+            String title = bell.map(entry -> ru ? "Мэр участка №" + entry.seat().district() + " (колокол): " : "Mayor of district #" + entry.seat().district() + " (bell): ")
+                    .orElse(ru ? "Мэр: " : "Mayor: ");
+            if (player.isPresent() && absent > 0) {
+                // G10: мэра-игрока нет дольше 3 дней — NPC-заместитель действует как и. о.
+                lines.add(Component.literal(title + player.get().name() + (ru ? " (игрок, нет " + absent + " дн.); и. о. мэра — "
+                        : " (player, away " + absent + " days); acting mayor: ") + acting + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst()))
+                        .withStyle(ChatFormatting.YELLOW));
+            } else if (player.isPresent()) {
                 // Мэр-игрок (G3): за него решает NPC-заместитель.
-                lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + player.get().name() + (ru ? " (игрок); за мэра решает " : " (player); acting: ") + acting
+                lines.add(Component.literal(title + player.get().name() + (ru ? " (игрок); за мэра решает " : " (player); acting: ") + acting
                         + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
             } else {
-                lines.add(Component.literal((ru ? "Мэр: " : "Mayor: ") + acting + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
+                lines.add(Component.literal(title + acting + (reasons.isEmpty() || !ru ? "" : " — " + reasons.getFirst())));
             }
             if (term.isPresent()) {
-                long days = Election.electionDay(term.get().startDay()) - mayor.get().day();
-                boolean voting = Election.votingOpen(term.get().startDay(), mayor.get().day());
-                lines.add(Component.literal(voting ? (ru ? "Идёт голосование за мэра: /aul vote" : "Mayor vote is open: /aul vote")
-                        : ru ? "Выборы мэра " + (days <= 0 ? "на рассвете" : "через " + days + " дн.") + " (/aul candidate — баллотироваться)"
-                        : "Mayor election " + (days <= 0 ? "at dawn" : "in " + days + " days") + " (/aul candidate to stand)")
+                long days = term.get().electionDay() - mayor.get().day();
+                boolean voting = term.get().votingOpen(mayor.get().day());
+                boolean early = term.get().pendingRecall().isPresent();
+                lines.add(Component.literal(voting ? (early ? (ru ? "Мэр отозван, идёт голосование на досрочных выборах: /aul vote"
+                        : "The mayor is recalled, early election vote is open: /aul vote")
+                        : (ru ? "Идёт голосование за мэра: /aul vote" : "Mayor vote is open: /aul vote"))
+                        : ru ? (early ? "Досрочные выборы мэра " : "Выборы мэра ") + (days <= 0 ? "на рассвете" : "через " + days + " дн.") + " (/aul candidate — баллотироваться)"
+                        : (early ? "Early mayor election " : "Mayor election ") + (days <= 0 ? "at dawn" : "in " + days + " days") + " (/aul candidate to stand)")
                         .withStyle(voting ? ChatFormatting.GOLD : ChatFormatting.GRAY));
             }
+            districtMayors(viewer, level, village, mayor.get(), ru).ifPresent(lines::add);
         }
+        // G16: фракция поселения и её цвет.
+        lines.add(VillageFactions.summary(viewer, level.getServer(), village));
+        // G17: союзы, напряжённость и вражда фракции.
+        VillageDiplomacy.summary(viewer, level.getServer(), village).ifPresent(lines::add);
+        // G15: государство, раис и открытые перевозки раиса.
+        lines.addAll(VillageStates.summary(viewer, level.getServer(), village, level.getGameTime() / VillageGovernance.DAY_TICKS));
 
         if (requests.isEmpty()) {
             lines.add(Component.literal(ru ? "Нужды ещё не посчитаны" : "Needs not calculated yet").withStyle(ChatFormatting.GRAY));
@@ -178,6 +224,37 @@ public final class VillageBoard {
         return java.util.Optional.of(chronicle);
     }
 
+    /**
+     * Мэры участков города (G13): «Мэры участков: №1 — Имя, №2 — Игрок (игрок), …», с пометкой открытого голосования или
+     * досрочных выборов в участке; у деревни строки нет.
+     */
+    private static Optional<Component> districtMayors(ServerPlayer viewer, ServerLevel level, Village village, VillageGovernance.Report report, boolean ru) {
+        if (report.districts().isEmpty()) return Optional.empty();
+        long today = level.getGameTime() / VillageGovernance.DAY_TICKS;
+        var line = new StringBuilder(ru ? "Мэры участков: " : "District mayors: ");
+        boolean voting = false;
+        for (var entry : report.districts()) {
+            if (entry != report.districts().getFirst()) line.append(", ");
+            line.append("№").append(entry.seat().district()).append(" — ");
+            var data = VillageElections.read(level, village, entry.seat());
+            var player = data.flatMap(VillageElections.Data::mayor);
+            if (player.isPresent()) {
+                long absent = VillageElections.acting(level.getServer(), data.get(), today);
+                line.append(player.get().name()).append(absent > 0 ? (ru ? " (игрок, нет " + absent + " дн.)" : " (player, away " + absent + " days)")
+                        : ru ? " (игрок)" : " (player)");
+            } else {
+                line.append(entry.mayor().map(id -> PlayerText.citizen(viewer, citizenName(level, id))).orElse(ru ? "нет" : "none"));
+            }
+            if (data.filter(value -> value.votingOpen(today)).isPresent()) {
+                voting = true;
+                line.append(ru ? " (голосование)" : " (voting)");
+            } else if (data.flatMap(VillageElections.Data::pendingRecall).isPresent()) {
+                line.append(ru ? " (отозван)" : " (recalled)");
+            }
+        }
+        return Optional.of(Component.literal(line.toString()).withStyle(voting ? ChatFormatting.GOLD : ChatFormatting.WHITE));
+    }
+
     /** Имя из бирки, если житель загружен и назван игроком; иначе имя из UUID. */
     static String citizenName(ServerLevel level, UUID id) {
         var entity = level.getEntity(id);
@@ -204,14 +281,17 @@ public final class VillageBoard {
         String path = blueprint.substring(blueprint.indexOf(':') + 1);
         int variant = path.indexOf('.');
         if (variant >= 0) path = path.substring(0, variant);
-        if (!ru) return path.replace('_', ' ');
+        if (!ru) return path.equals("timber_warehouse") ? "small warehouse" : path.replace('_', ' ');
         return switch (path) {
             case "small_cottage" -> "дом";
             case "family_house" -> "большой дом";
             case "stone_cottage" -> "каменный дом";
             case "long_house" -> "длинный дом";
             case "small_workshop" -> "мастерская";
-            case "small_warehouse" -> "малый склад";
+            case "small_warehouse", "timber_warehouse" -> "малый склад";
+            case "town_hall" -> "ратуша";
+            case "stable" -> "конюшня";
+            case "sawmill" -> "лесопилка";
             default -> path;
         };
     }

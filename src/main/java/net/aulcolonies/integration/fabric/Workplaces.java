@@ -1,5 +1,6 @@
 package net.aulcolonies.integration.fabric;
 
+import net.aulcolonies.construction.QuarryPit;
 import net.aulcolonies.village.Village;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -9,18 +10,28 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Снимок мест для сбора ресурсов. Источники истины — грядки и метки завершённых построек. */
-record Workplaces(List<BlockPos> fields, List<BlockPos> mills) {
+/** Снимок мест для сбора ресурсов. Источники истины — грядки, метки завершённых построек и метки карьеров. */
+record Workplaces(List<BlockPos> fields, List<BlockPos> mills, List<QuarryPit> quarries) {
     Workplaces {
         fields = List.copyOf(fields);
         mills = List.copyOf(mills);
+        quarries = List.copyOf(quarries);
     }
 
     int farmers() { return Math.max(1, fields.size()); }
     int lumberjacks() { return 1 + 2 * mills.size(); }
+    /** Место каменотёса — на каждый карьер (R10); первое есть и без карьера: его место выбирает сам каменотёс. */
+    int quarrymen() { return Math.max(1, quarries.size()); }
+
+    /** Тот же снимок с ещё одним карьером, открытым планом развития до следующего обхода. */
+    Workplaces withQuarry(QuarryPit pit) {
+        var all = new ArrayList<>(quarries);
+        all.add(pit);
+        return new Workplaces(fields, mills, all);
+    }
 
     static final String SAWMILL = "aul_colonies:sawmill";
-    static final Workplaces INITIAL = new Workplaces(List.of(), List.of());
+    static final Workplaces INITIAL = new Workplaces(List.of(), List.of(), List.of());
 
     static Workplaces survey(ServerLevel level, Village village) {
         var mills = new ArrayList<BlockPos>();
@@ -57,6 +68,6 @@ record Workplaces(List<BlockPos> fields, List<BlockPos> mills) {
             }
         }
         // Первый фермер может расширять малое поле, первый лесоруб добывает материал для лесопилки.
-        return new Workplaces(fields, mills);
+        return new Workplaces(fields, mills, QuarryWork.quarries(level, village));
     }
 }

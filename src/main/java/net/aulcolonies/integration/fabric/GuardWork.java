@@ -386,6 +386,10 @@ final class GuardWork implements CitizenJob {
         stage = Stage.SEARCH;
     }
 
+    /** B5: шаг, который сход не прерывает (груз, захват, путь к чужой деревне). */
+    @Override
+    public boolean urgent() { return stage == Stage.FETCH || stage == Stage.GOLEM || stage == Stage.DEPOSIT; }
+
     @Override
     public String stage() {
         var text = new StringBuilder(stage.name().toLowerCase(java.util.Locale.ROOT));
