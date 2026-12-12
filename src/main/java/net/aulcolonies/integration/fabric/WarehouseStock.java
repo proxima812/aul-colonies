@@ -1,6 +1,7 @@
 package net.aulcolonies.integration.fabric;
 
 import net.aulcolonies.village.Village;
+import net.aulcolonies.warehouse.StorageCapacity;
 import net.aulcolonies.warehouse.WarehouseJournal;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -14,7 +15,7 @@ import java.util.Map;
 public final class WarehouseStock {
     private WarehouseStock() {}
 
-    public record Snapshot(int available, int unloaded, int unavailable, Map<Identifier, Long> items) {
+    public record Snapshot(int available, int unloaded, int unavailable, StorageCapacity capacity, Map<Identifier, Long> items) {
         public Snapshot { items = Map.copyOf(items); }
     }
 
@@ -27,24 +28,31 @@ public final class WarehouseStock {
         int available = 0;
         int unloaded = 0;
         int unavailable = 0;
+        int empty = 0;
+        int total = 0;
         for (var pair : storage.pairs()) {
             var access = storage.open(level, pair);
             switch (access.status()) {
                 case UNLOADED -> unloaded++;
                 case UNAVAILABLE -> unavailable++;
                 case AVAILABLE -> {
-                    count(access.container(), items);
+                    total += access.container().getContainerSize();
+                    empty += count(access.container(), items);
                     available++;
                 }
             }
         }
-        return new Snapshot(available, unloaded, unavailable, items);
+        return new Snapshot(available, unloaded, unavailable, new StorageCapacity(empty, total), items);
     }
 
-    private static void count(Container chest, Map<Identifier, Long> items) {
+    /** Добавляет остатки и возвращает число пустых ячеек за тот же обход. */
+    private static int count(Container chest, Map<Identifier, Long> items) {
+        int empty = 0;
         for (int slot = 0; slot < chest.getContainerSize(); slot++) {
             var stack = chest.getItem(slot);
-            if (!stack.isEmpty()) items.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()), (long) stack.getCount(), Long::sum);
+            if (stack.isEmpty()) empty++;
+            else items.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()), (long) stack.getCount(), Long::sum);
         }
+        return empty;
     }
 }

@@ -444,3 +444,7 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 ### Шахтёр
 
 В [EntityAIStructureMiner](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/production/EntityAIStructureMiner.java) рассмотрены ограничение объёма выемки и отдельная выдача дополнительной руды. В AUL Colonies длина ограничена 24 блоками, добыча определяется исключительно реальными блоками на пути и инструментом. Прогресс читается по состоянию штольни.
+
+## Кладовщик и вместимость
+
+В [BuildingWareHouse.java](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/colony/buildings/workerbuildings/BuildingWareHouse.java) MineColonies проверка позиции контейнера, разрешение сортировки (`canSort`) и расширение стеллажей (`upgradeContainers`) разделены. В AUL Colonies адреса и доступ проверяет `WarehouseContainers`, ёмкость определяется ванильными ячейками, а кладовщик меняет только две стопки одного доступного контейнера. Порог 20% задан планом AUL Colonies. Код и ресурсы MineColonies не переносились.

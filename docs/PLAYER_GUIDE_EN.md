@@ -36,6 +36,8 @@ The chest is registered as a village warehouse and you get a message with the vi
 
 An ordinary chest placed next to a single warehouse chest is registered as a pair.
 
+When fewer than 20% of storage slots are empty, the village can assign a warehouse keeper. The keeper combines partial stacks of identical ordinary items within one chest and leaves named items alone.
+
 Villagers take materials from the warehouse and put harvested goods back into it. Taking items out without permission is theft (see [reputation](#5-reputation)).
 
 ## 4. Warehouse market — trading with the village

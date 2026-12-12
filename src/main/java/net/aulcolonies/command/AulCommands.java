@@ -324,8 +324,10 @@ public final class AulCommands {
             return 0;
         }
         source.sendSuccess(() -> Component.literal("AUL Colonies: остатки " + id
-                + " | пар доступно=" + stock.available() + " | выгружено=" + stock.unloaded()
-                + " | недоступно=" + stock.unavailable() + " | страница " + page + "/" + pages), false);
+                + " | контейнеров доступно=" + stock.available() + " | выгружено=" + stock.unloaded()
+                + " | недоступно=" + stock.unavailable() + " | свободно ячеек в доступных="
+                + stock.capacity().empty() + "/" + stock.capacity().total()
+                + (stock.capacity().low() ? " (меньше 20%)" : "") + " | страница " + page + "/" + pages), false);
         for (var entry : entries.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, entries.size()))) {
             source.sendSuccess(() -> Component.literal(entry.getKey() + " = " + entry.getValue()), false);
         }

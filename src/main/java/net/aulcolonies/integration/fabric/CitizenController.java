@@ -120,6 +120,12 @@ public final class CitizenController {
     }
 
     private final Set<VillageId> healerNeeded = new HashSet<>();
+    private final Set<VillageId> keeperNeeded = new HashSet<>();
+
+    void keeperNeeded(VillageId village, boolean needed) {
+        if (needed) keeperNeeded.add(village);
+        else keeperNeeded.remove(village);
+    }
 
     void healerNeeded(VillageId village, boolean needed) {
         if (needed) healerNeeded.add(village);
@@ -234,6 +240,7 @@ public final class CitizenController {
                         worker(quotas.craftersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.COURIER, feedingNeeded.getOrDefault(village, 0), worker(quotas.couriersPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.HEALER, healerNeeded.contains(village) ? 1 : 0, 1),
+                new WorkforcePlanner.Demand(Profession.KEEPER, keeperNeeded.contains(village) ? 1 : 0, 1),
                 new WorkforcePlanner.Demand(Profession.GUARD, lightingNeeded.contains(village) ? 1 : 0, worker(quotas.guardsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.MERCHANT, tradeNeeded.contains(village) ? 1 : 0, worker(quotas.merchantsPerVillage(), adults)),
                 new WorkforcePlanner.Demand(Profession.SMELTER, orders.orders(village, Profession.SMELTER).size(),
