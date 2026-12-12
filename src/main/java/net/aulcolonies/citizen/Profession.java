@@ -16,6 +16,7 @@ public enum Profession {
     QUARRYMAN(0x5555FF, "Quarryman"),
     SHEPHERD(0xFFFFFF, "Shepherd"),
     HEALER(0xF06B92, "Healer"),
+    HERDER(0xC38B56, "Herder"),
     GUARD(0xAA0000, "Guard"),
     MERCHANT(0xFFD700, "Merchant"),
     /** Переселенец (P11): временная закреплённая роль основателя дочерней деревни. */

@@ -77,6 +77,8 @@ final class RoleHandover implements CitizenJob {
         if (stack.isEmpty() || role == Profession.UNASSIGNED) return false;
         if (!stack.is(ItemTags.VILLAGER_PICKS_UP)) return true;
         return switch (role) {
+            case HERDER -> stack.is(net.minecraft.world.item.Items.WHEAT) || stack.is(net.minecraft.world.item.Items.CARROT)
+                    || stack.is(net.minecraft.world.item.Items.WHEAT_SEEDS);
             case FARMER -> FarmerWork.CARGO.contains(stack.getItem());
             case COURIER -> CourierWork.isFood(stack);
             default -> false;

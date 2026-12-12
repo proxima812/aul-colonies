@@ -436,3 +436,7 @@ API проверен по [Fabric Saved Data 1.21.11](https://docs.fabricmc.net/
 ### Лекарь
 
 В локальном байткоде 1.21.11 `Villager` после обновления торговли есть регенерация I на 200 тиков. Не заменяем действующий эффект. В [EntityAIWorkHealer](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/service/EntityAIWorkHealer.java) выбор пациента учитывает здоровье и расположение. В собственной реализации ограничили помощь территорией и фактическим наличием золотого яблока. Моделируем лечебный эффект без поглощения урона.
+
+### Животновод
+
+В [EntityAIWorkChickenHerder](https://github.com/ldtteam/minecolonies/blob/version/main/src/main/java/com/minecolonies/core/entity/ai/workers/production/herders/EntityAIWorkChickenHerder.java) специализация кур отделена от общего поведения животновода. Для трёх видов AUL Colonies использует единую задачу с выбором корма по типу сущности. Склад и движение остаются общими с другими профессиями.
